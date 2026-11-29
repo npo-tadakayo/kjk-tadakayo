@@ -54,6 +54,7 @@ if (asJson) {
   for (const r of I.byLocation) console.log(`    ${r.location}: 入庫 ${r.received} 移動 ${r.moved >= 0 ? "+" : ""}${r.moved} 出荷 −${r.shipped} = ${r.stock}台`);
   for (const r of I.rows) console.log(`    ${r.location} / ${r.sku}: ${r.qty}台 × ${r.unitCost ?? "?"} = ${r.amount ?? "?"}`);
   if (I.arrivedUnregistered.length) console.log(`    入荷登録前だが届いた日で数えた: ${I.arrivedUnregistered.map((x) => `${x.poNumber}(${x.arrivedDate}・${x.qty}台)`).join("・")}`);
+  if (I.pendingShipments.length) console.log(`    依頼済のまま数えていない出荷: ${I.pendingShipments.map((x) => `${x.soNumber}(${x.shipDate}・${x.qty}台)`).join("・")}`);
   if (I.undatedShipments.length) console.log(`    出荷日が無く数えなかった出荷: ${I.undatedShipments.join("・")}`);
   console.log(`    二重入庫の可能性（締め日まで）: ${I.duplicates.length}件${I.duplicates.map((d) => ` ${d.poNumber} ${d.location} 手動入庫 ${d.manualDate}・入荷 ${d.receivedDate} ${d.qty}台`).join("")}`);
   console.log(`    二重入庫の可能性（いまの記録全体・取消済みは除く）: ${dupAll.length}件${dupAll.map((d) => ` ${d.poNumber} ${d.location} 手動入庫 ${d.manualDate}・入荷 ${d.receivedDate} ${d.qty}台`).join("")}`);

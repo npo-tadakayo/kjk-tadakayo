@@ -272,6 +272,43 @@ t("⑤ 在庫（二重入庫）: 同じ発注の入荷と手動入庫が同じ�
   // 練習データは見ない
   assert.deepEqual(duplicateReceiptsOf(pair.map((m) => ({ ...m, _practiceBy: "x" })), { cutoff: "2026-11-30" }), []);
 });
+t("⑤ 在庫（独立レビュー）: 同じ発注の荷物を手で入れた・あとで取り消した手動入庫は「移動」にしない", () => {
+  // 【中】1 入荷登録前の発注（沖縄・11/2 着）と同じ台数の手動入庫 → 移動扱いにしない（ロジ200・沖縄100）
+  const base = [pOrd("PO-1", 200, "2026-10-01", { receivedLocationId: "L1" })];
+  const r1 = inv({ purchaseOrders: [...base, pOrd("PO-2", 100, "2026-11-02", { status: "sent", receivedLocationId: "L2" })],
+    movements: [mv("manual_in", 100, "2026-11-02T03:00:00Z", { locationId: "L2" })] }, "2026-11-30");
+  assert.deepEqual(byLoc(r1), { "ロジ": 200, "沖縄": 100 }); assert.equal(r1.movedIn, 0);
+  // 【中】2 入荷の記録が締め日の後（到着日 10/30）でも、締め日前の手動入庫とペアなら移動扱いにしない
+  const r2 = inv({ purchaseOrders: [...base, pOrd("PO-3", 100, "2026-10-30", { receivedLocationId: "L2" })],
+    movements: [mv("manual_in", 100, "2026-10-30T03:00:00Z", { locationId: "L2" }), mv("po_received", 100, "2026-11-01T03:00:00Z", { locationId: "L2", refNo: "PO-3" })] });
+  assert.deepEqual(byLoc(r2), { "ロジ": 200, "沖縄": 100 });
+  // 【中】3 大阪南へ手動入庫40 → 同じ日に同じ場所で −40 で取り消した → 何も動かない
+  const r3 = inv({ purchaseOrders: base, movements: [mv("manual_in", 40, "2026-11-06T03:00:00Z", { locationId: "L5" }),
+    mv("manual_out", -40, "2026-11-06T04:00:00Z", { locationId: "L5" })] }, "2026-11-30");
+  assert.deepEqual(byLoc(r3), { "ロジ": 200 }); assert.equal(r3.movedIn, 0);
+  // 発注番号を書いた取消は、別の手動入庫の取消には使わない
+  const r4 = inv({ purchaseOrders: base, movements: [mv("manual_in", 40, "2026-11-06T03:00:00Z", { locationId: "L5" }),
+    mv("manual_adjust", -40, "2026-11-07T04:00:00Z", { locationId: "L5", refNo: "PO-2026-0099 の取消" })] }, "2026-11-30");
+  assert.deepEqual(byLoc(r4), { "ロジ": 160, "大阪南": 40 });
+});
+t("⑤ 二重入庫（独立レビュー【中】4）: 発注番号を書いた取消は、その発注のペアにしか使わない（横取りしない）", () => {
+  const ms = [
+    mv("manual_in", 50, "2026-11-01T00:00:00Z"), mv("po_received", 50, "2026-11-02T00:00:00Z", { refNo: "PO-A" }),   // 取消なし
+    mv("manual_in", 50, "2026-11-03T00:00:00Z"), mv("po_received", 50, "2026-11-04T00:00:00Z", { refNo: "PO-B" }),
+    mv("manual_adjust", -50, "2026-11-05T00:00:00Z", { refNo: "PO-B の二重入庫の取消" }),
+  ];
+  assert.deepEqual(duplicateReceiptsOf(ms, { cutoff: "2026-11-30" }).map((x) => x.poNumber), ["PO-A"]);
+  // 締め日を渡さなければ、いまの記録全体で見る
+  assert.deepEqual(duplicateReceiptsOf(ms).map((x) => x.poNumber), ["PO-A"]);
+});
+t("⑤ 在庫（独立レビュー【軽微】5・7）: 下書きの直送出荷では直送にしない・依頼済のまま出荷日が締め日までの出荷は数えず並べる", () => {
+  const p = pOrd("PO-X", 10, "2026-10-01");
+  assert.equal(isDirectPO(p, directPoIndexOf([{ fulfillment: "direct", poNumber: "PO-X", status: "draft" }])), false);
+  assert.equal(isDirectPO(p, directPoIndexOf([{ fulfillment: "direct", poNumber: "PO-X", status: "shipped" }])), true);
+  const r = inv({ purchaseOrders: [{ ...p, receivedLocationId: "L1" }], shipments: [out("SH-R", 2, "2026-09-02", { status: "requested" }), out("SH-R2", 2, "2026-11-02", { status: "requested" })] });
+  assert.equal(r.total, 10);
+  assert.deepEqual(r.pendingShipments, [{ soNumber: "SH-R", shipDate: "2026-09-02", qty: 2 }]);
+});
 t("⑤ 在庫: 入荷登録前でも届いた日で数える（未着品には出さない）・出荷日の無い出荷は数えず並べる", () => {
   const p = pOrd("PO-A", 100, "2026-10-30", { status: "sent", receivedLocationId: "L1" });
   const r = inv({ purchaseOrders: [p], shipments: [out("SH-N", 3, "", { originLocationId: "L1" })] });

@@ -74,7 +74,11 @@ export function accountingPdfHtml(r, nowJst) {
       + `保管場所別: ${I.byLocation.filter((x) => x.received || x.moved || x.shipped || x.stock).map((x) => `${esc(x.location)} 入庫 ${x.received}・移動 ${x.moved > 0 ? "+" : ""}${x.moved}・出荷 −${x.shipped} ＝ ${x.stock}台`).join("／")}。`
       + `発注は実際に届いた日で数え、保管場所の間の移動は合計を変えません。${I.unset ? `${UNSET_LOCATION} ${I.unset}台。` : ""}`
       + (I.duplicates.length ? `二重入庫の可能性 ${I.duplicates.length}件（数字は変えていない）: ${I.duplicates.map((d) => `${esc(d.poNumber)} ${esc(d.location)} 手動入庫 ${esc(d.manualDate)}・入荷 ${esc(d.receivedDate)} 各${d.qty}台`).join("／")}。` : "")
-      + (I.arrivedUnregistered.length ? `入荷登録前だが届いた日で数えた発注: ${I.arrivedUnregistered.map((x) => esc(x.poNumber)).join("・")}。` : ""));
+      + (I.arrivedUnregistered.length ? `入荷登録前だが届いた日で数えた発注: ${I.arrivedUnregistered.map((x) => esc(x.poNumber)).join("・")}。` : "")
+      + (I.pendingShipments.length ? `依頼済のまま数えていない出荷: ${I.pendingShipments.map((x) => `${esc(x.soNumber)}（${x.qty}台）`).join("・")}。` : "")
+      + (I.undatedShipments.length ? `出荷日が無く数えていない出荷: ${esc(I.undatedShipments.join("・"))}。` : "")
+      + (I.ignored.some((x) => /移した/.test(x.treatedAs)) ? `移動元の記録が無い手動入庫は${esc(I.defaultLocation)}から移したものとして数えた: ${I.ignored.filter((x) => /移した/.test(x.treatedAs)).map((x) => `${esc(x.date)} ${esc(x.location)} ${x.delta}台`).join("・")}。` : "")
+      + (I.ignored.some((x) => !/移した/.test(x.treatedAs)) ? `手動の入出庫・調整の記録 ${I.ignored.filter((x) => !/移した/.test(x.treatedAs)).length}件は数に入れていない（発注・出荷・移動の記録で数えるため）。` : ""));
   const O = r.openOrders;
   h += h2(`5. 届いていない発注（未着品） ${O.count}件 ${qty(O.qty)} ${yen(O.amount)}`) + (O.count ? tbl("openOrders",
     O.rows.map((x) => [esc(x.poNumber), esc(x.orderDate), esc(x.state), esc(x.supplierShipDate || "—"), esc(`${x.arrivedDate || "—"}${x.arrivalBasis ? `（${x.arrivalBasis}）` : ""}`), esc(x.arrivedTo), qty(x.qty), yen(x.amount)])) : none("ありません"));

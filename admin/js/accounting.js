@@ -97,6 +97,8 @@ function render() {
     + I.duplicates.map((d) => `${esc(d.poNumber)}（${esc(d.location)}）手動入庫 ${esc(d.manualDate)}・入荷 ${esc(d.receivedDate)} 各${qty(d.qty)}`).join("／"));
   if (I.arrivedUnregistered.length) warn.push(`<strong>入荷登録前だが届いた日で在庫に数えた発注 ${I.arrivedUnregistered.length}件</strong>: `
     + I.arrivedUnregistered.map((x) => `${esc(x.poNumber)}（到着 ${esc(x.arrivedDate)}・${qty(x.qty)}）`).join("・") + "。入荷登録をしてください。");
+  if (I.pendingShipments.length) warn.push(`依頼済のままで出荷日が締め日までの出荷 ${I.pendingShipments.length}件（${qty(I.pendingShipments.reduce((a, x) => a + x.qty, 0))}）は、まだ出ていないものとして数えていません: `
+    + I.pendingShipments.map((x) => `${esc(x.soNumber)}（${esc(x.shipDate)}・${qty(x.qty)}）`).join("・") + "。実際に出ていれば状態を直してください。");
   if (I.undatedShipments.length) warn.push(`<strong>出荷日が無いため数えなかった出荷 ${I.undatedShipments.length}件</strong>: ${esc(I.undatedShipments.join("・"))}`);
   const moved = I.ignored.filter((x) => x.reason === "manual_in" && /移した/.test(x.treatedAs));
   if (moved.length) warn.push(`移動元の記録が無い手動入庫 ${moved.length}件は、${esc(I.defaultLocation)}から移したものとして数えました（合計は変わりません）: `

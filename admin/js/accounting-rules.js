@@ -245,12 +245,13 @@ const MANUAL_REASONS = ["manual_in", "manual_out", "manual_adjust"];
  *   ・発注書の dropship が true（直送発注の画面で付く）
  *   ・または、直送の出荷（fulfillment "direct"）がこの発注を指している（出荷の poNumber か sourcePO）。
  *     古い発注（PO-2026-0045・279 へ直送）は dropship が付いていないが、出荷 SH-2026-0002 が直送として指している
+ *     （下書き・取消の出荷は見ない。作り直されることがあるため）
  * opts.directIndex は directPoIndexOf(shipments) の結果（無ければ dropship だけで決める）
  */
 export function directPoIndexOf(shipments = []) {
   const byNo = new Set(), byId = new Set();
   for (const s of shipments) {
-    if (isPracticeDoc(s) || !s || s.fulfillment !== "direct" || s.status === "canceled") continue;
+    if (isPracticeDoc(s) || !s || s.fulfillment !== "direct" || s.status === "canceled" || s.status === "draft") continue;
     if (s.poNumber) byNo.add(String(s.poNumber));
     if (s.sourcePO) byId.add(String(s.sourcePO));
   }
@@ -287,17 +288,33 @@ function defaultLocationOf(locations) {
  *   実例: PO-2026-0057（滋賀）11/17 手動入庫125台と 11/24 入荷125台 → 11/29 manual_adjust −125 で取消済み。
  *   締め日より後に記録したペアは出さない（取消は日付を問わない＝いまの記録で取り消してあれば出さない）
  */
-export function duplicateReceiptsOf(movements, { cutoff, windowDays = 14, locations = [] } = {}) {
+const PO_NO_RE = /PO-[0-9A-Za-z]+(?:-[0-9A-Za-z]+)*/g;
+const mvTs = (m) => { const v = m && m.createdAt; const ms = v && v._ts ? Date.parse(v._ts) : v && v.toDate ? v.toDate().getTime() : Date.parse(v); return Number.isFinite(ms) ? ms : 0; };
+const dayMs = (d) => (d ? Date.parse(`${d}T00:00:00Z`) : NaN);
+/** 取消の記録（manual_out / manual_adjust）に書かれた発注番号（refNo・note から） */
+const poNumbersIn = (c) => new Set([...String(c.refNo || "").matchAll(PO_NO_RE), ...String(c.note || "").matchAll(PO_NO_RE)].map((x) => x[0]));
+/**
+ * 手動で入れた記録を、あとの −同じ台数（manual_out / manual_adjust・同じ品目と保管場所・記録が後）で取り消してあるか。
+ * 取消には1件ずつしか使わない（used に入れる）。発注番号を書いた取消は、その発注のペアにしか使わない。
+ *   want … 取消に書いてあってほしい発注番号（無ければ ""）。先に want を書いた取消を探し、無ければ
+ *          発注番号を何も書いていない取消を、遅いほうの記録から windowDays 日以内で探す
+ */
+function findCancel(sorted, used, { sku, loc, qty, after, lastDay, want = "", windowDays = 14 }) {
+  const base = (c) => !used.has(c) && (c.reason === "manual_out" || c.reason === "manual_adjust") && c.sku === sku
+    && (c.locationId || "") === loc && num(c.delta) === -qty && mvTs(c) >= after;
+  const named = want ? sorted.find((c) => base(c) && poNumbersIn(c).has(want)) : null;
+  if (named) return named;
+  return sorted.find((c) => base(c) && poNumbersIn(c).size === 0 && dayMs(ymdJst(c.createdAt)) - dayMs(lastDay) <= windowDays * 86400e3) || null;
+}
+export function duplicateReceiptsOf(movements, { cutoff = "9999-12-31", windowDays = 14, locations = [] } = {}) {
   const live = movements.filter((m) => m && !isPracticeDoc(m) && m.sku);
   const day = (m) => ymdJst(m.createdAt);
-  const msOf = (m) => { const d = day(m); return d ? Date.parse(`${d}T00:00:00Z`) : NaN; };
-  const within = (a, b) => Math.abs(msOf(a) - msOf(b)) <= windowDays * 86400e3;
+  const within = (a, b) => Math.abs(dayMs(day(a)) - dayMs(day(b))) <= windowDays * 86400e3;
   const locName = {};
   for (const l of locations) locName[l._id] = l.name || l._id;
-  const tsOf = (m) => { const v = m && m.createdAt; const ms = v && v._ts ? Date.parse(v._ts) : v && v.toDate ? v.toDate().getTime() : Date.parse(v); return Number.isFinite(ms) ? ms : 0; };
-  const sorted = [...live].sort((a, b) => tsOf(a) - tsOf(b));
+  const sorted = [...live].sort((a, b) => mvTs(a) - mvTs(b));
   const usedManual = new Set(), usedCancel = new Set();
-  const out = [];
+  const pairs = [];
   for (const r of sorted) {
     if (r.reason !== "po_received" || !r.refNo || num(r.delta) <= 0) continue;
     const loc = r.locationId || "";
@@ -305,17 +322,24 @@ export function duplicateReceiptsOf(movements, { cutoff, windowDays = 14, locati
       && num(m.delta) === num(r.delta) && within(m, r));
     if (!mi) continue;
     usedManual.add(mi);
-    const first = tsOf(mi) < tsOf(r) ? mi : r, last = first === mi ? r : mi;
-    if (!upTo(day(last), cutoff)) continue;
-    const isCancel = (c) => !usedCancel.has(c) && (c.reason === "manual_out" || c.reason === "manual_adjust") && c.sku === r.sku
-      && (c.locationId || "") === loc && num(c.delta) === -num(r.delta) && tsOf(c) >= tsOf(first);
-    const mentions = (c) => String(c.refNo || "").includes(r.refNo) || String(c.note || "").includes(r.refNo);
-    const cancel = sorted.find((c) => isCancel(c) && mentions(c)) || sorted.find((c) => isCancel(c) && msOf(c) - msOf(last) <= windowDays * 86400e3);
-    if (cancel) { usedCancel.add(cancel); continue; }
-    out.push({ poNumber: r.refNo, sku: r.sku, qty: num(r.delta), location: loc ? (locName[loc] || r.locationName || loc) : UNSET_LOCATION,
-      manualDate: day(mi), receivedDate: day(r) });
+    const first = mvTs(mi) < mvTs(r) ? mi : r, last = first === mi ? r : mi;
+    pairs.push({ r, mi, loc, first, last });
   }
-  return out.sort((a, b) => a.receivedDate.localeCompare(b.receivedDate) || a.poNumber.localeCompare(b.poNumber));
+  // 発注番号を書いた取消を先に全部のペアへ割り当て、残ったペアだけ番号の無い取消で探す（別の発注の取消を横取りしない）
+  const q = (p) => ({ sku: p.r.sku, loc: p.loc, qty: num(p.r.delta), after: mvTs(p.first), lastDay: day(p.last), windowDays });
+  for (const p of pairs) {
+    const c = findCancel(sorted, usedCancel, { ...q(p), want: p.r.refNo });
+    if (c && poNumbersIn(c).has(p.r.refNo)) { usedCancel.add(c); p.canceled = true; }
+  }
+  for (const p of pairs) {
+    if (p.canceled) continue;
+    const c = findCancel(sorted, usedCancel, q(p));
+    if (c) { usedCancel.add(c); p.canceled = true; }
+  }
+  return pairs.filter((p) => !p.canceled && upTo(day(p.last), cutoff))
+    .map(({ r, mi, loc }) => ({ poNumber: r.refNo, sku: r.sku, qty: num(r.delta), location: loc ? (locName[loc] || r.locationName || loc) : UNSET_LOCATION,
+      manualDate: day(mi), receivedDate: day(r) }))
+    .sort((a, b) => a.receivedDate.localeCompare(b.receivedDate) || a.poNumber.localeCompare(b.poNumber));
 }
 
 /**
@@ -326,7 +350,7 @@ export function duplicateReceiptsOf(movements, { cutoff, windowDays = 14, locati
  *   直送  … メーカーから相手先へ直接届いた発注（isDirectPO）。仕入に入れ、同時に出荷（売上原価側）として数える＝在庫には入らない
  *   手動入庫（manual_in）は仕入ではない。既定でない保管場所への手動入庫は「既定の保管場所から移した」ものとして数える
  *   （大阪南の40台は滋賀から移したが、CRM には manual_in だけで滋賀から引いた記録が無い）＝合計は変わらない。
- *   ただし二重入庫の可能性（duplicateReceiptsOf）として出た手動入庫・取消済みの手動入庫はどちらも数えない。
+ *   ただし同じ発注の荷物を手で入れたもの（近くに同じ台数の入荷の記録か発注の到着がある）と、あとで手で取り消したものは数えない。
  *   手動出庫・調整（manual_out / manual_adjust）・location_assign・出荷の記録（shipment*）・入荷の記録（po_received）は
  *   数に使わない（発注と出荷の側で数えているため。数えると二重になる）。数えなかった手動の記録は ignored に並べる。
  */
@@ -373,11 +397,19 @@ export function inventoryAt({ purchaseOrders = [], shipments = [], movements = [
   }
   // 出る（自社の倉庫からの出荷）
   const undatedShipments = [];
+  const pendingShipments = []; // 依頼済のまま（まだ出ていない扱い）で、出荷日が締め日まで＝数えていない。実際に出ていれば状態を直す
   for (const s of shipments) {
-    if (isPracticeDoc(s) || !SHIPPED_STATUSES.includes(shipStatus(s)) || (s && s.fulfillment === "direct")) continue;
+    if (isPracticeDoc(s) || (s && s.fulfillment === "direct")) continue;
+    const st = shipStatus(s);
+    if (!SHIPPED_STATUSES.includes(st) && st !== "requested") continue;
     let q = 0;
     for (const it of s.items || []) if (it && it.sku && skus.has(it.sku)) q += num(it.qty);
     if (!q) continue;
+    if (st === "requested") {
+      const pd = ymdJst(s.shipDate);
+      if (upTo(pd, cutoff)) pendingShipments.push({ soNumber: s.soNumber || s._id || "", shipDate: pd, qty: q });
+      continue;
+    }
     const d = ymdJst(s.shipDate) || ymdJst(s.shippedAt);
     if (!d) { undatedShipments.push(s.soNumber || s._id || ""); continue; }
     if (!upTo(d, cutoff)) continue;
@@ -390,10 +422,32 @@ export function inventoryAt({ purchaseOrders = [], shipments = [], movements = [
   const dup = duplicateReceiptsOf(movements, { cutoff: "9999-12-31", locations });
   const ignored = [];
   const liveMv = movements.filter((m) => m && !isPracticeDoc(m) && m.sku && skus.has(m.sku) && upTo(ymdJst(m.createdAt), cutoff));
-  // 手動入庫のうち、二重入庫（取消済みも含む）にあたるものは数えない: 同じ品目・場所・台数で、近くに入荷（po_received）があるもの
-  const recv = liveMv.filter((m) => m.reason === "po_received");
-  const nearReceipt = (m) => recv.some((r) => r.sku === m.sku && (r.locationId || "") === (m.locationId || "") && num(r.delta) === num(m.delta)
-    && Math.abs(Date.parse(`${ymdJst(r.createdAt)}T00:00:00Z`) - Date.parse(`${ymdJst(m.createdAt)}T00:00:00Z`)) <= 14 * 86400e3);
+  // 手動入庫を「既定の保管場所からの移動」として数えないもの（2026-11-30 独立レビュー【中】1〜3）:
+  //   ・同じ発注の荷物を手で入れたもの … 同じ品目・保管場所・台数の入荷の記録（po_received・締め日で切らない全件）か、
+  //     倉庫へ届く発注の到着（届け先・品目・台数が同じ）が 14 日以内にある。発注の側で数えているので数えない
+  //   ・あとで同じ場所で −同じ台数を手で引いて取り消したもの（findCancel・取消の日付は問わない）
+  const allMv = movements.filter((m) => m && !isPracticeDoc(m) && m.sku && skus.has(m.sku)).sort((a, b) => mvTs(a) - mvTs(b));
+  const recvAll = allMv.filter((m) => m.reason === "po_received");
+  const near = (d1, d2) => Math.abs(dayMs(d1) - dayMs(d2)) <= 14 * 86400e3;
+  const poArrivals = [];
+  for (const o of purchaseOrders) {
+    if (!PO_LIVE(o) || isDirectPO(o, directIndex)) continue;
+    const arr = poArrivalYmd(o);
+    if (!arr) continue;
+    const loc = o.receivedLocationId || o.deliverLocationId || "";
+    for (const it of o.items || []) if (it && it.sku) poArrivals.push({ sku: it.sku, loc, qty: num(it.qty), day: arr });
+  }
+  const explainedByPo = (m) => {
+    const loc = m.locationId || "", d = ymdJst(m.createdAt);
+    return recvAll.some((r) => r.sku === m.sku && (r.locationId || "") === loc && num(r.delta) === num(m.delta) && near(ymdJst(r.createdAt), d))
+      || poArrivals.some((a) => a.sku === m.sku && a.loc === loc && a.qty === num(m.delta) && near(a.day, d));
+  };
+  const usedCancelMv = new Set();
+  const canceledLater = (m) => {
+    const c = findCancel(allMv, usedCancelMv, { sku: m.sku, loc: m.locationId || "", qty: num(m.delta), after: mvTs(m), lastDay: ymdJst(m.createdAt), windowDays: 14 });
+    if (c) usedCancelMv.add(c);
+    return !!c;
+  };
   let movedIn = 0;
   for (const m of liveMv) {
     const d = num(m.delta);
@@ -408,7 +462,7 @@ export function inventoryAt({ purchaseOrders = [], shipments = [], movements = [
     if (!MANUAL_REASONS.includes(m.reason)) continue;
     const row = { date: ymdJst(m.createdAt), reason: m.reason, location: labelOf(keyOf(m.locationId || ""), m.locationName), sku: m.sku, delta: d, refNo: m.refNo || "" };
     const k = keyOf(m.locationId || "");
-    if (m.reason === "manual_in" && d > 0 && k !== defKey && defKey !== "_unset" && !nearReceipt(m)) {
+    if (m.reason === "manual_in" && d > 0 && k !== defKey && defKey !== "_unset" && !explainedByPo(m) && !canceledLater(m)) {
       // 既定の保管場所から移したものとして数える（合計は変わらない）
       add(k, m.locationName, m.sku, d); add(defKey, "", m.sku, -d);
       fl(k, labelOf(k, m.locationName)).moved += d; fl(defKey, labelOf(defKey)).moved -= d;
@@ -433,7 +487,7 @@ export function inventoryAt({ purchaseOrders = [], shipments = [], movements = [
     .sort((a, b) => order(a) - order(b) || a.location.localeCompare(b.location, "ja"));
   const duplicates = dup.filter((x) => upTo(x.receivedDate, cutoff) && upTo(x.manualDate, cutoff));
   return { rows, total, amount, unset, transit, missingCost: [...new Set(missingCost)], flow, byLocation, directRows,
-    arrivedUnregistered, undatedShipments, ignored, movedIn, duplicates, defaultLocation: def ? labelOf(def._id) : "" };
+    arrivedUnregistered, undatedShipments, pendingShipments, ignored, movedIn, duplicates, defaultLocation: def ? labelOf(def._id) : "" };
 }
 
 /**
