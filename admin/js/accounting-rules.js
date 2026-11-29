@@ -421,7 +421,8 @@ export function inventoryAt({ purchaseOrders = [], shipments = [], movements = [
   // 移る（保管場所の間の移動）・手動入庫
   const dup = duplicateReceiptsOf(movements, { cutoff: "9999-12-31", locations });
   const ignored = [];
-  const liveMv = movements.filter((m) => m && !isPracticeDoc(m) && m.sku && skus.has(m.sku) && upTo(ymdJst(m.createdAt), cutoff));
+  const liveMv = movements.filter((m) => m && !isPracticeDoc(m) && m.sku && skus.has(m.sku) && upTo(ymdJst(m.createdAt), cutoff))
+    .sort((a, b) => mvTs(a) - mvTs(b)); // 古い順（取消を受け取る手動入庫が、取ってきた順で変わらないように）
   // 手動入庫を「既定の保管場所からの移動」として数えないもの（2026-11-30 独立レビュー【中】1〜3）:
   //   ・同じ発注の荷物を手で入れたもの … 同じ品目・保管場所・台数の入荷の記録（po_received・締め日で切らない全件）か、
   //     倉庫へ届く発注の到着（届け先・品目・台数が同じ）が 14 日以内にある。発注の側で数えているので数えない
@@ -430,8 +431,10 @@ export function inventoryAt({ purchaseOrders = [], shipments = [], movements = [
   const recvAll = allMv.filter((m) => m.reason === "po_received");
   const near = (d1, d2) => Math.abs(dayMs(d1) - dayMs(d2)) <= 14 * 86400e3;
   const poArrivals = [];
+  const recvPo = new Set(recvAll.map((r) => r.refNo).filter(Boolean));
   for (const o of purchaseOrders) {
-    if (!PO_LIVE(o) || isDirectPO(o, directIndex)) continue;
+    // 入荷の記録（po_received）がある発注は、そちらで照合する（発注の到着でも照合すると、本当の移動を見落とす）
+    if (!PO_LIVE(o) || isDirectPO(o, directIndex) || (o.poNumber && recvPo.has(o.poNumber))) continue;
     const arr = poArrivalYmd(o);
     if (!arr) continue;
     const loc = o.receivedLocationId || o.deliverLocationId || "";

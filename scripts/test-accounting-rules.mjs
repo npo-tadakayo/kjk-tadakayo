@@ -290,6 +290,15 @@ t("⑤ 在庫（独立レビュー）: 同じ発注の荷物を手で入れた�
   const r4 = inv({ purchaseOrders: base, movements: [mv("manual_in", 40, "2026-11-06T03:00:00Z", { locationId: "L5" }),
     mv("manual_adjust", -40, "2026-11-07T04:00:00Z", { locationId: "L5", refNo: "PO-2026-0099 の取消" })] }, "2026-11-30");
   assert.deepEqual(byLoc(r4), { "ロジ": 160, "大阪南": 40 });
+  // 再レビュー【軽微】2: 入荷登録まで済んだ発注（po_received あり）のあとの同じ台数の手動入庫は、本当の移動として数える
+  const r5 = inv({ purchaseOrders: [...base, pOrd("PO-4", 100, "2026-11-02", { receivedLocationId: "L2" })],
+    movements: [mv("po_received", 100, "2026-11-02T03:00:00Z", { locationId: "L2", refNo: "PO-4" }), mv("manual_in", 100, "2026-11-20T03:00:00Z", { locationId: "L2" })] }, "2026-11-30");
+  assert.deepEqual(byLoc(r5), { "ロジ": 100, "沖縄": 200 });
+  // 再レビュー【軽微】1: 記録の並び順（新しい順）で取消の当たる先が変わらない
+  const ms6 = [mv("manual_out", -40, "2026-11-11T03:00:00Z", { locationId: "L5" }), mv("manual_in", 40, "2026-11-10T03:00:00Z", { locationId: "L5" }),
+    mv("manual_in", 40, "2026-11-01T03:00:00Z", { locationId: "L5" })];
+  assert.equal(byLoc(inv({ purchaseOrders: base, movements: ms6 }, "2026-11-30"))["大阪南"], 40);
+  assert.equal(byLoc(inv({ purchaseOrders: base, movements: [...ms6].reverse() }, "2026-11-30"))["大阪南"], 40);
 });
 t("⑤ 二重入庫（独立レビュー【中】4）: 発注番号を書いた取消は、その発注のペアにしか使わない（横取りしない）", () => {
   const ms = [
