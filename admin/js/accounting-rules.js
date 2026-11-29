@@ -237,9 +237,212 @@ export function unitCostsOf(purchaseOrders, cutoff) {
 // ===== 4. 在庫（棚卸）=====
 export const UNSET_LOCATION = "保管場所未設定";
 export const IN_TRANSIT_LOCATION = "保管場所の間を移動中";
+const TRANSFER_REASONS = ["transfer_out", "transfer_in", "transfer_canceled"];
+const MANUAL_REASONS = ["manual_in", "manual_out", "manual_adjust"];
+
 /**
- * 在庫の動きを数える日。基本は記録した日（createdAt の JST 日付）。
- * 発注の入荷（reason po_received・refNo＝発注番号）は、その発注に実際の到着日 arrivedDate があればその日。
+ * メーカー直送の発注か（倉庫を通らず相手先へ直接届く。2026-11-30 在庫照合で追加）。
+ *   ・発注書の dropship が true（直送発注の画面で付く）
+ *   ・または、直送の出荷（fulfillment "direct"）がこの発注を指している（出荷の poNumber か sourcePO）。
+ *     古い発注（PO-2026-0045・279 へ直送）は dropship が付いていないが、出荷 SH-2026-0002 が直送として指している
+ * opts.directIndex は directPoIndexOf(shipments) の結果（無ければ dropship だけで決める）
+ */
+export function directPoIndexOf(shipments = []) {
+  const byNo = new Set(), byId = new Set();
+  for (const s of shipments) {
+    if (isPracticeDoc(s) || !s || s.fulfillment !== "direct" || s.status === "canceled") continue;
+    if (s.poNumber) byNo.add(String(s.poNumber));
+    if (s.sourcePO) byId.add(String(s.sourcePO));
+  }
+  return { byNo, byId };
+}
+export function isDirectPO(o, directIndex) {
+  if (!o) return false;
+  if (o.dropship === true) return true;
+  if (!directIndex) return false;
+  return (!!o.poNumber && directIndex.byNo.has(String(o.poNumber))) || (!!o._id && directIndex.byId.has(String(o._id)));
+}
+/** 在庫として数える品目（発注に出てくる品目と品目マスタ。伴走支援費・値引きは入らない） */
+function stockSkusOf(purchaseOrders, products) {
+  const set = new Set();
+  for (const o of purchaseOrders) for (const it of o.items || []) if (it && it.sku) set.add(it.sku);
+  for (const p of products) { const id = p.id || p._id || p.sku; if (id) set.add(id); }
+  return set;
+}
+/** 保管場所を決める前の記録（発注の届け先・出荷元が空）は、既定の保管場所（locations の isDefault）にあったものとする。
+ *  サーバーの倉庫の処理（functions/index.js の `s.originLocationId || locs.defaultId`）と同じ考え方 */
+function defaultLocationOf(locations) {
+  const d = locations.find((l) => l && l.isDefault === true);
+  if (d) return d;
+  const act = locations.filter((l) => l && l.active !== false).sort((a, b) => num(a.sort) - num(b.sort));
+  return act[0] || null;
+}
+
+/**
+ * 同じ荷物の二重入庫の可能性（2026-11-30 在庫照合で追加・**数字は変えない。表示するだけ**）。
+ *   発注の入荷（po_received・refNo＝発注番号）と、手動入庫（manual_in）が
+ *   同じ品目・同じ保管場所・同じ台数で、記録した日が windowDays 日以内に並んでいるもの。
+ *   あとで同じ台数を手動で引いて取り消してあるもの（manual_out / manual_adjust で −同じ台数・同じ品目と保管場所・
+ *   ペアの早いほうの記録より後。refNo かメモに発注番号があるものを先に使う）は「取消済み」として出さない。
+ *   実例: PO-2026-0057（滋賀）11/17 手動入庫125台と 11/24 入荷125台 → 11/29 manual_adjust −125 で取消済み。
+ *   締め日より後に記録したペアは出さない（取消は日付を問わない＝いまの記録で取り消してあれば出さない）
+ */
+export function duplicateReceiptsOf(movements, { cutoff, windowDays = 14, locations = [] } = {}) {
+  const live = movements.filter((m) => m && !isPracticeDoc(m) && m.sku);
+  const day = (m) => ymdJst(m.createdAt);
+  const msOf = (m) => { const d = day(m); return d ? Date.parse(`${d}T00:00:00Z`) : NaN; };
+  const within = (a, b) => Math.abs(msOf(a) - msOf(b)) <= windowDays * 86400e3;
+  const locName = {};
+  for (const l of locations) locName[l._id] = l.name || l._id;
+  const tsOf = (m) => { const v = m && m.createdAt; const ms = v && v._ts ? Date.parse(v._ts) : v && v.toDate ? v.toDate().getTime() : Date.parse(v); return Number.isFinite(ms) ? ms : 0; };
+  const sorted = [...live].sort((a, b) => tsOf(a) - tsOf(b));
+  const usedManual = new Set(), usedCancel = new Set();
+  const out = [];
+  for (const r of sorted) {
+    if (r.reason !== "po_received" || !r.refNo || num(r.delta) <= 0) continue;
+    const loc = r.locationId || "";
+    const mi = sorted.find((m) => m.reason === "manual_in" && !usedManual.has(m) && m.sku === r.sku && (m.locationId || "") === loc
+      && num(m.delta) === num(r.delta) && within(m, r));
+    if (!mi) continue;
+    usedManual.add(mi);
+    const first = tsOf(mi) < tsOf(r) ? mi : r, last = first === mi ? r : mi;
+    if (!upTo(day(last), cutoff)) continue;
+    const isCancel = (c) => !usedCancel.has(c) && (c.reason === "manual_out" || c.reason === "manual_adjust") && c.sku === r.sku
+      && (c.locationId || "") === loc && num(c.delta) === -num(r.delta) && tsOf(c) >= tsOf(first);
+    const mentions = (c) => String(c.refNo || "").includes(r.refNo) || String(c.note || "").includes(r.refNo);
+    const cancel = sorted.find((c) => isCancel(c) && mentions(c)) || sorted.find((c) => isCancel(c) && msOf(c) - msOf(last) <= windowDays * 86400e3);
+    if (cancel) { usedCancel.add(cancel); continue; }
+    out.push({ poNumber: r.refNo, sku: r.sku, qty: num(r.delta), location: loc ? (locName[loc] || r.locationName || loc) : UNSET_LOCATION,
+      manualDate: day(mi), receivedDate: day(r) });
+  }
+  return out.sort((a, b) => a.receivedDate.localeCompare(b.receivedDate) || a.poNumber.localeCompare(b.poNumber));
+}
+
+/**
+ * 締め日時点の保管場所別・品目別の台数と金額（2026-11-30 から「流れ」で数える）。
+ *   入る  … 発注が保管場所に届いた分（到着日 ≤ 締め日・下書き/取消を除く）。届け先は発注の保管場所、空なら既定の保管場所
+ *   出る  … 自社の倉庫から出した出荷（発送済・請求済・入金済、出荷日 ≤ 締め日、直送 fulfillment "direct" を除く）。出荷元が空なら既定の保管場所
+ *   移る  … 保管場所の間の移動（transfer_out / transfer_in / transfer_canceled）。途中の分は「移動中」の行。**合計は変わらない**
+ *   直送  … メーカーから相手先へ直接届いた発注（isDirectPO）。仕入に入れ、同時に出荷（売上原価側）として数える＝在庫には入らない
+ *   手動入庫（manual_in）は仕入ではない。既定でない保管場所への手動入庫は「既定の保管場所から移した」ものとして数える
+ *   （大阪南の40台は滋賀から移したが、CRM には manual_in だけで滋賀から引いた記録が無い）＝合計は変わらない。
+ *   ただし二重入庫の可能性（duplicateReceiptsOf）として出た手動入庫・取消済みの手動入庫はどちらも数えない。
+ *   手動出庫・調整（manual_out / manual_adjust）・location_assign・出荷の記録（shipment*）・入荷の記録（po_received）は
+ *   数に使わない（発注と出荷の側で数えているため。数えると二重になる）。数えなかった手動の記録は ignored に並べる。
+ */
+export function inventoryAt({ purchaseOrders = [], shipments = [], movements = [] } = {}, { cutoff, locations = [], products = [] } = {}) {
+  const locName = {};
+  for (const l of locations) locName[l._id] = l.name || l._id;
+  const prodName = {};
+  for (const p of products) prodName[p.id || p._id] = p.name || p.id || p._id;
+  const def = defaultLocationOf(locations);
+  const defKey = def ? def._id : "_unset";
+  const keyOf = (id) => id || defKey;
+  const labelOf = (k, fallback) => (k === "_unset" ? UNSET_LOCATION : k === "_transit" ? IN_TRANSIT_LOCATION : locName[k] || fallback || k);
+  const skus = stockSkusOf(purchaseOrders, products);
+  const cost = unitCostsOf(purchaseOrders, cutoff);
+  const directIndex = directPoIndexOf(shipments);
+  const qty = {};   // `${locKey}\u0000${sku}` → 行
+  const flowLoc = {}; // 保管場所ごとの 入庫・移動・出荷
+  const fl = (k, label) => (flowLoc[k] ||= { locKey: k, location: label, received: 0, moved: 0, shipped: 0, stock: 0 });
+  const add = (k, label, sku, d) => {
+    const key = `${k}\u0000${sku}`;
+    if (!qty[key]) qty[key] = { locKey: k, location: labelOf(k, label), sku, qty: 0 };
+    qty[key].qty += d;
+  };
+  const flow = { purchased: 0, direct: 0, received: 0, shipped: 0, stock: 0 };
+  const arrivedUnregistered = [];
+  const directRows = [];
+  // 入る（発注）
+  for (const o of purchaseOrders) {
+    if (!PO_LIVE(o)) continue;
+    const arr = poArrivalYmd(o);
+    if (!upTo(arr, cutoff)) continue;
+    const direct = isDirectPO(o, directIndex);
+    let q = 0;
+    for (const it of o.items || []) if (it && it.sku && skus.has(it.sku)) q += num(it.qty);
+    if (!q) continue;
+    flow.purchased += q;
+    if (direct) { flow.direct += q; directRows.push({ poNumber: o.poNumber || "", date: arr, qty: q, to: o.dropshipPartnerName || o.arrivedTo || "" }); continue; }
+    flow.received += q;
+    const k = keyOf(o.receivedLocationId || o.deliverLocationId || "");
+    const label = o.receivedLocationName || o.deliverLocationName || "";
+    for (const it of o.items || []) if (it && it.sku && skus.has(it.sku)) add(k, label, it.sku, num(it.qty));
+    fl(k, labelOf(k, label)).received += q;
+    if (o.status !== "received") arrivedUnregistered.push({ poNumber: o.poNumber || "", arrivedDate: arr, qty: q });
+  }
+  // 出る（自社の倉庫からの出荷）
+  const undatedShipments = [];
+  for (const s of shipments) {
+    if (isPracticeDoc(s) || !SHIPPED_STATUSES.includes(shipStatus(s)) || (s && s.fulfillment === "direct")) continue;
+    let q = 0;
+    for (const it of s.items || []) if (it && it.sku && skus.has(it.sku)) q += num(it.qty);
+    if (!q) continue;
+    const d = ymdJst(s.shipDate) || ymdJst(s.shippedAt);
+    if (!d) { undatedShipments.push(s.soNumber || s._id || ""); continue; }
+    if (!upTo(d, cutoff)) continue;
+    const k = keyOf(s.originLocationId || "");
+    for (const it of s.items || []) if (it && it.sku && skus.has(it.sku)) add(k, s.originLocationName, it.sku, -num(it.qty));
+    fl(k, labelOf(k, s.originLocationName)).shipped += q;
+    flow.shipped += q;
+  }
+  // 移る（保管場所の間の移動）・手動入庫
+  const dup = duplicateReceiptsOf(movements, { cutoff: "9999-12-31", locations });
+  const ignored = [];
+  const liveMv = movements.filter((m) => m && !isPracticeDoc(m) && m.sku && skus.has(m.sku) && upTo(ymdJst(m.createdAt), cutoff));
+  // 手動入庫のうち、二重入庫（取消済みも含む）にあたるものは数えない: 同じ品目・場所・台数で、近くに入荷（po_received）があるもの
+  const recv = liveMv.filter((m) => m.reason === "po_received");
+  const nearReceipt = (m) => recv.some((r) => r.sku === m.sku && (r.locationId || "") === (m.locationId || "") && num(r.delta) === num(m.delta)
+    && Math.abs(Date.parse(`${ymdJst(r.createdAt)}T00:00:00Z`) - Date.parse(`${ymdJst(m.createdAt)}T00:00:00Z`)) <= 14 * 86400e3);
+  let movedIn = 0;
+  for (const m of liveMv) {
+    const d = num(m.delta);
+    if (TRANSFER_REASONS.includes(m.reason)) {
+      const k = keyOf(m.locationId || "");
+      add(k, m.locationName, m.sku, d);
+      add("_transit", "", m.sku, -d);
+      fl(k, labelOf(k, m.locationName)).moved += d;
+      if (d) fl("_transit", IN_TRANSIT_LOCATION).moved -= d;
+      continue;
+    }
+    if (!MANUAL_REASONS.includes(m.reason)) continue;
+    const row = { date: ymdJst(m.createdAt), reason: m.reason, location: labelOf(keyOf(m.locationId || ""), m.locationName), sku: m.sku, delta: d, refNo: m.refNo || "" };
+    const k = keyOf(m.locationId || "");
+    if (m.reason === "manual_in" && d > 0 && k !== defKey && defKey !== "_unset" && !nearReceipt(m)) {
+      // 既定の保管場所から移したものとして数える（合計は変わらない）
+      add(k, m.locationName, m.sku, d); add(defKey, "", m.sku, -d);
+      fl(k, labelOf(k, m.locationName)).moved += d; fl(defKey, labelOf(defKey)).moved -= d;
+      movedIn += d;
+      ignored.push({ ...row, treatedAs: `${labelOf(defKey)}から移したものとして数えた（移動元の記録なし）` });
+      continue;
+    }
+    ignored.push({ ...row, treatedAs: "数えていない（発注・出荷・移動の記録で数えるため）" });
+  }
+  const order = (r) => (r.locKey === "_unset" ? 2 : r.locKey === "_transit" ? 1 : 0);
+  const rows = Object.values(qty).filter((r) => r.qty !== 0)
+    .map((r) => ({ ...r, name: prodName[r.sku] || r.sku, unitCost: cost[r.sku] ?? null,
+      amount: cost[r.sku] != null ? r.qty * cost[r.sku] : null }))
+    .sort((a, b) => order(a) - order(b) || a.location.localeCompare(b.location, "ja") || a.sku.localeCompare(b.sku));
+  const total = rows.reduce((a, r) => a + r.qty, 0);
+  const amount = rows.reduce((a, r) => a + (r.amount || 0), 0);
+  const unset = rows.filter((r) => r.locKey === "_unset").reduce((a, r) => a + r.qty, 0);
+  const transit = rows.filter((r) => r.locKey === "_transit").reduce((a, r) => a + r.qty, 0);
+  const missingCost = rows.filter((r) => r.unitCost == null).map((r) => r.sku);
+  flow.stock = flow.received - flow.shipped;
+  const byLocation = Object.values(flowLoc).map((x) => ({ ...x, stock: x.received + x.moved - x.shipped }))
+    .sort((a, b) => order(a) - order(b) || a.location.localeCompare(b.location, "ja"));
+  const duplicates = dup.filter((x) => upTo(x.receivedDate, cutoff) && upTo(x.manualDate, cutoff));
+  return { rows, total, amount, unset, transit, missingCost: [...new Set(missingCost)], flow, byLocation, directRows,
+    arrivedUnregistered, undatedShipments, ignored, movedIn, duplicates, defaultLocation: def ? labelOf(def._id) : "" };
+}
+
+/**
+ * 参考: CRM の在庫の動きの記録（inventoryMovements）だけを積み上げた数（2026-11-24 版の数え方）。
+ * 記録には二重入庫・保管場所の割り当て（9/12）のずれ・移動元の無い手動入庫があり、実棚と合わないため、
+ * 報告の数字には使わない（答え合わせの参考に出すだけ）。
+ *   ・location_assign は合計を変えない＝「保管場所未設定」から場所へ移す
+ *   ・transfer_* は途中の分を「移動中」の行に置く
+ *   ・発注の入荷（po_received）は、その発注の到着日 arrivedDate があればその日（arrivalBasis=false で記録日だけ）
  */
 export function movementYmd(m, poByNumber) {
   if (m && m.reason === "po_received" && m.refNo && poByNumber) {
@@ -249,22 +452,12 @@ export function movementYmd(m, poByNumber) {
   }
   return ymdJst(m && m.createdAt);
 }
-/**
- * 締め日時点の保管場所別・品目別の台数と金額。
- *   ・location_assign（未割当の在庫を場所へ割り当て）は合計を変えない＝「保管場所未設定」から場所へ移す
- *   ・transfer_out / transfer_in / transfer_canceled（保管場所の間の移動）は、途中の分を「移動中」の行に置く
- *   ・保管場所が空の記録は「保管場所未設定」の行
- * opts.arrivalBasis=false にすると到着日の補正をしない（記録日だけで数える・答え合わせ用）
- */
-export function inventoryAt(movements, purchaseOrders, { cutoff, locations = [], products = [], arrivalBasis = true } = {}) {
+export function inventoryFromMovementsAt(movements, purchaseOrders, { cutoff, locations = [], arrivalBasis = true } = {}) {
   const poByNumber = {};
   for (const o of purchaseOrders) if (o.poNumber) poByNumber[o.poNumber] = o;
   const locName = {};
   for (const l of locations) locName[l._id] = l.name || l._id;
-  const prodName = {};
-  for (const p of products) prodName[p.id || p._id] = p.name || p.id || p._id;
-  const cost = unitCostsOf(purchaseOrders, cutoff);
-  const qty = {}; // key `${locKey}\u0000${sku}`
+  const qty = {};
   const add = (locKey, label, sku, d) => {
     const k = `${locKey}\u0000${sku}`;
     if (!qty[k]) qty[k] = { locKey, location: label, sku, qty: 0 };
@@ -282,53 +475,47 @@ export function inventoryAt(movements, purchaseOrders, { cutoff, locations = [],
     const label = lk ? (locName[lk] || m.locationName || lk) : UNSET_LOCATION;
     add(lk || "_unset", label, m.sku, d);
     if (m.reason === "location_assign") add("_unset", UNSET_LOCATION, m.sku, -d);
-    if (m.reason === "transfer_out" || m.reason === "transfer_in" || m.reason === "transfer_canceled") add("_transit", IN_TRANSIT_LOCATION, m.sku, -d);
+    if (TRANSFER_REASONS.includes(m.reason)) add("_transit", IN_TRANSIT_LOCATION, m.sku, -d);
   }
-  const order = (r) => (r.locKey === "_unset" ? 2 : r.locKey === "_transit" ? 1 : 0);
-  const rows = Object.values(qty).filter((r) => r.qty !== 0)
-    .map((r) => ({ ...r, name: prodName[r.sku] || r.sku, unitCost: cost[r.sku] ?? null,
-      amount: cost[r.sku] != null ? r.qty * cost[r.sku] : null }))
-    .sort((a, b) => order(a) - order(b) || a.location.localeCompare(b.location, "ja") || a.sku.localeCompare(b.sku));
+  const rows = Object.values(qty).filter((r) => r.qty !== 0);
   const total = rows.reduce((a, r) => a + r.qty, 0);
-  const amount = rows.reduce((a, r) => a + (r.amount || 0), 0);
   const unset = rows.filter((r) => r.locKey === "_unset").reduce((a, r) => a + r.qty, 0);
   const transit = rows.filter((r) => r.locKey === "_transit").reduce((a, r) => a + r.qty, 0);
-  const missingCost = rows.filter((r) => r.unitCost == null).map((r) => r.sku);
-  return { rows, total, amount, unset, transit, counted, adjusted, missingCost: [...new Set(missingCost)] };
+  return { rows, total, unset, transit, counted, adjusted };
 }
 
 // ===== 5. 届いていない発注（未着品・発注残）=====
-export function openOrdersOf(purchaseOrders, { cutoff }) {
+// 到着日 ≤ 締め日の発注は、入荷登録の前でも在庫（4）に届いた日で数える（2026-11-30〜）。ここには出さない
+// （入荷登録前のものは inventory.arrivedUnregistered に並べる）。直送の発注も、届いていなければここに出す。
+export function openOrdersOf(purchaseOrders, { cutoff, shipments = [] }) {
+  const directIndex = directPoIndexOf(shipments);
   const rows = [];
   for (const o of purchaseOrders) {
     if (!PO_LIVE(o)) continue;
     const od = ymdJst(o.orderDate);
     if (!upTo(od, cutoff)) continue;
     const arr = poArrivalYmd(o);
-    // 到着日 ≤ 締め日でも、保管場所へ納品する発注でまだ入荷登録していない（status が received でない）ものは
-    // 在庫の記録が無い＝在庫にも出ない。未着品の表に「届いたが入荷登録前」として別に出す（2026-11-24 独立レビュー【中】）
-    const arrivedUnregistered = !!arr && arr <= cutoff && !o.dropship && o.status !== "received";
-    if (arr && arr <= cutoff && !arrivedUnregistered) continue;
+    if (arr && arr <= cutoff) continue;
     const ssd = ymdJst(o.supplierShipDate);
-    const inTransit = !arrivedUnregistered && upTo(ssd, cutoff);
-    const kind = arrivedUnregistered ? "arrived" : inTransit ? "transit" : "notShipped";
+    const inTransit = upTo(ssd, cutoff);
+    const kind = inTransit ? "transit" : "notShipped";
     rows.push({ poNumber: o.poNumber || "", orderDate: od, supplierShipDate: ssd, arrivedDate: arr, arrivalBasis: o.arrivalBasis || "",
       arrivedTo: o.arrivedTo || o.deliverLocationName || o.receivedLocationName || "", qty: poQtyOf(o), goods: poGoodsOf(o),
       shippingFee: num(o.shippingFee), amount: poGoodsOf(o) + num(o.shippingFee), inTransit, kind,
-      state: { arrived: "届いたが入荷登録前", transit: "先方出荷済み・運送中", notShipped: "未出荷" }[kind], dropship: !!o.dropship });
+      state: { transit: "先方出荷済み・運送中", notShipped: "未出荷" }[kind], dropship: isDirectPO(o, directIndex) });
   }
   rows.sort((a, b) => a.orderDate.localeCompare(b.orderDate) || a.poNumber.localeCompare(b.poNumber));
   const part = (arr) => ({ count: arr.length, qty: arr.reduce((a, r) => a + r.qty, 0), amount: arr.reduce((a, r) => a + r.amount, 0) });
-  return { rows, ...part(rows), inTransit: part(rows.filter((r) => r.kind === "transit")), notShipped: part(rows.filter((r) => r.kind === "notShipped")),
-    arrivedUnregistered: part(rows.filter((r) => r.kind === "arrived")) };
+  return { rows, ...part(rows), inTransit: part(rows.filter((r) => r.kind === "transit")), notShipped: part(rows.filter((r) => r.kind === "notShipped")) };
 }
 
 // ===== 6. 仕入（期中）=====
-export function purchasesOf(purchaseOrders, { start, cutoff }) {
+export function purchasesOf(purchaseOrders, { start, cutoff, shipments = [] }) {
+  const directIndex = directPoIndexOf(shipments);
   const rows = purchaseOrders.filter((o) => PO_LIVE(o) && inRange(poPurchaseYmd(o), start, cutoff))
     .map((o) => ({ poNumber: o.poNumber || "", orderDate: ymdJst(o.orderDate), date: poPurchaseYmd(o),
       dateBasis: ymdJst(o.arrivedDate) ? `到着日（${o.arrivalBasis || "区分なし"}）` : ymdJst(o.receivedAt) ? "入荷登録の日" : "発注日",
-      qty: poQtyOf(o), goods: poGoodsOf(o), shippingFee: num(o.shippingFee), dropship: !!o.dropship,
+      qty: poQtyOf(o), goods: poGoodsOf(o), shippingFee: num(o.shippingFee), dropship: isDirectPO(o, directIndex),
       arrivedTo: o.arrivedTo || o.receivedLocationName || o.deliverLocationName || "" }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.poNumber.localeCompare(b.poNumber));
   return { rows, count: rows.length, qty: rows.reduce((a, r) => a + r.qty, 0), goods: rows.reduce((a, r) => a + r.goods, 0),
@@ -405,9 +592,9 @@ export function buildReport({ shipments = [], purchaseOrders = [], movements = [
   const sales = salesOf(shipments, p);
   const receivables = receivablesOf(shipments, p);
   const unbilled = unbilledOf(shipments, p);
-  const inventory = inventoryAt(movements, purchaseOrders, { ...p, locations, products });
-  const openOrders = openOrdersOf(purchaseOrders, p);
-  const purchases = purchasesOf(purchaseOrders, p);
+  const inventory = inventoryAt({ purchaseOrders, shipments, movements }, { ...p, locations, products });
+  const openOrders = openOrdersOf(purchaseOrders, { ...p, shipments });
+  const purchases = purchasesOf(purchaseOrders, { ...p, shipments });
   const payables = payablesOf(purchaseOrders, p);
   const refunds = refundsOf(shipments, p);
   const summary = [
@@ -416,8 +603,8 @@ export function buildReport({ shipments = [], purchaseOrders = [], movements = [
       note: `締め日までの入金・返金・充当を差し引いた残り${receivables.undated.length ? `・入金の日付不明で除いた ${receivables.undated.length}件（${receivables.undated.join("・")}）` : ""}` },
     { no: 3, title: "請求していない出荷", count: unbilled.count, amount: unbilled.total,
       note: `締め日後に請求済 ${unbilled.later.count}件／いまも未請求 ${unbilled.still.count}件${unbilled.paidNoInvoice.length ? `・入金済なのに請求日が空で除いた ${unbilled.paidNoInvoice.length}件（${unbilled.paidNoInvoice.join("・")}）` : ""}` },
-    { no: 4, title: "在庫（棚卸）", count: inventory.total, unit: "台", amount: inventory.amount, note: `仕入単価（発注書の単価）で計算${inventory.unset ? `・保管場所未設定 ${inventory.unset}台` : ""}` },
-    { no: 5, title: "届いていない発注（未着品）", count: openOrders.count, amount: openOrders.amount, note: `運送中 ${openOrders.inTransit.count}件／未出荷 ${openOrders.notShipped.count}件／届いたが入荷登録前 ${openOrders.arrivedUnregistered.count}件・${openOrders.qty}台` },
+    { no: 4, title: "在庫（棚卸）", count: inventory.total, unit: "台", amount: inventory.amount, note: `倉庫に入った ${inventory.flow.received}台（届いた仕入 ${inventory.flow.purchased}台から直送 ${inventory.flow.direct}台を除く）− 倉庫からの出荷 ${inventory.flow.shipped}台・仕入単価（発注書の単価）で計算${inventory.unset ? `・保管場所未設定 ${inventory.unset}台` : ""}${inventory.duplicates.length ? `・二重入庫の可能性 ${inventory.duplicates.length}件（数字は変えていない）` : ""}${inventory.arrivedUnregistered.length ? `・入荷登録前だが届いた日で数えた ${inventory.arrivedUnregistered.length}件` : ""}` },
+    { no: 5, title: "届いていない発注（未着品）", count: openOrders.count, amount: openOrders.amount, note: `運送中 ${openOrders.inTransit.count}件／未出荷 ${openOrders.notShipped.count}件・${openOrders.qty}台` },
     { no: 6, title: "仕入（期中）", count: purchases.count, amount: purchases.goods + purchases.shippingFee, note: `品代 ${purchases.goods.toLocaleString("ja-JP")}円＋送料 ${purchases.shippingFee.toLocaleString("ja-JP")}円（税別）` },
     { no: 7, title: "仕入先への未払い（買掛金）", count: payables.count, amount: payables.total, note: payables.recorded ? "締め日までに届いた発注 − 支払い" : "支払いの記録は未登録（未確認）" },
     { no: 8, title: "返金・過入金", count: refunds.refunds.length + refunds.credits.length + refunds.overpaid.length,

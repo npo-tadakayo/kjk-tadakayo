@@ -84,23 +84,45 @@ function render() {
       `<tr class="acc-tot"><td colspan="4">合計 ${U.count}件</td><td class="num">${yen(U.total)}</td><td colspan="2"></td></tr>`)
       : empty("該当する出荷はありません"), "unbilled");
 
-  // 4 在庫
-  const I = r.inventory;
-  const iNote = [`締め日時点の保管場所別の台数です。在庫の記録を積み上げて数え、発注の入荷は「実際に届いた日」で数えます（${I.adjusted}件を届いた日で数えました）。金額＝台数 × 仕入単価（発注書の単価）。`];
-  if (I.unset) iNote.push(`「${UNSET_LOCATION}」は保管場所を決めずに記録した分です${I.unset < 0 ? "（マイナスは記録のずれ。保管場所へ割り当てた台数が、未設定の記録より多い）" : ""}。`);
+  // 4 在庫（2026-11-30〜 流れで数える: 倉庫に届いた発注 − 倉庫からの出荷 ± 保管場所の間の移動）
+  const I = r.inventory, F = I.flow;
+  const iNote = [`締め日時点の保管場所別の台数です。発注が保管場所に「実際に届いた日」で入り、自社の倉庫から出した出荷（発送済・請求済・入金済）の出荷日で出ます。`
+    + `メーカーから相手先へ直接届いた発注（直送）は、仕入に入れると同時に出荷（売上原価）として数えるので、在庫には入りません。保管場所の間の移動は合計を変えません。`
+    + `保管場所を決める前の記録は「${I.defaultLocation || UNSET_LOCATION}」にあったものとして数えます。金額＝台数 × 仕入単価（発注書の単価）。`];
+  if (I.unset) iNote.push(`「${UNSET_LOCATION}」は保管場所の分からない分です。`);
   if (I.transit) iNote.push(`「${IN_TRANSIT_LOCATION}」は保管場所の間で送っている途中の台数です。`);
   if (I.missingCost.length) iNote.push(`仕入単価が分からない品目: ${I.missingCost.join("・")}（金額に入れていません）。`);
-  html += section(4, "在庫（棚卸）", esc(iNote.join("")),
-    I.rows.length ? table(["保管場所", "品目", "#台数", "#仕入単価（発注書の単価）", "#金額"],
+  const warn = [];
+  if (I.duplicates.length) warn.push(`<strong>二重入庫の可能性 ${I.duplicates.length}件</strong>（在庫の記録で、同じ発注の入荷と手動入庫が同じ台数で並んでいます。この表の数字は発注で数えているので影響しませんが、CRM の在庫の数が多すぎる可能性があります。確かめて、二重なら手動で取り消してください）: `
+    + I.duplicates.map((d) => `${esc(d.poNumber)}（${esc(d.location)}）手動入庫 ${esc(d.manualDate)}・入荷 ${esc(d.receivedDate)} 各${qty(d.qty)}`).join("／"));
+  if (I.arrivedUnregistered.length) warn.push(`<strong>入荷登録前だが届いた日で在庫に数えた発注 ${I.arrivedUnregistered.length}件</strong>: `
+    + I.arrivedUnregistered.map((x) => `${esc(x.poNumber)}（到着 ${esc(x.arrivedDate)}・${qty(x.qty)}）`).join("・") + "。入荷登録をしてください。");
+  if (I.undatedShipments.length) warn.push(`<strong>出荷日が無いため数えなかった出荷 ${I.undatedShipments.length}件</strong>: ${esc(I.undatedShipments.join("・"))}`);
+  const moved = I.ignored.filter((x) => x.reason === "manual_in" && /移した/.test(x.treatedAs));
+  if (moved.length) warn.push(`移動元の記録が無い手動入庫 ${moved.length}件は、${esc(I.defaultLocation)}から移したものとして数えました（合計は変わりません）: `
+    + moved.map((x) => `${esc(x.date)} ${esc(x.location)} ${qty(x.delta)}`).join("・"));
+  const other = I.ignored.length - moved.length;
+  if (other) warn.push(`手動の入出庫・調整の記録 ${other}件は数に入れていません（発注・出荷・移動の記録で数えるため。二重に数えないように）。`);
+  const flowTable = table(["", "#台数"],
+    `<tr><td>締め日までに届いた仕入</td><td class="num">${qty(F.purchased)}</td></tr>
+     <tr><td>　うち 直送（仕入と同時に出荷として数える）</td><td class="num">${qty(F.direct)}</td></tr>
+     <tr><td>　うち 倉庫に入った分</td><td class="num">${qty(F.received)}</td></tr>
+     <tr><td>倉庫からの出荷（直送を除く）</td><td class="num">−${qty(F.shipped)}</td></tr>`,
+    `<tr class="acc-tot"><td>在庫（倉庫に入った分 − 倉庫からの出荷）</td><td class="num">${qty(F.stock)}</td></tr>`)
+    + (I.byLocation.length ? table(["保管場所", "#入庫", "#移動", "#出荷", "#在庫"],
+      I.byLocation.filter((x) => x.received || x.moved || x.shipped || x.stock).map((x) => `<tr><td>${esc(x.location)}</td><td class="num">${qty(x.received)}</td>
+        <td${neg(x.moved)}>${x.moved > 0 ? "+" : ""}${qty(x.moved)}</td><td class="num">−${qty(x.shipped)}</td><td${neg(x.stock)}>${qty(x.stock)}</td></tr>`).join("")) : "");
+  html += section(4, "在庫（棚卸）", esc(iNote.join("")) + (warn.length ? `<br>${warn.join("<br>")}` : ""),
+    flowTable + (I.rows.length ? table(["保管場所", "品目", "#台数", "#仕入単価（発注書の単価）", "#金額"],
       I.rows.map((x) => `<tr><td>${esc(x.location)}</td><td>${esc(x.name)}<div class="acc-sub">${esc(x.sku)}</div></td><td${neg(x.qty)}>${qty(x.qty)}</td>
         <td class="num">${x.unitCost == null ? "—" : yen(x.unitCost)}</td><td${neg(x.amount)}>${x.amount == null ? "—" : yen(x.amount)}</td></tr>`).join(""),
       `<tr class="acc-tot"><td colspan="2">合計</td><td class="num">${qty(I.total)}</td><td></td><td class="num">${yen(I.amount)}</td></tr>`)
-      : empty("締め日時点の在庫はありません"), "inventory");
+      : empty("締め日時点の在庫はありません")), "inventory");
 
   // 5 未着品
   const O = r.openOrders;
   html += section(5, "届いていない発注（未着品・発注残）", `締め日までに発注し、締め日の時点でまだ届いていない発注です。先方出荷済み・運送中 ${O.inTransit.count}件 ${qty(O.inTransit.qty)}／未出荷 ${O.notShipped.count}件 ${qty(O.notShipped.qty)}。金額は税別（品代＋送料）。`
-    + (O.arrivedUnregistered.count ? `<br><strong>届いたが入荷登録前 ${O.arrivedUnregistered.count}件 ${qty(O.arrivedUnregistered.qty)}</strong>: 締め日までに届いているのに入荷登録していないため、在庫の表に入っていません。入荷登録をしてから数え直してください。` : ""),
+    + "締め日までに届いた発注は、入荷登録の前でも在庫（4）に数えるので、ここには出しません。",
     O.count ? table(["発注番号", "発注日", "区分", "先方出荷日", "到着日", "届け先", "#台数", "#金額"],
       O.rows.map((x) => `<tr><td>${esc(x.poNumber)}</td><td>${esc(x.orderDate)}</td><td>${esc(x.state)}</td><td>${esc(x.supplierShipDate || "—")}</td>
         <td>${esc(x.arrivedDate || "—")}${x.arrivalBasis ? `<div class="acc-sub">${esc(x.arrivalBasis)}</div>` : ""}</td><td>${esc(x.arrivedTo)}${x.dropship ? '<div class="acc-sub">直送</div>' : ""}</td>

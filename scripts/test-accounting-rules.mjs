@@ -5,8 +5,10 @@
 //   ② 売上: 請求日 10/31 は入る・11/1 は入らない・キャンセル／下書き／練習データは数えない・直接／直送の分け方・月別
 //   ③ 未収金: 一部入金・締め日後の入金は数えない・返金・paidAt だけの旧形式・過入金の充当
 //   ④ 未請求出荷: 締め日後に請求済／いまも未請求の分け方・出荷日が締め日後なら出さない
-//   ⑤ 在庫: 到着日での数え方（記録 11/1・到着 10/30 は入る）・location_assign は合計を変えない・移動中・未設定・金額
-//   ⑥ 未着品: 運送中／未出荷の分け方・届いた発注は出さない・下書きは出さない
+//   ⑤ 在庫: 流れで数える（倉庫に届いた発注 − 倉庫からの出荷 ± 移動）・到着日（記録 11/1・到着 10/30 は入る）・
+//      メーカー直送は在庫に入れない（仕入670＝直送290＋倉庫380・出荷176・在庫204）・移動と移動元の無い手動入庫は合計を変えない・
+//      二重入庫の警告（取消済みは出さない・数字は変えない）・移動中・未設定・金額
+//   ⑥ 未着品: 運送中／未出荷の分け方・届いた発注は（入荷登録前でも）出さない・下書きは出さない
 //   ⑦ 仕入: 到着日 → 入荷登録の日 → 発注日の順で日付を決める・品代と送料を分ける
 //   ⑧ 買掛金: 記録が無ければ未確認（null）・記録があれば締め日までの支払いを差し引く
 //   ⑨ 返金・過入金・CSV（BOM・引用符・ファイル名に締め日）
@@ -15,6 +17,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   ymdJst, addDaysYmd, defaultPeriodStart, periodOf, settlementAt, salesOf, receivablesOf, unbilledOf, inventoryAt, movementYmd,
+  inventoryFromMovementsAt, duplicateReceiptsOf, directPoIndexOf, isDirectPO,
   openOrdersOf, purchasesOf, payablesOf, refundsOf, unitCostsOf, buildReport, toCsv, reportCsvFiles, billsPartner, UNSET_LOCATION, IN_TRANSIT_LOCATION,
 } from "../admin/js/accounting-rules.js";
 import { invoiceTotals } from "../admin/js/invoice-doc.js";
@@ -122,42 +125,163 @@ t("④ 未請求出荷: 締め日後に請求済／いまも未請求", () => {
   assert.equal(r.total, 66000);
 });
 
-// 在庫
-const LOCS = [{ _id: "L1", name: "ロジ" }, { _id: "L2", name: "沖縄" }];
-const mv = (reason, delta, createdAt, o = {}) => ({ sku: "cir415a-01", reason, delta, createdAt: { _ts: createdAt }, locationId: "L1", ...o });
-const PO51 = { poNumber: "PO-51", status: "received", orderDate: "2026-10-21", arrivedDate: "2026-10-30", arrivalBasis: "実績",
-  items: [{ sku: "cir415a-01", qty: 100, unitPrice: 7050 }], shippingFee: 0, receivedAt: { _ts: "2026-10-31T21:39:30Z" } };
-t("⑤ 在庫: 入荷の記録が 11/1 でも、到着日 10/30 なら 10/31 の在庫に入る", () => {
-  const m = mv("po_received", 100, "2026-10-31T21:39:30Z", { refNo: "PO-51" });
-  assert.equal(movementYmd(m, { "PO-51": PO51 }), "2026-10-30");
-  assert.equal(movementYmd(m, {}), "2026-11-01");
-  const r = inventoryAt([m], [PO51], { cutoff: "2026-10-31", locations: LOCS });
-  assert.equal(r.total, 100); assert.equal(r.adjusted, 1);
-  assert.equal(r.rows[0].location, "ロジ"); assert.equal(r.rows[0].unitCost, 7050); assert.equal(r.amount, 705000);
-  assert.equal(inventoryAt([m], [PO51], { cutoff: "2026-10-31", arrivalBasis: false }).total, 0);
-  // 到着日が無い発注は記録の日（11/1）で数える
-  assert.equal(inventoryAt([m], [{ ...PO51, arrivedDate: "" }], { cutoff: "2026-10-31" }).total, 0);
+// 在庫（2026-11-30〜 流れで数える: 倉庫に届いた発注 − 倉庫からの出荷 ± 保管場所の間の移動）
+const LOCS = [{ _id: "L1", name: "ロジ", isDefault: true, sort: 0 }, { _id: "L2", name: "沖縄", sort: 1 }, { _id: "L3", name: "宮崎", sort: 2 },
+  { _id: "L4", name: "八重瀬", sort: 3 }, { _id: "L5", name: "大阪南", sort: 4 }];
+const SKU = "cir415a-01";
+const mv = (reason, delta, createdAt, o = {}) => ({ sku: SKU, reason, delta, createdAt: { _ts: createdAt }, locationId: "L1", ...o });
+const PO51 = { poNumber: "PO-51", status: "received", orderDate: "2026-10-21", arrivedDate: "2026-10-30", arrivalBasis: "実績", receivedLocationId: "L1",
+  items: [{ sku: SKU, qty: 100, unitPrice: 7050 }], shippingFee: 0, receivedAt: { _ts: "2026-10-31T21:39:30Z" } };
+const pOrd = (no, qty, arrivedDate, o = {}) => ({ poNumber: no, status: "received", orderDate: "2026-05-01", arrivedDate,
+  items: [{ sku: SKU, qty, unitPrice: 7050 }], shippingFee: 0, ...o });
+const out = (so, qty, shipDate, o = {}) => ({ soNumber: so, status: "paid", shipType: "direct", shipDate,
+  items: [{ sku: SKU, qty, unitPrice: 33000 }, { sku: "support-fee", qty: 1, unitPrice: 0 }, { sku: "discount", qty: 1, unitPrice: 0 }], ...o });
+const inv = (data, cutoff = "2026-10-31") => inventoryAt(data, { cutoff, locations: LOCS });
+const byLoc = (r) => Object.fromEntries(r.rows.map((x) => [x.location, x.qty]));
+
+t("⑤ 在庫: 入荷の記録が 11/1 でも、到着日 10/30 なら 10/31 の在庫に入る・11/2 着は入らない", () => {
+  const r = inv({ purchaseOrders: [PO51], movements: [mv("po_received", 100, "2026-10-31T21:39:30Z", { refNo: "PO-51" })] });
+  assert.equal(r.total, 100); assert.deepEqual(byLoc(r), { "ロジ": 100 });
+  assert.equal(r.rows[0].unitCost, 7050); assert.equal(r.amount, 705000);
+  assert.equal(inv({ purchaseOrders: [{ ...PO51, arrivedDate: "2026-11-02" }] }).total, 0);
+  // 到着日が無ければ入荷登録の日（11/1 JST）
+  assert.equal(inv({ purchaseOrders: [{ ...PO51, arrivedDate: "" }] }).total, 0);
+  assert.equal(inv({ purchaseOrders: [{ ...PO51, arrivedDate: "" }] }, "2026-11-01").total, 100);
+  // 下書き・取消・練習の発注は入らない
+  assert.equal(inv({ purchaseOrders: [{ ...PO51, status: "draft" }, { ...PO51, status: "canceled" }, { ...PO51, _practiceBy: "x" }] }).total, 0);
 });
-t("⑤ 在庫: 到着日が締め日後なら、記録が締め日前でも入らない", () => {
-  const m = mv("po_received", 100, "2026-10-30T01:00:00Z", { refNo: "PO-51" });
-  assert.equal(inventoryAt([m], [{ ...PO51, arrivedDate: "2026-11-02" }], { cutoff: "2026-10-31" }).total, 0);
+
+// 2026-10-31 の在庫照合（実データの形をまねた架空のデータ）: 仕入670＝直送290＋倉庫380、倉庫からの出荷176、在庫204（ロジ138・宮崎48・沖縄18・八重瀬0）
+const REAL = {
+  purchaseOrders: [
+    pOrd("PO-44", 30, "2026-05-26"),                                                   // 保管場所の登録前（届け先なし）→ 既定の保管場所
+    pOrd("PO-45", 30, "2026-05-29"),                                                   // 279 へ直送。dropship は無いが、直送の出荷が指している
+    pOrd("PO-46", 200, "2026-08-04", { receivedAt: { _ts: "2026-08-05T09:45:20Z" } }),
+    pOrd("PO-47", 200, "2026-08-05", { status: "shipped", dropship: true, dropshipPartnerName: "株式会社２７９" }),
+    pOrd("PO-48", 60, "2026-08-04", { status: "shipped", dropship: true, dropshipPartnerName: "株式会社プラスエス" }),
+    pOrd("PO-49", 50, "2026-08-19", { receivedLocationId: "L2", receivedLocationName: "沖縄" }),
+    { ...PO51 },
+    pOrd("PO-50", 100, "2026-11-02", { receivedLocationId: "L2" }),                    // 締め日後に着
+    pOrd("PO-53", 100, "2026-11-03", { deliverLocationId: "L4" }),
+    pOrd("PO-59", 100, "", { status: "draft", deliverLocationId: "L5" }),
+  ],
+  shipments: [
+    out("SH-1", 10, "2026-06-04", { shipType: "stock", fulfillment: "warehouse" }),     // 認定事業者へ在庫から（出荷に入る）
+    out("SH-2", 30, "2026-05-29", { shipType: "dropship", fulfillment: "direct", poNumber: "PO-45" }),
+    out("SH-3", 200, "2026-07-30", { shipType: "dropship", fulfillment: "direct", poNumber: "PO-47" }),
+    out("SH-4", 60, "2026-07-30", { shipType: "dropship", fulfillment: "direct", poNumber: "PO-48" }),
+    out("SH-10", 100, "2026-09-01"),                                                   // 出荷元なし（登録前）→ 既定の保管場所
+    out("SH-11", 22, "2026-10-31", { originLocationId: "L1", status: "invoiced" }),
+    out("SH-12", 32, "2026-10-15", { originLocationId: "L2", status: "shipped" }),
+    out("SH-13", 12, "2026-10-20", { originLocationId: "L3" }),
+    out("SH-20", 5, "2026-11-01", { originLocationId: "L1" }),                        // 締め日後
+    out("SH-21", 2, "2026-09-02", { status: "requested" }),                            // 依頼済（まだ出ていない）
+    out("SH-22", 3, "2026-09-02", { status: "canceled" }),
+    out("SH-23", 3, "2026-09-02", { status: "draft" }),
+    out("SH-24", 3, "2026-09-02", { _practiceBy: "x" }),
+  ],
+  movements: [
+    mv("manual_in", 30, "2026-06-04T08:13:00Z", { locationId: "" }),                 // PO-44 の分を手で入れた記録（数えない）
+    mv("po_received", 200, "2026-08-05T09:45:00Z", { locationId: "", refNo: "PO-46" }),
+    mv("manual_adjust", -5, "2026-08-31T07:01:00Z", { locationId: "", refNo: "SH-TEST の取消" }),
+    mv("location_assign", 167, "2026-09-12T05:13:00Z"),
+    mv("location_assign", 47, "2026-09-12T05:13:00Z", { locationId: "L2" }),
+    mv("shipment", -100, "2026-09-01T05:00:00Z", { locationId: "" }),
+    mv("transfer_out", -60, "2026-10-07T03:07:00Z", { refNo: "TR-1" }),
+    mv("transfer_in", 60, "2026-10-07T03:07:00Z", { refNo: "TR-1", locationId: "L3" }),
+    mv("po_received", 100, "2026-10-31T21:39:30Z", { refNo: "PO-51" }),
+  ],
+};
+t("⑤ 在庫（直送）: 10/31 は 仕入670＝直送290＋倉庫380・出荷176・在庫204（ロジ138・宮崎48・沖縄18）", () => {
+  const r = inv(REAL);
+  assert.deepEqual(r.flow, { purchased: 670, direct: 290, received: 380, shipped: 176, stock: 204 });
+  assert.equal(r.total, 204);
+  assert.deepEqual(byLoc(r), { "ロジ": 138, "宮崎": 48, "沖縄": 18 });
+  assert.deepEqual(r.directRows.map((x) => x.poNumber).sort(), ["PO-45", "PO-47", "PO-48"]);
+  const L = Object.fromEntries(r.byLocation.map((x) => [x.location, [x.received, x.moved, x.shipped, x.stock]]));
+  assert.deepEqual(L["ロジ"], [330, -60, 132, 138]); assert.deepEqual(L["宮崎"], [0, 60, 12, 48]); assert.deepEqual(L["沖縄"], [50, 0, 32, 18]);
+  assert.equal(r.defaultLocation, "ロジ"); assert.equal(r.unset, 0); assert.equal(r.transit, 0);
+  // 手動の記録（manual_in 30・manual_adjust −5）は数えず、ignored に並べる
+  assert.deepEqual(r.ignored.map((x) => [x.reason, x.delta]), [["manual_in", 30], ["manual_adjust", -5]]);
+  // 直送の判定: dropship フラグ／直送の出荷が poNumber で指す（sourcePO＝発注の文書IDでも）
+  const idx = directPoIndexOf(REAL.shipments);
+  assert.equal(isDirectPO(REAL.purchaseOrders[1], idx), true);
+  assert.equal(isDirectPO(REAL.purchaseOrders[1], directPoIndexOf([])), false);
+  assert.equal(isDirectPO({ _id: "abc" }, directPoIndexOf([{ fulfillment: "direct", sourcePO: "abc" }])), true);
+  assert.equal(isDirectPO({ poNumber: "PO-45" }, directPoIndexOf([{ fulfillment: "direct", poNumber: "PO-45", status: "canceled" }])), false);
+  assert.equal(isDirectPO(REAL.purchaseOrders[0], idx), false);
+  // 直送は仕入（6）に入る・直送の印
+  const rep = buildReport({ ...REAL, locations: LOCS }, { cutoff: "2026-10-31" });
+  assert.equal(rep.summary[3].count, 204);
+  assert.match(rep.summary[3].note, /倉庫に入った 380台（届いた仕入 670台から直送 290台を除く）− 倉庫からの出荷 176台/);
+  assert.deepEqual(rep.purchases.rows.filter((x) => x.dropship).map((x) => x.poNumber).sort(), ["PO-45", "PO-47", "PO-48"]);
+  assert.equal(rep.purchases.qty, 670);
+  // 11/3 まで進めると PO-50（沖縄100）・PO-53（八重瀬100）が入る
+  const r2 = inv(REAL, "2026-11-03");
+  assert.deepEqual(byLoc(r2), { "ロジ": 133, "宮崎": 48, "沖縄": 118, "八重瀬": 100 });
+  // 参考: 在庫の動きの記録だけで数える旧い数え方は別の数になる（報告には使わない）
+  assert.notEqual(inventoryFromMovementsAt(REAL.movements, REAL.purchaseOrders, { cutoff: "2026-10-31", locations: LOCS }).total, 204);
 });
-t("⑤ 在庫: 割り当て（location_assign）は合計を変えない・未設定の行・移動中の行", () => {
-  const ms = [
-    mv("po_received", 200, "2026-08-05T09:00:00Z", { locationId: "", refNo: "" }),  // 場所なしで入荷
-    mv("location_assign", 150, "2026-09-12T05:00:00Z"),                            // 150台をロジへ割り当て
-    mv("shipment", -10, "2026-09-20T05:00:00Z"),
-    mv("transfer_out", -30, "2026-10-30T05:00:00Z", { refNo: "TR-1" }),            // ロジ→沖縄へ発送（11/2 着）
+t("⑤ 在庫（移動）: 保管場所の間の移動・移動元の無い手動入庫は合計を変えない（大阪南の40台は既定の保管場所から）", () => {
+  const base = { purchaseOrders: [pOrd("PO-1", 200, "2026-10-01", { receivedLocationId: "L1" })], shipments: [], movements: [] };
+  const before = inv(base, "2026-11-30");
+  const withMoves = inv({ ...base, movements: [
+    mv("transfer_out", -30, "2026-10-30T05:00:00Z", { refNo: "TR-1" }),                      // ロジ→沖縄（11/2 着）
     mv("transfer_in", 30, "2026-11-02T05:00:00Z", { refNo: "TR-1", locationId: "L2" }),
-  ];
-  const r = inventoryAt(ms, [PO51], { cutoff: "2026-10-31", locations: LOCS });
-  assert.equal(r.total, 190);
-  const by = Object.fromEntries(r.rows.map((x) => [x.location, x.qty]));
-  assert.deepEqual(by, { "ロジ": 110, [IN_TRANSIT_LOCATION]: 30, [UNSET_LOCATION]: 50 });
-  assert.equal(r.unset, 50); assert.equal(r.transit, 30);
-  const after = inventoryAt(ms, [PO51], { cutoff: "2026-11-02", locations: LOCS });
-  assert.equal(after.total, 190); assert.equal(after.transit, 0);
-  assert.equal(Object.fromEntries(after.rows.map((x) => [x.location, x.qty]))["沖縄"], 30);
+    mv("manual_in", 40, "2026-11-06T11:58:00Z", { locationId: "L5", locationName: "大阪南" }), // 移動元の記録なし
+  ] }, "2026-11-30");
+  assert.equal(before.total, 200); assert.equal(withMoves.total, 200);
+  assert.deepEqual(byLoc(withMoves), { "ロジ": 130, "沖縄": 30, "大阪南": 40 });
+  assert.equal(withMoves.movedIn, 40);
+  assert.match(withMoves.ignored[0].treatedAs, /ロジから移したもの/);
+  // 途中（10/31）は「移動中」の行。合計は同じ
+  const mid = inv({ ...base, movements: [
+    mv("transfer_out", -30, "2026-10-30T05:00:00Z", { refNo: "TR-1" }),
+    mv("transfer_in", 30, "2026-11-02T05:00:00Z", { refNo: "TR-1", locationId: "L2" })] }, "2026-10-31");
+  assert.equal(mid.total, 200); assert.equal(mid.transit, 30);
+  assert.deepEqual(byLoc(mid), { "ロジ": 170, [IN_TRANSIT_LOCATION]: 30 });
+  // 保管場所別の表の 入庫＋移動−出荷 の合計も、移動で増えない
+  const sumLoc = (r) => r.byLocation.reduce((a, x) => a + x.stock, 0);
+  assert.equal(sumLoc(withMoves), 200); assert.equal(sumLoc(mid), 200);
+  // 既定の保管場所への手動入庫（同じ場所から同じ場所）は何も変えない
+  assert.equal(inv({ ...base, movements: [mv("manual_in", 125, "2026-11-09T02:20:00Z")] }, "2026-11-30").total, 200);
+});
+t("⑤ 在庫（二重入庫）: 同じ発注の入荷と手動入庫が同じ台数で並ぶと警告。取消済み・台数違い・場所違いは出さない。数字は変えない", () => {
+  const PO57 = pOrd("PO-2026-0057", 125, "2026-11-16", { receivedLocationId: "L1" });
+  const pair = [mv("manual_in", 125, "2026-11-17T00:25:00Z"), mv("po_received", 125, "2026-11-23T23:26:00Z", { refNo: "PO-2026-0057" })];
+  const d = duplicateReceiptsOf(pair, { cutoff: "2026-11-30", locations: LOCS });
+  assert.deepEqual(d, [{ poNumber: "PO-2026-0057", sku: SKU, qty: 125, location: "ロジ", manualDate: "2026-11-17", receivedDate: "2026-11-24" }]);
+  const r = inv({ purchaseOrders: [PO57], movements: pair }, "2026-11-30");
+  assert.equal(r.duplicates.length, 1); assert.equal(r.total, 125);  // 在庫の数は発注で数えるので二重にならない
+  assert.match(buildReport({ purchaseOrders: [PO57], movements: pair, locations: LOCS }, { cutoff: "2026-11-30" }).summary[3].note, /二重入庫の可能性 1件/);
+  // 11/29 に manual_adjust −125（refNo に発注番号）で取り消してある → 出さない
+  const fixed = [...pair, mv("manual_adjust", -125, "2026-11-29T14:48:00Z", { refNo: "PO-2026-0057 の二重入庫の取消" })];
+  assert.deepEqual(duplicateReceiptsOf(fixed, { cutoff: "2026-11-30", locations: LOCS }), []);
+  assert.equal(inv({ purchaseOrders: [PO57], movements: fixed }, "2026-11-30").total, 125);
+  // 同じ日に手動出庫 −125 で取り消した（発注番号なし）PO-55 の形 → 出さない
+  assert.deepEqual(duplicateReceiptsOf([mv("manual_in", 125, "2026-11-09T02:20:00Z"), mv("po_received", 125, "2026-11-09T02:40:00Z", { refNo: "PO-55" }),
+    mv("manual_out", -125, "2026-11-09T02:52:00Z")], { cutoff: "2026-11-30" }), []);
+  // ペアより前の手動出庫は取消にならない
+  assert.equal(duplicateReceiptsOf([mv("manual_out", -125, "2026-11-01T00:00:00Z"), ...pair], { cutoff: "2026-11-30" }).length, 1);
+  // 台数違い・場所違い・日が離れすぎ（14日超）は出さない
+  assert.deepEqual(duplicateReceiptsOf([mv("manual_in", 100, "2026-11-17T00:25:00Z"), pair[1]], { cutoff: "2026-11-30" }), []);
+  assert.deepEqual(duplicateReceiptsOf([mv("manual_in", 125, "2026-11-17T00:25:00Z", { locationId: "L2" }), pair[1]], { cutoff: "2026-11-30" }), []);
+  assert.deepEqual(duplicateReceiptsOf([mv("manual_in", 125, "2026-10-01T00:25:00Z"), pair[1]], { cutoff: "2026-11-30" }), []);
+  // 締め日より後のペアは、その締め日の報告には出さない
+  assert.equal(inv({ purchaseOrders: [PO57], movements: pair }, "2026-11-20").duplicates.length, 0);
+  // 練習データは見ない
+  assert.deepEqual(duplicateReceiptsOf(pair.map((m) => ({ ...m, _practiceBy: "x" })), { cutoff: "2026-11-30" }), []);
+});
+t("⑤ 在庫: 入荷登録前でも届いた日で数える（未着品には出さない）・出荷日の無い出荷は数えず並べる", () => {
+  const p = pOrd("PO-A", 100, "2026-10-30", { status: "sent", receivedLocationId: "L1" });
+  const r = inv({ purchaseOrders: [p], shipments: [out("SH-N", 3, "", { originLocationId: "L1" })] });
+  assert.equal(r.total, 100);
+  assert.deepEqual(r.arrivedUnregistered, [{ poNumber: "PO-A", arrivedDate: "2026-10-30", qty: 100 }]);
+  assert.deepEqual(r.undatedShipments, ["SH-N"]);
+  assert.equal(openOrdersOf([p], P).count, 0);
+  // 出荷日が無くても shippedAt があればその日
+  assert.equal(inv({ purchaseOrders: [p], shipments: [out("SH-S", 3, "", { originLocationId: "L1", shippedAt: { _ts: "2026-10-31T14:00:00Z" } })] }).total, 97);
+  assert.match(buildReport({ purchaseOrders: [p], locations: LOCS }, { cutoff: "2026-10-31" }).summary[3].note, /入荷登録前だが届いた日で数えた 1件/);
 });
 t("⑤ 在庫: 仕入単価は締め日までに届いた発注のうち、いちばん新しく届いた発注の単価・単価が無い品目は金額なし", () => {
   const pos = [{ poNumber: "PO-1", status: "received", orderDate: "2026-05-01", receivedAt: ts("2026-05-03T01:00:00Z"), items: [{ sku: "a", qty: 1, unitPrice: 7000 }] },
@@ -168,11 +292,23 @@ t("⑤ 在庫: 仕入単価は締め日までに届いた発注のうち、い�
     { poNumber: "PO-4", status: "draft", orderDate: "2026-10-20", arrivedDate: "2026-10-21", items: [{ sku: "a", qty: 1, unitPrice: 1 }] }];
   assert.deepEqual(unitCostsOf(pos, "2026-10-31"), { a: 7050 });
   assert.deepEqual(unitCostsOf(pos, "2026-09-30"), { a: 7000 });
-  const r = inventoryAt([mv("manual_in", 3, "2026-10-01T00:00:00Z", { sku: "zzz" })], pos, { cutoff: "2026-10-31", locations: LOCS });
+  const r = inv({ purchaseOrders: [{ poNumber: "PO-Z", status: "received", orderDate: "2026-10-01", arrivedDate: "2026-10-02", items: [{ sku: "zzz", qty: 3, unitPrice: 0 }] }] });
   assert.equal(r.rows[0].amount, null); assert.deepEqual(r.missingCost, ["zzz"]);
+  // 保管場所が1つも無い（既定が無い）ときは「保管場所未設定」の行
+  const r2 = inventoryAt({ purchaseOrders: [pOrd("PO-1", 5, "2026-10-01")] }, { cutoff: "2026-10-31" });
+  assert.deepEqual(byLoc(r2), { [UNSET_LOCATION]: 5 }); assert.equal(r2.unset, 5);
 });
-t("⑤ 在庫: 練習データは数えない", () => {
-  assert.equal(inventoryAt([mv("manual_in", 5, "2026-10-01T00:00:00Z", { _practiceBy: "x" })], [], { cutoff: "2026-10-31" }).total, 0);
+t("⑤ 参考の数え方（在庫の動きの記録だけ）: 到着日の補正・割り当て・移動中", () => {
+  const m = mv("po_received", 100, "2026-10-31T21:39:30Z", { refNo: "PO-51" });
+  assert.equal(movementYmd(m, { "PO-51": PO51 }), "2026-10-30");
+  assert.equal(movementYmd(m, {}), "2026-11-01");
+  assert.equal(inventoryFromMovementsAt([m], [PO51], { cutoff: "2026-10-31" }).total, 100);
+  assert.equal(inventoryFromMovementsAt([m], [PO51], { cutoff: "2026-10-31", arrivalBasis: false }).total, 0);
+  const ms = [mv("po_received", 200, "2026-08-05T09:00:00Z", { locationId: "", refNo: "" }), mv("location_assign", 150, "2026-09-12T05:00:00Z"),
+    mv("transfer_out", -30, "2026-10-30T05:00:00Z", { refNo: "TR-1" })];
+  const r = inventoryFromMovementsAt(ms, [], { cutoff: "2026-10-31", locations: LOCS });
+  assert.equal(r.total, 200); assert.equal(r.unset, 50); assert.equal(r.transit, 30);
+  assert.equal(inventoryFromMovementsAt([mv("manual_in", 5, "2026-10-01T00:00:00Z", { _practiceBy: "x" })], [], { cutoff: "2026-10-31" }).total, 0);
 });
 
 const po = (o) => ({ poNumber: "PO-X", status: "sent", orderDate: "2026-10-26", items: [{ sku: "cir415a-01", qty: 100, unitPrice: 7050 }], shippingFee: 0, ...o });
@@ -264,16 +400,16 @@ t("⑨ 日付不明: 日付の無い入金・請求日の無い入金済は、�
   assert.match(rep.summary[1].note, /日付不明で除いた 1件（OLD）/);
   assert.match(rep.summary[2].note, /請求日が空で除いた 1件（PAIDNOINV）/);
 });
-t("⑥ 未着品: 到着日 ≤ 締め日なのに入荷登録前（保管場所へ納品・status sent）は「届いたが入荷登録前」", () => {
+t("⑥ 未着品: 到着日 ≤ 締め日の発注は入荷登録前でも出さない（在庫に数える）・直送は出荷が指していれば直送の印", () => {
   const r = openOrdersOf([
     po({ poNumber: "PO-A", supplierShipDate: "2026-10-28", arrivedDate: "2026-10-30", status: "sent" }),
-    po({ poNumber: "PO-B", supplierShipDate: "2026-10-28", arrivedDate: "2026-10-30", status: "sent", dropship: true }), // 直送は入荷登録が無い
+    po({ poNumber: "PO-B", supplierShipDate: "2026-10-28", arrivedDate: "2026-10-30", status: "sent", dropship: true }),
     po({ poNumber: "PO-C", supplierShipDate: "2026-10-28", arrivedDate: "2026-10-30", status: "received" }),
-  ], P);
-  assert.deepEqual(r.rows.map((x) => [x.poNumber, x.state]), [["PO-A", "届いたが入荷登録前"]]);
-  assert.equal(r.arrivedUnregistered.count, 1); assert.equal(r.inTransit.count, 0);
+    po({ poNumber: "PO-E", supplierShipDate: "2026-10-30", arrivedDate: "2026-11-04", status: "sent" }),
+  ], { ...P, shipments: [{ soNumber: "SH-E", fulfillment: "direct", poNumber: "PO-E", status: "shipped" }] });
+  assert.deepEqual(r.rows.map((x) => [x.poNumber, x.state, x.dropship]), [["PO-E", "先方出荷済み・運送中", true]]);
   const rep = buildReport({ purchaseOrders: [po({ poNumber: "PO-A", arrivedDate: "2026-10-30", status: "sent" })] }, { cutoff: "2026-10-31" });
-  assert.match(rep.summary[4].note, /届いたが入荷登録前 1件/);
+  assert.doesNotMatch(rep.summary[4].note, /入荷登録前/);
 });
 t("⑨ 要約の8番: 件数と金額の対象をそろえる（返金＋充当＋過入金）", () => {
   const rep = buildReport({ shipments: [

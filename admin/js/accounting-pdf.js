@@ -70,7 +70,11 @@ export function accountingPdfHtml(r, nowJst) {
   const I = r.inventory;
   h += h2(`4. 在庫（棚卸） ${qty(I.total)} ${yen(I.amount)}`) + (I.rows.length ? tbl("inventory",
     I.rows.map((x) => [esc(x.location), `${esc(x.name)}<br><span style="color:#6a5e48">${esc(x.sku)}</span>`, qty(x.qty), x.unitCost == null ? "—" : yen(x.unitCost), x.amount == null ? "—" : yen(x.amount)])) : none("ありません"))
-    + note(`発注の入荷は実際に届いた日で数えています（${I.adjusted}件）。${I.unset ? `${UNSET_LOCATION} ${I.unset}台${I.unset < 0 ? "（記録のずれ）" : ""}。` : ""}`);
+    + note(`締め日までに届いた仕入 ${qty(I.flow.purchased)}（うち直送 ${qty(I.flow.direct)}＝仕入と同時に出荷として数え、在庫に入れない）・倉庫に入った分 ${qty(I.flow.received)} − 倉庫からの出荷 ${qty(I.flow.shipped)} ＝ ${qty(I.flow.stock)}。`
+      + `保管場所別: ${I.byLocation.filter((x) => x.received || x.moved || x.shipped || x.stock).map((x) => `${esc(x.location)} 入庫 ${x.received}・移動 ${x.moved > 0 ? "+" : ""}${x.moved}・出荷 −${x.shipped} ＝ ${x.stock}台`).join("／")}。`
+      + `発注は実際に届いた日で数え、保管場所の間の移動は合計を変えません。${I.unset ? `${UNSET_LOCATION} ${I.unset}台。` : ""}`
+      + (I.duplicates.length ? `二重入庫の可能性 ${I.duplicates.length}件（数字は変えていない）: ${I.duplicates.map((d) => `${esc(d.poNumber)} ${esc(d.location)} 手動入庫 ${esc(d.manualDate)}・入荷 ${esc(d.receivedDate)} 各${d.qty}台`).join("／")}。` : "")
+      + (I.arrivedUnregistered.length ? `入荷登録前だが届いた日で数えた発注: ${I.arrivedUnregistered.map((x) => esc(x.poNumber)).join("・")}。` : ""));
   const O = r.openOrders;
   h += h2(`5. 届いていない発注（未着品） ${O.count}件 ${qty(O.qty)} ${yen(O.amount)}`) + (O.count ? tbl("openOrders",
     O.rows.map((x) => [esc(x.poNumber), esc(x.orderDate), esc(x.state), esc(x.supplierShipDate || "—"), esc(`${x.arrivedDate || "—"}${x.arrivalBasis ? `（${x.arrivalBasis}）` : ""}`), esc(x.arrivedTo), qty(x.qty), yen(x.amount)])) : none("ありません"));
