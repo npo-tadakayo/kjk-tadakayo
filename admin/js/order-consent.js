@@ -189,7 +189,10 @@ export function buildOrderConsentPrintHtml({ document: d, quotes, printedYmd = "
       <tr>
         <td>${escH(q.estNo || "")}<br><span class="sub">第${escH(q.version ?? "—")}版${ymdOf(q.validUntil) ? `・有効期限 ${escH(ymdOf(q.validUntil))}` : ""}</span></td>
         <td>${escH(q.officeName || "")}</td>
-        <td>${escH(itemsText(q.items, nameOf))}</td>
+        <td>${escH(Number(q.amounts && q.amounts.ownReaderIncl) > 0
+          // カードリーダーは事業所が自分で購入（0台・2026-11-28）。品目の欄に購入済みと伴走支援費だけであることを書く
+          ? `カードリーダーは事業所で購入済み（${yenH(q.amounts.ownReaderIncl)}・税込）・接続サポート等経費（伴走支援費）のみ`
+          : itemsText(q.items, nameOf))}</td>
         <td class="num">${yenH(q.amounts && q.amounts.totalIncl)}<br><span class="sub">自己負担 ${yenH(q.amounts && q.amounts.selfPay)}</span></td>
       </tr>`).join("");
   const sections = (d && Array.isArray(d.sections) ? d.sections : [])
@@ -209,7 +212,9 @@ export function buildOrderConsentPrintHtml({ document: d, quotes, printedYmd = "
   td.num { text-align:right; white-space:nowrap; }
   .sub { font-size: 8.5pt; color:#555; }
   .to { font-size: 11pt; margin-bottom: 3mm; }
-  .sign { margin-top: 5mm; border:1.5px solid #333; padding: 4mm 5mm; }
+  .sign { margin-top: 5mm; border:1.5px solid #333; padding: 4mm 5mm; break-inside: avoid; page-break-inside: avoid; }
+  .sign-block { break-inside: avoid; page-break-inside: avoid; }
+  .sign-block h2 { break-after: avoid; page-break-after: avoid; }
   .sign .line { display:flex; gap:6mm; margin: 3mm 0; align-items:flex-end; }
   .sign .line span.l { min-width: 28mm; }
   .sign .line span.b { flex:1; border-bottom: 1px solid #333; height: 7mm; }
@@ -231,6 +236,7 @@ export function buildOrderConsentPrintHtml({ document: d, quotes, printedYmd = "
   <p class="note">見積書の内容（品目・台数・金額）が変わった場合は、変更後の見積書であらためて本書をいただきます。</p>
   ${d && d.preamble ? `<p>${escH(d.preamble)}</p>` : ""}
   ${sections}
+  <div class="sign-block">
   <h2>確認・承諾</h2>
   <p>${escH(d && d.consent_statement)}</p>
   <p class="note">利用規約: ${escH(d && d.terms_url)}　／　プライバシーポリシー: ${escH(d && d.privacy_url)}</p>
@@ -239,6 +245,7 @@ export function buildOrderConsentPrintHtml({ document: d, quotes, printedYmd = "
     <div class="line"><span class="l">事業所名</span><span class="b"></span></div>
     <div class="line"><span class="l">ご署名（お名前）</span><span class="b"></span></div>
     <div class="line"><span class="l">役職</span><span class="b"></span></div>
+  </div>
   </div>
   <p class="note" style="margin-top:3mm">ご署名のうえ、FAX・郵送・メール（読み取った画像）のいずれかでお送りください。届いた日をもって発注を受け付け、受注確認のご連絡をお送りします。</p>
   <p class="note">${escH(d && d.issuer)}<br>${escH(d && d.issuer_detail)}</p>
