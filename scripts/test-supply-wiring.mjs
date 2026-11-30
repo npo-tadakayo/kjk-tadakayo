@@ -11,6 +11,7 @@ import {
   payConfirmText, aliasLearnings, invoicePatchOf, paymentRemovalOf,
   dueDateOf, invoiceDueOf, askInvoicedAfterMail, mailedInvoiceDatesOf, accountingReportDestOf,
   printInvoiceShipOf, invoiceIssueDefaultOf, markInvoicedPlanOf, NOT_SHIPPED_MSG, shipDestLabelOf,
+  ACCOUNTING_MONTHLY_NOTE, accountingReportLineOf, showAccountingReportButton,
 } from "../admin/js/supply-rules.js";
 import { fillInvoiceReportText, billToForReportOf, paymentDueText } from "../admin/js/invoice-doc.js";
 
@@ -517,6 +518,37 @@ await t("出荷の一覧: 案件の事業所名とお届け先が違うときだ
   assert.match(sup, /caseOfficeNames=Object\.fromEntries\(snap\.docs\.map\(d=>\[d\.id,d\.data\(\)\.officeName\|\|""\]\)\)/);
   assert.match(sup, /<td>\$\{shipOfficeCellHtml\(s\)\}\$\{s\.company\?/);
   assert.match(sup, /お届け先: \$\{esc\(l\.dest\)\}/);
+});
+
+// ===== 経理への報告先が無いとき（請求書ごとの報告は 2026-11-26 に停止・2026-11-30 次田さん決定）=====
+// 本番の設定の形（accountingEmail 空・accountingChatWebhookEnabled=false・URL は残っている）
+const STOPPED = { accountingEmail: "", accountingChatWebhookEnabled: false, accountingChatWebhookUrl: "https://chat.googleapis.com/v1/spaces/X/messages?k",
+  accountingReportStoppedNote: "2026-11-26 次田さんの指示で停止" };
+await t("経理の表示: 報告先が無ければ「経理へ未報告」もボタンも出さない・報告済みの表示は残す", () => {
+  const stopped = accountingReportDestOf(STOPPED), on = accountingReportDestOf({ accountingEmail: "a@x.jp" });
+  assert.equal(stopped.ready, false);
+  assert.equal(accountingReportLineOf({ status: "invoiced" }, stopped), null);
+  assert.deepEqual(accountingReportLineOf({ accountingReportedAt: "2026-11-20" }, stopped), { kind: "done", text: "経理へ報告済み 11-20" });
+  assert.deepEqual(accountingReportLineOf({ status: "invoiced" }, on), { kind: "pending", text: "経理へ未報告" });
+  assert.deepEqual(accountingReportLineOf({ accountingReportedAt: "2026-11-20" }, on), { kind: "done", text: "経理へ報告済み 11-20" });
+  assert.equal(accountingReportLineOf({}, null), null);
+  assert.equal(showAccountingReportButton({ status: "invoiced" }, stopped), false);
+  assert.equal(showAccountingReportButton({ status: "invoiced" }, on), true);
+  assert.equal(showAccountingReportButton({ accountingReportedAt: "2026-11-20" }, on), false);
+  assert.equal(ACCOUNTING_MONTHLY_NOTE, "経理へは月次の一覧で報告します（請求書ごとの報告はしません）");
+});
+await t("経理の表示: 出荷の画面・印刷画面・練習モードが同じ判定と文言を使う（「設定してください」を言わない）", () => {
+  const rd = (f) => readFileSync(fileURLToPath(new URL(`../admin/js/${f}`, import.meta.url)), "utf8");
+  const sup = rd("supply.js"), prt = rd("supply-print.js"), ps = rd("practice-stubs.js");
+  assert.ok(sup.includes("accountingReportLineOf(s, accountingReportDestOf(appSettings))"));
+  assert.ok(sup.includes("!showAccountingReportButton(s, accountingReportDestOf(appSettings))"));
+  assert.ok(!/: `<div style="font-size:12px;color:var\(--color-warn,#c87a1f\)">経理へ未報告<\/div>`/.test(sup), "未報告を無条件に出す行が残っている");
+  assert.ok(!sup.includes("報告先が未設定です"), "出荷の画面に「報告先が未設定です」が残っている");
+  assert.ok(/cb\.closest\("label"\)\.style\.display = \(invReportOnly \|\| !ready\) \? "none" : "flex";/.test(sup));
+  assert.ok(sup.includes("${esc(ACCOUNTING_MONTHLY_NOTE)}"));
+  assert.ok(/if\(!dest\.ready\)\{\s*alert\(`\$\{doneMsg\}\\n\\n\$\{ACCOUNTING_MONTHLY_NOTE\}`\);\s*return;/.test(prt), "印刷画面の alert");
+  assert.ok(!prt.includes("経理への報告先が未設定のため"));
+  assert.ok(/if \(!accountingReportDestOf\(st\)\.ready\) throw fail\(ACCOUNTING_MONTHLY_NOTE\);/.test(ps), "練習モードの代役も報告先が無ければ断る");
 });
 
 console.log(`OK test-supply-wiring: ${n} 件合格`);

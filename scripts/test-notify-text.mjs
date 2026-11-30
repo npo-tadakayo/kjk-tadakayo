@@ -258,7 +258,7 @@ t("assigneeNoticeText", () => {
     assignee: { email: "Sato@tadakayo.jp", displayName: "佐藤", chatUserId: "123456789" },
     assignedBy: { email: "tsukuda@tadakayo.jp", displayName: "次田" } });
   assert.equal(s, [
-    "👤 担当営業が決まりました [案件 #123]",
+    "【担当】担当営業が決まりました [案件 #123]",
     "<users/123456789> さん、担当をお願いします（設定: 次田）",
     "事業所: 【大阪府 豊中市】○○訪問介護事業所（受注確定）",
     "👉 https://kjk-tadakayo-admin.web.app/case-detail.html?id=abc",
@@ -278,12 +278,25 @@ t("assigneeNoticeText", () => {
   assert.ok(!bad.includes("<users/all>") && !bad.includes("*"), bad);
 });
 
+// ===== 自分で自分を担当にしたか（true なら Chat に送らない・2026-11-30）=====
+t("isSelfAssign", () => {
+  const a = { email: "Sato@tadakayo.jp", displayName: "佐藤" };
+  assert.equal(N.isSelfAssign(a, { email: "sato@tadakayo.jp" }), true);        // 大文字小文字・前後の空白は同一視
+  assert.equal(N.isSelfAssign(a, { email: " SATO@tadakayo.jp " }), true);
+  assert.equal(N.isSelfAssign(a, { email: "tsukuda@tadakayo.jp" }), false);    // 他の人が割り当てた → 送る
+  assert.equal(N.isSelfAssign(a, null), false);                                // 設定した人が分からない → 送る
+  assert.equal(N.isSelfAssign(a, "佐藤"), false);                              // 名前だけ（メールが無い）→ 送る
+  assert.equal(N.isSelfAssign(a, { displayName: "佐藤" }), false);
+  assert.equal(N.isSelfAssign(null, { email: "sato@tadakayo.jp" }), false);
+  assert.equal(N.isSelfAssign({ email: "" }, { email: "" }), false);           // どちらも空は「自分」にしない
+});
+
 // ===== N4 承諾書の署名完了 =====
 t("consentSignedText", () => {
   const kase = { caseNumber: 7, officeName: "△△", status: 5, id: "cid" };
   const s = N.consentSignedText({ kase, assignee: { displayName: "佐藤", chatUserId: "99999" }, regionLabel: "【滋賀県 大津市】" });
   assert.equal(s, [
-    "✍️ 承諾書にオンラインで署名されました [案件 #7]",
+    "【署名】承諾書にオンラインで署名されました [案件 #7]",
     "<users/99999> さん、内容をご確認ください",
     "事業所: 【滋賀県 大津市】△△（担当者決定）",
     "👉 https://kjk-tadakayo-admin.web.app/case-detail.html?id=cid",

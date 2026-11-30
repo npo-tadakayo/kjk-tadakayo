@@ -367,6 +367,7 @@ const SETTINGS_DENY_EXAMPLES = [
   "chatWebhookUrl", "chatWebhookEnabled", "pmChatWebhookUrl", "pmChatWebhookEnabled",
   "shippingChatWebhookUrl", "shippingChatWebhookEnabled", "accountingChatWebhookUrl", "accountingChatWebhookEnabled",
   "receptionChatWebhookUrl", "receptionChatWebhookEnabled", "dailyChatWebhookUrl", "dailyChatWebhookEnabled",
+  "orderChatWebhookUrl", "orderChatWebhookEnabled",
   "gmailSender", "notifyQuoteChat", "supplierEmail", "supplierCc", "supplierContact",
   "accountingEmail", "accountingEmailCc", "accountingContactName",
   "poSealImage", "poOrderers", "poOrdererName", "poIssuerRep",

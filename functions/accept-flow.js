@@ -138,7 +138,6 @@ function jstYmd(d = new Date()) {
 
 // 受付方法の表示（accept-rules.js の STAFF_ACCEPT_CHANNELS と同じキー）
 const CHANNEL_LABEL = { phone: "電話", email: "メール", fax: "FAX", other: "その他の方法" };
-const CHANNEL_EMOJI = { phone: "📞", email: "📧", fax: "📠", other: "📝" };
 
 /**
  * スタッフ受注の活動の件名。例「電話で受けたお申し込みを受注確定にしました（EST-2026-0001・出荷 SH-2026-0012）」
@@ -163,10 +162,11 @@ function staffCreatedBy(channel, email) {
   return `staff（${CHANNEL_LABEL[channel] || "その他の方法"}の申込）: ${email}`;
 }
 
-/** スタッフ受注の Chat の見出し。例「📞 電話で受けたお申し込みを受注確定にしました（操作: 次田）」 */
+/** スタッフ受注の Chat の見出し。例「【受注確定】電話で受けたお申し込みを受注確定にしました（操作: 次田）」
+ * 見出しは【受注確定】で始める（2026-11-30 見出しの統一・絵文字はやめた。webhook-route.js の NOTIFY_HEADS.orderConfirmed と同じ） */
 function staffAcceptChatHead(channel, operatorName) {
   const how = CHANNEL_LABEL[channel] || "その他の方法";
-  return `${CHANNEL_EMOJI[channel] || "📝"} ${how}で受けたお申し込みを受注確定にしました（操作: ${String(operatorName || "").replace(/[<>*_~`]/g, "")}）`;
+  return `【受注確定】${how}で受けたお申し込みを受注確定にしました（操作: ${String(operatorName || "").replace(/[<>*_~`]/g, "")}）`;
 }
 
 /**
@@ -257,7 +257,7 @@ function orderConsentAcceptSubject(receivedVia, estNo, soNumber, reopenedFrom = 
 
 /** 紙の承諾書の受注の Chat の見出し */
 function orderConsentChatHead(operatorName) {
-  return `📝 署名済みの承諾書を受け取り、受注確定にしました（操作: ${String(operatorName || "").replace(/[<>*_~`]/g, "")}）`;
+  return `【受注確定】署名済みの承諾書を受け取り、受注確定にしました（操作: ${String(operatorName || "").replace(/[<>*_~`]/g, "")}）`;
 }
 
 /** 受注後に改版した見積もりで承諾書を取り直したときの活動の件名 */

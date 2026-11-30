@@ -74,7 +74,7 @@ async function getSettings() {
 }
 // 投稿先の解決（2026-10-19 Webhook設定メニュー／2026-11-22 受付通知 reception・今日の対応 daily を追加）。
 // 判定は functions/webhook-route.js（停止スイッチ・空欄のときの回し先・crm だけ Secret CHAT_WEBHOOK_URL へフォールバック）。
-const { resolveWebhook, KINDS_USING_CRM_SECRET } = require("./webhook-route");
+const { resolveWebhook, KINDS_USING_CRM_SECRET, NOTIFY_HEADS, lpNewHeadKey, caseThreadKey, threadKeyFor, chatRequest } = require("./webhook-route");
 async function getWebhook(kind) {
   const s = await getSettings();
   return resolveWebhook(kind, s, KINDS_USING_CRM_SECRET.includes(kind) ? CHAT_WEBHOOK_URL.value() : "");
@@ -209,7 +209,7 @@ const INQUIRY_INTENT_LABEL = {
   quote: "見積書がほしい",
   order: "正式に申込みたい",
 };
-const INQUIRY_INTENT_EMOJI = { consult: "📥", quote: "📝", order: "🛒" };
+// ご希望ごとの絵文字（🛒/📥/📝）は 2026-11-30 にやめた。見出しは webhook-route.js の NOTIFY_HEADS（【新規】【新規・ご発注】）
 function normalizeIntent(v) {
   return INQUIRY_INTENTS.includes(v) ? v : "consult";
 }
@@ -331,14 +331,15 @@ async function notifyInquiryMail({ officeName, corpName, name, phone, email, pos
   }
 }
 
-// Google Chat に通知
-async function notifyChat(webhookUrl, message) {
+// Google Chat に通知。threadKey を渡すと、そのキーのスレッドへ返信する（無ければ新しいスレッド・2026-11-30）
+async function notifyChat(webhookUrl, message, { threadKey = "" } = {}) {
   if (!webhookUrl) return;
   try {
-    await fetch(webhookUrl, {
+    const rq = chatRequest(webhookUrl, { text: message }, threadKey);
+    await fetch(rq.url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: message }),
+      body: JSON.stringify(rq.body),
     });
   } catch (e) {
     console.error("Chat通知失敗:", e.message);
@@ -493,7 +494,8 @@ exports.webhookLpInquiry = onRequest(
         const regionLp = await officeRegionLabel({ prefecture: body.prefecture, city: body.city, officeId: existing.officeId });
         await notifyChat(
           chatWebhook,
-          `${INQUIRY_INTENT_EMOJI[intent]} LP問い合わせ（既存の案件 #${existing.caseNumber} に追記）\nご希望: ${INQUIRY_INTENT_LABEL[intent]}\n事業所: ${regionLp}${officeName}\n担当者: ${body.name || ""}\nメッセージ: ${body.message || ""}`
+          `${NOTIFY_HEADS.lpAppend}LP問い合わせ（既存の案件 #${existing.caseNumber} に追記）\nご希望: ${INQUIRY_INTENT_LABEL[intent]}\n事業所: ${regionLp}${officeName}\n担当者: ${body.name || ""}\nメッセージ: ${body.message || ""}`,
+          { threadKey: caseThreadKey(existing.id) }
         );
         await notifyInquiryMail({
           officeName, corpName: body.corpName || "", name: body.name || "", phone: body.phone || "",
@@ -571,7 +573,8 @@ exports.webhookLpInquiry = onRequest(
       const chatWebhook = await getWebhook("reception");
       await notifyChat(
         chatWebhook,
-        `${INQUIRY_INTENT_EMOJI[intent]} 新規LP問い合わせ [案件 #${caseNumber}]\nご希望: ${INQUIRY_INTENT_LABEL[intent]}\n事業所: ${formatRegion(prefecture, city)}${officeData.officeName}\n担当者: ${body.name || ""}\nTEL: ${body.phone || ""}\nメール: ${body.email || ""}\nメッセージ: ${body.message || ""}`
+        `${NOTIFY_HEADS[lpNewHeadKey(intent)]}LP問い合わせ [案件 #${caseNumber}]\nご希望: ${INQUIRY_INTENT_LABEL[intent]}\n事業所: ${formatRegion(prefecture, city)}${officeData.officeName}\n担当者: ${body.name || ""}\nTEL: ${body.phone || ""}\nメール: ${body.email || ""}\nメッセージ: ${body.message || ""}`,
+        { threadKey: caseThreadKey(caseRef.id) }
       );
       await notifyInquiryMail({
         officeName: officeData.officeName, corpName: body.corpName || "", name: body.name || "",
@@ -862,8 +865,9 @@ exports.webhookMitsumori = onRequest(
           const regions = await Promise.all(created.map((r) => officeRegionLabel(r)));
           await notifyChat(
             chatWebhook,
-            `📝 見積もり作成（${created.length}事業所・${body.corpName || ""}）\n`
-            + created.map((r, i) => `・${r.estNo} ${regions[i]}${r.officeName}（${r.calc.plan.label}）¥${fmtNum(r.calc.totalIncl)}`).join("\n")
+            `${NOTIFY_HEADS.quote}見積もり作成（${created.length}事業所・${body.corpName || ""}）\n`
+            + created.map((r, i) => `・${r.estNo} ${regions[i]}${r.officeName}（${r.calc.plan.label}）¥${fmtNum(r.calc.totalIncl)}`).join("\n"),
+            { threadKey: threadKeyFor(created.map((r) => r.caseId), groupId) }
           );
         }
 
@@ -918,7 +922,8 @@ exports.webhookMitsumori = onRequest(
         const regionQ = await officeRegionLabel(r);
         await notifyChat(
           chatWebhook,
-          `📝 見積もり作成 ${r.estNo}（v${r.version}）${INTENT_LABEL[body.intent] || ""} [案件 #${r.caseNumber}${r.created ? "・新規" : ""}]\n事業所: ${regionQ}${r.officeName} (${body.corpName || ""})\n担当者: ${body.contactName || ""}\nメール: ${email}\nプラン: ${r.calc.plan.label}\n構成: ${r.crSummary}\n金額: ¥${fmtNum(r.calc.totalIncl)}（自己負担 ¥${fmtNum(r.calc.selfPay)}）`
+          `${NOTIFY_HEADS.quote}見積もり作成 ${r.estNo}（v${r.version}）${INTENT_LABEL[body.intent] || ""} [案件 #${r.caseNumber}${r.created ? "・新規" : ""}]\n事業所: ${regionQ}${r.officeName} (${body.corpName || ""})\n担当者: ${body.contactName || ""}\nメール: ${email}\nプラン: ${r.calc.plan.label}\n構成: ${r.crSummary}\n金額: ¥${fmtNum(r.calc.totalIncl)}（自己負担 ¥${fmtNum(r.calc.selfPay)}）`,
+          { threadKey: caseThreadKey(r.caseId) }
         );
       }
 
@@ -1819,12 +1824,13 @@ async function acceptQuoteByConsent(req, res, body) {
     mailProblem = "no_address";
   }
 
-  // Chat（署名者名は載せない＝第1段と同じ）
-  const chatWebhook = await getWebhook("reception");
+  // Chat（署名者名は載せない＝第1段と同じ）。受注後の業務通知へ（未設定・停止なら受付通知へ回す・2026-11-30）。案件ごとのスレッドに
+  const chatWebhook = await getWebhook("order");
+  const orderThread = { threadKey: threadKeyFor(outs.map((o) => o.q.caseId), first.groupId) };
   // 受注確認のメール（承諾書 v1.2 §6 の「受注確認のご連絡」）が出せなかったら知らせる（2026-11-12 レビュー 気づき-1）。
   // 事業所名・個人名は書かず、案件番号と見積番号だけ。スイッチがオフの道では知らせない（今のまま）
   if (mailProblem) {
-    await notifyChat(chatWebhook, Flow.orderConsentMailProblemText(mailProblem, outs.map((o) => ({ caseNumber: o.q.caseNumber, estNo: o.q.estNo }))));
+    await notifyChat(chatWebhook, `${NOTIFY_HEADS.order}${Flow.orderConsentMailProblemText(mailProblem, outs.map((o) => ({ caseNumber: o.q.caseNumber, estNo: o.q.estNo })))}`, orderThread);
   }
   const regions = await Promise.all(outs.map((o) => officeRegionLabel({ officeId: o.q.officeId })));
   const consentLine = `承諾書: ${r.displayNo}（条文の版 ${ORDER_CONSENT_DOCUMENT.version}・見積もりページでオンラインで同意）`;
@@ -1832,18 +1838,20 @@ async function acceptQuoteByConsent(req, res, body) {
     const acc = outs[0], q = acc.q;
     await notifyChat(
       chatWebhook,
-      `🎉 ご発注（承諾書への同意）を受け付けました [案件 #${q.caseNumber}]\n見積: ${q.estNo}（v${q.version}）\n事業所: ${regions[0]}${q.officeName}（${q.corpName || ""}）\n`
+      `${NOTIFY_HEADS.order}ご発注（承諾書への同意）を受け付けました [案件 #${q.caseNumber}]\n見積: ${q.estNo}（v${q.version}）\n事業所: ${regions[0]}${q.officeName}（${q.corpName || ""}）\n`
       + `金額: ${yen(q.amounts?.totalIncl)}（自己負担 ${yen(q.amounts?.selfPay)}）\nお支払い: ${PAY_LABELS[payKey]}\n${consentLine}\n`
       + (acc.noGoods ? `${acceptShipNote(acc)}\n` : acc.reused || acc.duplicateWarning ? `${acceptShipNote(acc)}\n` : `${acc.reopenedFrom ? `${acceptShipNote(acc)} ` : ""}出荷 ${acc.soNumber} の下書きを作りました。`)
-      + acceptChatSupplyLine([acc])
+      + acceptChatSupplyLine([acc]),
+      orderThread
     );
   } else {
     await notifyChat(
       chatWebhook,
-      `🛒 ご発注（承諾書への同意・${outs.length}事業所・${first.corpName || ""}）\n`
+      `${NOTIFY_HEADS.order}ご発注（承諾書への同意・${outs.length}事業所・${first.corpName || ""}）\n`
       + outs.map((o, i) => `・#${o.q.caseNumber} ${regions[i]}${o.q.officeName}（${o.q.estNo}）出荷 ${o.soNumber} ${yen(o.q.amounts?.totalIncl)}`
         + (acceptShipNote(o) ? `\n　${acceptShipNote(o)}` : "")).join("\n")
-      + `\nお支払い: ${PAY_LABELS[payKey]}\n${consentLine}\n` + acceptChatSupplyLine(outs)
+      + `\nお支払い: ${PAY_LABELS[payKey]}\n${consentLine}\n` + acceptChatSupplyLine(outs),
+      orderThread
     );
   }
 
@@ -1920,14 +1928,15 @@ exports.acceptQuote = onRequest(
             } catch (e) { console.error("acceptQuote(group) mail error:", e); }
           }
 
-          const chatWebhook = await getWebhook("reception");
+          const chatWebhook = await getWebhook("order"); // 受注後の業務通知（未設定・停止なら受付通知へ）
           const regionsA = await Promise.all(newly.map((r) => officeRegionLabel({ officeId: r.q.officeId })));
           await notifyChat(
             chatWebhook,
-            `🛒 お申し込み（${newly.length}事業所・${first.corpName || ""}）\n`
+            `${NOTIFY_HEADS.order}お申し込み（${newly.length}事業所・${first.corpName || ""}）\n`
             + newly.map((r, i) => `・#${r.q.caseNumber} ${regionsA[i]}${r.q.officeName}（${r.q.estNo}）出荷 ${r.soNumber} ${yen(r.q.amounts?.totalIncl)}`
               + (acceptShipNote(r) ? `\n　${acceptShipNote(r)}` : "")).join("\n")
-            + `\nお支払い: ${PAY_LABELS[payKey]}\n` + acceptChatSupplyLine(newly)
+            + `\nお支払い: ${PAY_LABELS[payKey]}\n` + acceptChatSupplyLine(newly),
+            { threadKey: threadKeyFor(newly.map((r) => r.q.caseId), first.groupId) }
           );
         }
 
@@ -1973,14 +1982,15 @@ exports.acceptQuote = onRequest(
         } catch (e) { console.error("acceptQuote mail error:", e); }
       }
 
-      const chatWebhook = await getWebhook("reception");
+      const chatWebhook = await getWebhook("order"); // 受注後の業務通知（未設定・停止なら受付通知へ）
       const regionAq = await officeRegionLabel({ officeId: q.officeId });
       await notifyChat(
         chatWebhook,
-        `🎉 お申し込みを受け付けました [案件 #${q.caseNumber}]\n見積: ${q.estNo}（v${q.version}）\n事業所: ${regionAq}${q.officeName}（${q.corpName || ""}）\n`
+        `${NOTIFY_HEADS.order}お申し込みを受け付けました [案件 #${q.caseNumber}]\n見積: ${q.estNo}（v${q.version}）\n事業所: ${regionAq}${q.officeName}（${q.corpName || ""}）\n`
         + `金額: ${yen(q.amounts?.totalIncl)}（自己負担 ${yen(q.amounts?.selfPay)}）\nお支払い: ${PAY_LABELS[payKey]}\n`
         + (acc.noGoods ? `${acceptShipNote(acc)}\n` : acc.reused || acc.duplicateWarning ? `${acceptShipNote(acc)}\n` : `${acc.reopenedFrom ? `${acceptShipNote(acc)} ` : ""}出荷 ${soNumber} の下書きを作りました。`)
-        + acceptChatSupplyLine([acc])
+        + acceptChatSupplyLine([acc]),
+        { threadKey: caseThreadKey(q.caseId) }
       );
 
       res.status(200).json({ status: "ok", soNumber, caseNumber: q.caseNumber });
@@ -2124,11 +2134,11 @@ exports.staffAcceptQuote = onCall(
     // 承諾書のサイン＝発注（スイッチがオン）: 受注確認のメールが出ていない理由（無ければ ""）。Chat に手で連絡するよう出す
     const orderConsentMailProblem = Flow.orderConsentMailProblemKind({ orderConsent: !!orderConsent, sendMail: !!sendMail, to, mailed });
 
-    // Chat（受付通知の投稿先・空ならCRM通知の投稿先）。利用者の情報・申込者名・連絡先は載せない
+    // Chat（受注後の業務通知・未設定や停止なら受付通知、それも空ならCRM通知の投稿先）。利用者の情報・申込者名・連絡先は載せない
     try {
       const yen = (n) => `¥${fmtNum(Number(n || 0))}`;
       const regions = await Promise.all(done.map((r) => officeRegionLabel({ officeId: r.q.officeId })));
-      await notifyChat(await getWebhook("reception"),
+      await notifyChat(await getWebhook("order"),
         `${orderConsent ? Flow.orderConsentChatHead(me.name) : Flow.staffAcceptChatHead(channel, me.name)}\n`
         + done.map((r, i) => `・#${r.q.caseNumber} ${regions[i]}${r.q.officeName || ""}（${r.q.estNo}）出荷 ${r.soNumber} ${yen(r.q.amounts?.totalIncl)}`
           + (acceptShipNote(r) ? `\n　${acceptShipNote(r)}` : "")).join("\n")
@@ -2137,7 +2147,8 @@ exports.staffAcceptQuote = onCall(
         + (orderConsentMailProblem ? `\n${Flow.orderConsentMailProblemText(orderConsentMailProblem, done.map((r) => ({ caseNumber: r.q.caseNumber, estNo: r.q.estNo })), { paper: true })}` : "")
         + `\n受付日: ${receivedDate}／お支払い: ${PAY_LABELS[payKey]}`
         + (errors.length ? `\n⚠️ ${errors.length}件は受注確定にできませんでした（CRMで確認してください）` : "")
-        + (acceptChatSupplyLine(done) ? `\n${acceptChatSupplyLine(done)}` : ""));
+        + (acceptChatSupplyLine(done) ? `\n${acceptChatSupplyLine(done)}` : ""),
+        { threadKey: threadKeyFor(done.map((r) => r.q.caseId), done[0] && done[0].q.groupId) });
     } catch (e) { console.error("staffAcceptQuote chat error:", e.message); }
 
     return {
@@ -2745,7 +2756,7 @@ exports.saveQuotePdf = onCall(
   }
 );
 
-const WEBHOOK_KIND_LABELS = { crm: "CRM通知", reception: "受付通知", daily: "今日の対応", pm: "PM", shipping: "出荷指示", accounting: "経理" };
+const WEBHOOK_KIND_LABELS = { crm: "CRM通知", reception: "受付通知", order: "受注後の業務通知", daily: "今日の対応", pm: "PM", shipping: "出荷指示", accounting: "経理" };
 exports.testChatNotify = onCall({ region: "asia-northeast1", secrets: [CHAT_WEBHOOK_URL], serviceAccount: SA_BATCH }, async (request) => {
     await requireStaff(request, { allow: "admin" }); // 登録・有効・ロール（設計 §4）＋練習生（trainee）の拒否（2026-10-20 テストモード）を1か所で
   const email = request.auth?.token?.email || "";
@@ -2795,8 +2806,8 @@ async function buildDailyPlan(now = new Date()) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Chat に文字だけを投稿（res.ok を確かめる。失敗は例外）。URL はログに出さない
-async function postChatText(url, text) {
-  await postChatCard(url, { text });
+async function postChatText(url, text, opts = {}) {
+  await postChatCard(url, { text }, opts);
 }
 const maskUrl = (e) => String((e && e.message) || e).replace(/https?:\/\/\S+/g, "(URL)").slice(0, 200);
 
@@ -2914,11 +2925,13 @@ exports.onCaseAssigned = onDocumentUpdated(
       // assignedBy は今回の変更で書かれたもの（assignedAt が変わっている）だけを使う
       const byEmail = String(after.assignedBy || "").trim();
       const by = byEmail ? ((await getUser(byEmail)) || { email: byEmail }) : null;
+      // 自分で自分を担当にしたときは送らない（2026-11-30 次田さん決定・11/22〜30 の担当通知74件のうち72件がこれだった）
+      if (nt.isSelfAssign(assignee, by)) { await logRef.update({ status: "self" }); return; }
       const regionLabel = await officeRegionLabel({ officeId: after.officeId });
       const text = nt.assigneeNoticeText({ kase: { ...after, id: caseId }, assignee, assignedBy: by, regionLabel, caseId });
       const url = await getWebhook("reception");
       if (!url) { await logRef.update({ status: "no-webhook" }); return; }
-      await postChatText(url, text);
+      await postChatText(url, text, { threadKey: caseThreadKey(caseId) });
       await logRef.update({ status: "posted", postedAt: admin.firestore.FieldValue.serverTimestamp() });
     } catch (e) {
       console.error("onCaseAssigned failed:", maskUrl(e));
@@ -2958,9 +2971,10 @@ exports.onConsentSigned = onDocumentUpdated(
       }
       const regionLabel = await officeRegionLabel({ officeId: kase && kase.officeId });
       const text = nt.consentSignedText({ kase: { ...(kase || {}), id: caseId }, assignee, regionLabel, caseId });
-      const url = await getWebhook("reception");
-      if (!url) postErr = "受付通知の投稿先（空ならCRM通知の投稿先）が未設定・停止中";
-      else await postChatText(url, text);
+      // 受注後の業務通知へ（未設定・停止なら受付通知、それも空ならCRM通知の投稿先・2026-11-30）
+      const url = await getWebhook("order");
+      if (!url) postErr = "受注後の業務通知・受付通知・CRM通知の投稿先がどれも未設定・停止中";
+      else await postChatText(url, text, { threadKey: caseThreadKey(caseId) });
     } catch (e) {
       postErr = maskUrl(e);
       console.error("onConsentSigned chat failed:", postErr);
@@ -3397,11 +3411,12 @@ function invoiceChatMessage(d) {
   };
 }
 
-async function postChatCard(webhookUrl, message) {
-  const res = await fetch(webhookUrl, {
+async function postChatCard(webhookUrl, message, { threadKey = "" } = {}) {
+  const rq = chatRequest(webhookUrl, message, threadKey);
+  const res = await fetch(rq.url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(message),
+    body: JSON.stringify(rq.body),
   });
   if (!res.ok) {
     const t = await res.text();
