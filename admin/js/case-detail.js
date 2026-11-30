@@ -42,6 +42,7 @@ import { isCompleting, completionConfirmText, completionActivityNote,
   isFinishingSupport, invoicePending, invoicePromptText, invoicePromptUrl, invoicePromptNote } from "/js/screen-rules.js";
 // 手で「受注確定」にしたときの受注日の補い（設計書 CRM改善_設計書_20261110 §3 点検10・2026-11-10）
 import { orderedAtFillNeeded, ORDERED_AT_FILLED_NOTE } from "/js/record-gaps.js";
+import { mailListRows, mailListHtml } from "/js/case-mail-list.js"; // 送ったメール／受け取ったメール（2026-11-30）
 import { orderConsentNoticeOf } from "/js/record-gaps.js"; // 承諾書の取り直し（2026-11-12）
 import { shipCancelNoticeOf } from "/js/ship-cancel-case.js"; // 点検9: 出荷キャンセル後の案件（2026-11-12）
 // 見積もり必須・承諾書のサイン＝発注（2026-11-12・設定 appConfig/settings.orderByConsent がオンのときだけ画面が変わる）
@@ -62,6 +63,15 @@ if (!caseId) { location.href = "/cases.html"; }
 
 let currentCase = null;
 let latestActivities = [];
+// 送ったメール／受け取ったメール（2026-11-30・js/case-mail-list.js）
+let latestMailLogs = [];
+let mailLogsLoaded = false;
+function renderMailList() {
+  const el = document.getElementById("mailListEl");
+  if (!el) return;
+  if (!mailLogsLoaded) return;
+  el.innerHTML = mailListHtml(mailListRows(latestMailLogs, latestActivities));
+}
 let latestSessions = [];
 let isAdmin = false;
 // 統合（mergeInto）は取り消せないので「閲覧のみ（viewer）」には出さない。
@@ -2442,6 +2452,15 @@ onAuthStateChanged(auth, async (user) => {
     activitiesLoaded = true; renderCaseProgress(); // 進み具合の日数（対応記録の「ステータス変更」から数える案件がある）
     renderTimeline(latestActivities);
     supportChecklist?.setActivities?.(latestActivities); // 当日タブの「記録済み」の表示
+    renderMailList();
+  });
+  // 送ったメール（送信記録 mailLog・2026-11-30）。orderBy は付けない（複合インデックス不要・並びは画面で）
+  onSnapshot(query(collection(db, "mailLog"), where("caseIds", "array-contains", caseId)), (snap) => {
+    latestMailLogs = snap.docs.map((d) => ({ _id: d.id, ...d.data() }));
+    mailLogsLoaded = true; renderMailList();
+  }, (e) => {
+    console.warn("送信記録を読めませんでした", e);
+    mailLogsLoaded = true; renderMailList();
   });
   // 対応記録の「当日の記録を開く」「伴走支援の記録を開く」（一覧は描き直されるので親で受ける）
   document.getElementById("timelineEl").addEventListener("click", (e) => {

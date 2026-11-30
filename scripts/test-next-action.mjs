@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   classifyNextAction, classifyAll, countByAction, countTodoByAssignee, groupShipmentsByCase,
-  duplicateCandidates, assignedLateOf, nextActionCsvRows, NEXT_ACTION_CSV_HEADERS, toCsv, todayJst, NEXT_ACTIONS, isTodoAction,
+  duplicateCandidates, assignedLateOf, mailFlagsOf, nextActionCsvRows, NEXT_ACTION_CSV_HEADERS, toCsv, todayJst, NEXT_ACTIONS, isTodoAction,
 } from "../admin/js/next-action.js";
 
 let n = 0;
@@ -66,6 +66,18 @@ const dc = duplicateCandidates([
 ]);
 ok(() => assert.deepEqual([...dc.keys()].sort(), ["a", "b"]));
 ok(() => assert.deepEqual(dc.get("a"), [2]));
+
+// --- メールの印（2026-11-30） ---
+const ts = (iso) => ({ toMillis: () => Date.parse(iso) });
+ok(() => assert.deepEqual(mailFlagsOf({ status: 1, lastReplyAt: ts("2026-11-30T01:00:00Z"), updatedAt: ts("2026-11-29T00:00:00Z") }), ["checkReply"]));
+ok(() => assert.deepEqual(mailFlagsOf({ status: 1, lastReplyAt: ts("2026-11-30T01:00:00Z"), updatedAt: ts("2026-11-30T02:00:00Z") }), [])); // 返事のあとに動いた
+ok(() => assert.deepEqual(mailFlagsOf({ status: 1, lastReplyAt: ts("2026-11-30T01:00:00Z"), updatedAt: ts("2026-11-29T00:00:00Z"), statusChangedAt: ts("2026-11-30T03:00:00Z") }), []));
+ok(() => assert.deepEqual(mailFlagsOf({ status: 2, contactEmail: "A@x.jp", mailBounce: { to: "a@x.jp" } }), ["mailBounced"]));
+ok(() => assert.deepEqual(mailFlagsOf({ status: 2, contactEmail: "new@x.jp", mailBounce: { to: "a@x.jp" } }), [])); // アドレスを直せば消える
+ok(() => assert.deepEqual(mailFlagsOf({ status: 2, replyFlag: "decline" }), ["decline"]));
+ok(() => assert.deepEqual(mailFlagsOf({ status: 4, replyFlag: "decline" }), [])); // 失注にしたら出さない
+ok(() => assert.deepEqual(mailFlagsOf({ status: 2, replyFlag: "decline", archived: true }), []));
+ok(() => assert.deepEqual(mailFlagsOf({ status: 1, lastReplyAt: { _ts: "2026-11-30T01:00:00Z" } }), ["checkReply"])); // REST の値も読める
 
 // --- CSV ---
 const rows = nextActionCsvRows(fx.cases.filter((c) => results.has(c._id)), results, { statusLabels: { 1: "新規受信" } });

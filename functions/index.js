@@ -26,6 +26,7 @@ const Flow = require("./accept-flow"); // 受注確定・通知・認可の判�
 const QuoteGuard = require("./quote-mail-guard"); // 公開の見積もりの入口の踏み台メール対策（PDF の検査・1行化・宛先の固定。2026-11-18 セキュリティ点検 A2・テスト scripts/test-quote-mail-guard.mjs）
 const QuoteRateLimit = require("./quote-mail-ratelimit"); // 公開の見積もりの入口の見積書メールの1日の上限（宛先30通・全体150通。2026-11-18 §C19・テスト scripts/test-quote-mail-ratelimit-emu.mjs）
 const CaseMail = require("./case-mail"); // sendCaseEmail の送信→記録（送信後の失敗は recordError で返す・テスト scripts/test-case-mail.mjs）
+const InboundMail = require("./inbound-mail"); // 送信記録（mailLog）と受け取ったメールの取り込みの判定（2026-11-30・テスト scripts/test-inbound-mail.mjs）
 // 通知の分類と文面（純粋 ESM）。CommonJS からは import() で遅延ロードする
 let _nt;
 const loadNotify = () => (_nt ||= import("./notify-text.mjs"));
@@ -977,10 +978,14 @@ function quoteMailText(q, { resend = false } = {}) {
       `NPO法人タダカヨ 介護情報基盤伴走支援事業\nkjk-staff@tadakayo.jp`,
   };
 }
-async function sendGmail({ to, cc, subject, body, attachments }) {
+// ref … 送信記録（mailLog）に残す参照 { caseId|caseIds, quoteId|quoteIds, consentId|consentIds, kind }（任意・2026-11-30）。
+// 送るたびに mailLog を1件作り、ヘッダー X-Tadakayo-Ref: ml_<ID> を付ける（不達通知・返事と突き合わせるため）。
+async function sendGmail({ to, cc, subject, body, attachments, ref }) {
   const sender = (await getSettings()).gmailSender || GMAIL_SENDER;
   const token = await gmailAccessToken(sender);
-  const raw = buildRawMessage({ to, cc, subject, body, sender, attachments });
+  const logRef = db.collection("mailLog").doc();
+  const raw = buildRawMessage({ to, cc, subject, body, sender, attachments,
+    extraHeaders: [[InboundMail.REF_HEADER, InboundMail.refHeaderValue(logRef.id)]] });
   const res = await fetch(
     `https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(sender)}/messages/send`,
     { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ raw }) }
@@ -990,7 +995,29 @@ async function sendGmail({ to, cc, subject, body, attachments }) {
     console.error("Gmail send (quote) failed:", res.status, t);
     throw new Error(`Gmail送信に失敗しました（${res.status}）`);
   }
-  return { sender, id: (await res.json()).id };
+  const id = (await res.json()).id;
+  await recordMailLog(logRef, { to, cc, subject, sender, gmailMessageId: id, ref });
+  return { sender, id, mailLogId: logRef.id };
+}
+
+// 見積もりの一覧から送信記録の参照を作る（q.id／q.quoteId と q.caseId）
+function mailRefFromQuotes(qs, kind, extra = {}) {
+  const list = (qs || []).filter(Boolean);
+  return { caseIds: list.map((q) => q.caseId).filter(Boolean), quoteIds: list.map((q) => q.id || q.quoteId || q._id).filter(Boolean), kind, ...extra };
+}
+// 送信記録（mailLog）を書く。送信は済んでいるので、失敗しても投げない（二重送信を招かないため）。本文は残さない
+async function recordMailLog(logRef, { to, cc, subject, sender, gmailMessageId, ref }) {
+  try {
+    const r = InboundMail.normalizeRef(ref);
+    await logRef.set({
+      to: QuoteGuard.oneLine(to, 500), cc: cc ? QuoteGuard.oneLine(cc, 500) : null, subject: QuoteGuard.oneLine(subject, 200),
+      sender: sender || "", gmailMessageId: gmailMessageId || "",
+      caseIds: r.caseIds, quoteIds: r.quoteIds, consentIds: r.consentIds, kind: r.kind || null,
+      status: "sent", sentAt: admin.firestore.FieldValue.serverTimestamp(), sentAtMs: Date.now(), bounce: null,
+    });
+  } catch (e) {
+    console.error("mailLog の書き込みに失敗（メールは送信済み）:", e.message);
+  }
 }
 
 // 見積書メールの送信数の上限（2026-11-18 §C19）。公開の入口 sendQuotePdf だけが使う（職員の送信には使わない）。
@@ -1116,7 +1143,7 @@ exports.sendQuotePdf = onRequest(
               `導入のご相談や、この内容でのお申し込みをご希望の場合も、ご返信いただければ承ります。\n\n` +
               `NPO法人タダカヨ 介護情報基盤伴走支援事業\nkjk-staff@tadakayo.jp`;
             const attachments = saves.map(({ q, pdfBase64 }) => ({ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: pdfBase64 }));
-            const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject, body, attachments });
+            const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject, body, attachments, ref: mailRefFromQuotes(saves.map((x) => x.q), "quote_pdf_group") });
             mailed = true;
             for (const { q, saved } of saves) {
               await db.collection("activities").add({
@@ -1169,7 +1196,7 @@ exports.sendQuotePdf = onRequest(
         try {
           const m = quoteMailText(q);
           const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body,
-            attachments: [{ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: pdf.base64 }] });
+            attachments: [{ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: pdf.base64 }], ref: mailRefFromQuotes([q], "quote_pdf") });
           mailed = true;
           await db.collection("activities").add({
             caseId: q.caseId, type: "gmail_sent", occurredAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -1813,7 +1840,7 @@ async function acceptQuoteByConsent(req, res, body) {
       const m = outs.length === 1
         ? acceptMailText({ q: first, agreedName: signedName, payKey, delivery: items[0].delivery, preferredDate: body.preferredDate, consentUrl })
         : acceptMailTextGroup({ items: outs, agreedName: signedName, payKey, preferredDate: body.preferredDate, consentUrl });
-      await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body });
+      await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body, ref: mailRefFromQuotes(outs.map((o) => o.q), "accept_consent", { consentId: r && r.token }) });
     } catch (e) { console.error("acceptQuote(consent) mail error:", e); mailProblem = "failed"; }
   } else {
     mailProblem = "no_address";
@@ -1916,7 +1943,7 @@ exports.acceptQuote = onRequest(
           if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
             try {
               const m = acceptMailTextGroup({ items: newly, agreedName: body.agreedName, payKey, preferredDate: body.preferredDate });
-              await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body });
+              await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body, ref: mailRefFromQuotes(newly.map((x) => x.q), "accept_group") });
             } catch (e) { console.error("acceptQuote(group) mail error:", e); }
           }
 
@@ -1969,7 +1996,7 @@ exports.acceptQuote = onRequest(
       if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
         try {
           const m = acceptMailText({ q, agreedName, payKey, delivery: d, preferredDate });
-          await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body });
+          await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body, ref: mailRefFromQuotes([q], "accept") });
         } catch (e) { console.error("acceptQuote mail error:", e); }
       }
 
@@ -2110,7 +2137,8 @@ exports.staffAcceptQuote = onCall(
         const m = done.length === 1
           ? acceptMailText({ q: first, agreedName: name, payKey, delivery: await deliveryFromOfficeForQuote(first), preferredDate, consentUrl, consentPaper })
           : acceptMailTextGroup({ items: done, agreedName: name, payKey, preferredDate, consentUrl, consentPaper });
-        const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body });
+        const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body,
+          ref: mailRefFromQuotes(done.map((x) => x.q), "staff_accept", { consentId: consentToken || "" }) });
         mailed = true;
         for (const r of done) {
           await db.collection("activities").add({
@@ -2359,7 +2387,7 @@ async function mailRevisedQuote({ base, estNo, version, amounts, sendMail, reque
   const pm = Number(amounts.pmDiscount) || 0;
   try {
     await sendGmail({
-      to, cc: GMAIL_SENDER,
+      to, cc: GMAIL_SENDER, ref: mailRefFromQuotes([base], "quote_revised"),
       subject: `【変更後】【NPO法人タダカヨ】お見積もりの内容を変更しました（${estNo}）`,
       body:
         `${[base.corpName, base.officeName].filter(Boolean).join("　")} 御中\n${base.contactName ? base.contactName + " 様" : "ご担当者様"}\n\n` +
@@ -2535,7 +2563,7 @@ exports.resendQuoteMail = onCall(
       const [buf] = await admin.storage().bucket(QUOTE_BUCKET).file(q.pdfPath).download();
       const m = quoteMailText(q, { resend: !!q.mailedAt });
       const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body,
-        attachments: [{ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: buf.toString("base64") }] });
+        attachments: [{ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: buf.toString("base64") }], ref: mailRefFromQuotes([q], "quote_resend") });
       const now = admin.firestore.FieldValue.serverTimestamp();
       await ref.update({ mailedAt: now, mailedTo: to, mailError: null });
       await db.collection("activities").add({
@@ -2660,7 +2688,7 @@ exports.staffCreateQuote = onCall(
       const until = daysFromNow(30).toDate().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
       try {
         await sendGmail({
-          to: contactEmail, cc: GMAIL_SENDER,
+          to: contactEmail, cc: GMAIL_SENDER, ref: { caseId: kase.id, quoteId: quoteRef.id, kind: "quote_staff" },
           subject: `【NPO法人タダカヨ】お見積り内容のご案内（${estNo}）`,
           body:
             `${[corpName, officeName].filter(Boolean).join("　")} 御中\n${contactName ? contactName + " 様" : "ご担当者様"}\n\n` +
@@ -2724,7 +2752,7 @@ exports.saveQuotePdf = onCall(
         try {
           const m = quoteMailText(q);
           const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body,
-            attachments: [{ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: pdfBase64 }] });
+            attachments: [{ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: pdfBase64 }], ref: mailRefFromQuotes([q], "quote_pdf_staff") });
           mailed = true;
           await ref.update({ pdfPath: saved.path, pdfUrl: saved.url, mailedAt: now, mailedTo: to, mailError: null });
           await db.collection("activities").add({
@@ -3070,12 +3098,13 @@ const GMAIL_SENDER = process.env.GMAIL_SENDER || "kjk-staff@tadakayo.jp";
 const GMAIL_SA = `kjk-gmail-sa@${VERTEX_PROJECT}.iam.gserviceaccount.com`;
 const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.send";
 
-async function gmailAccessToken(sender) {
+const GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"; // 受け取ったメールの取り込み（2026-11-30・ドメイン全体の委任に追加が要る）
+async function gmailAccessToken(sender, scope = GMAIL_SCOPE) {
   const auth = new GoogleAuth({ scopes: ["https://www.googleapis.com/auth/cloud-platform"] });
   const client = await auth.getClient();
   const now = Math.floor(Date.now() / 1000);
   const claims = {
-    iss: GMAIL_SA, sub: sender, scope: GMAIL_SCOPE,
+    iss: GMAIL_SA, sub: sender, scope,
     aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600,
   };
   // 鍵を持たず IAM Credentials API でJWTを署名
@@ -3110,7 +3139,7 @@ function safeAttachmentName(name) {
   return base + ext;
 }
 
-function buildRawMessage({ to, cc, subject, body, sender, attachments }) {
+function buildRawMessage({ to, cc, subject, body, sender, attachments, extraHeaders }) {
   // ヘッダーに入る値から改行・制御文字を除く（2026-11-18 セキュリティ点検 A2。To/Cc/From に CR・LF が入るとヘッダーを足せてしまう）
   const hv = (s) => QuoteGuard.oneLine(s, 2000);
   const headers = [
@@ -3119,6 +3148,12 @@ function buildRawMessage({ to, cc, subject, body, sender, attachments }) {
   ];
   if (cc) headers.push(`Cc: ${hv(cc)}`);
   headers.push(`Subject: ${encWord(hv(subject))}`, "MIME-Version: 1.0");
+  // 追加のヘッダー（X-Tadakayo-Ref など・2026-11-30）。名前は英数字とハイフンだけ、値は1行・ASCII の識別子だけ
+  for (const [name, value] of extraHeaders || []) {
+    if (!/^X-[A-Za-z0-9-]{1,40}$/.test(String(name || ""))) continue;
+    const v = String(value || "").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 100);
+    if (v) headers.push(`${name}: ${v}`);
+  }
   let lines;
   if (attachments && attachments.length) {
     const bd = "tadakayo_po_mixed_boundary";
@@ -3173,7 +3208,9 @@ exports.sendCaseEmail = onCall(
         prepare: async () => {
           const sender = (await getSettings()).gmailSender || GMAIL_SENDER;
           const token = await gmailAccessToken(sender);
-          return { sender, token, raw: buildRawMessage({ to, subject, body, sender }) };
+          const logRef = db.collection("mailLog").doc(); // 送信記録（2026-11-30）
+          return { sender, token, logRef, raw: buildRawMessage({ to, subject, body, sender,
+            extraHeaders: [[InboundMail.REF_HEADER, InboundMail.refHeaderValue(logRef.id)]] }) };
         },
         post: ({ sender, token, raw }) => fetch(
           `https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(sender)}/messages/send`,
@@ -3181,6 +3218,8 @@ exports.sendCaseEmail = onCall(
             body: JSON.stringify({ raw }) }
         ),
         // タイムラインに送信記録
+        log: ({ id, prepared }) => recordMailLog(prepared.logRef, { to, subject, sender: prepared.sender, gmailMessageId: id,
+          ref: { caseId: typeof caseId === "string" ? caseId : "", kind: "case_mail" } }),
         record: caseId ? () => db.collection("activities").add({
           caseId, type: "gmail_sent", occurredAt: admin.firestore.FieldValue.serverTimestamp(),
           userId: request.auth.uid, userName: email,
@@ -4712,5 +4751,253 @@ exports.purgeExpiredData = onSchedule(
     const out = await DataPurge.purgeExpired(db, { now: Date.now(), dryRun: !enabled });
     console.log("purgeExpiredData", JSON.stringify({ mode: enabled ? "delete" : "count-only", results: out.results }));
     if (out.results.some((r) => r.error)) console.error("purgeExpiredData: 一部のコレクションで失敗しました", JSON.stringify(out.results.filter((r) => r.error)));
+  }
+);
+
+// ---- 受け取ったメールの取り込み（2026-11-30・ブランチ feat/inbound-mail・仕様 CRM改修の予定_20261130.md の 3.A・3.5） ----
+// 15分ごと。送信元 kjk-staff@ の受信箱を gmail.readonly（ドメイン全体の委任）で読み、
+//   （kjk@tadakayo.jp は Google グループ「タダカヨ介護情報基盤支援」で受信箱を持たないので読まない。kjk-staff@ をグループの
+//     メンバーにすれば、グループ宛ての返事も kjk-staff@ に配られ、List-Id・X-Original-Sender から本来の差出人で取り込む）
+//   ・不達通知（mailer-daemon / postmaster）→ 送信記録 mailLog と突き合わせ、案件に活動 mail_bounced＋送信記録・見積・承諾書・案件に不達の印
+//   ・案件の連絡先（同じアドレス／同じドメイン。フリーメールは除く）からのメール → 案件に活動 email_in（件名と冒頭 200 字まで）
+//   ・見送り・辞退などの語 → 案件に replyFlag: 'decline'
+//   いずれも Chat「今日の対応」で担当（いなければ PM 宛の文）に知らせる。
+// 判定は functions/inbound-mail.js（純粋関数・テスト scripts/test-inbound-mail.mjs）。
+// 権限（gmail.readonly）がまだ委任に無いときは、落ちずにログに「権限なし」と出して終わる。
+// 処理済みの位置: _mailPoll/{受信箱}.afterSec（最後に読んだメールの受信時刻・秒）。同じメールは mailInbound/{Message-ID のハッシュ} で二度取り込まない。
+// 読む受信箱は appConfig/settings.inboundMailboxes（配列）で変えられる。既定は kjk-staff@ だけ（2026-11-30 訂正: kjk@ はグループ）。
+const INBOUND_MAILBOXES_DEFAULT = ["kjk-staff@tadakayo.jp"];
+const INBOUND_FIRST_LOOKBACK_SEC = 3 * 86400; // 初めて読むときは3日前から（それより前は取り込まない）
+const INBOUND_OVERLAP_SEC = 3600;             // 受信時刻の境目の取りこぼしを防ぐ重なり（重複は mailInbound で弾く）
+const INBOUND_MAX_PER_RUN = 100;              // 1回に読む上限（残りは次の回）
+const INBOUND_MAX_CHAT_PER_RUN = 20;          // 1回に Chat へ出す上限（超えた分はまとめて1行）
+
+class InboundNoAccess extends Error {}
+// トークンの取得で「権限なし」（委任に gmail.readonly が無い）か「受信箱が無い」（グループ・別名）を見分ける
+async function gmailReadonlyToken(mailbox) {
+  try {
+    return await gmailAccessToken(mailbox, GMAIL_READONLY_SCOPE);
+  } catch (e) {
+    const data = (e && e.response && e.response.data) || {};
+    const code = String(data.error || e.code || "");
+    if (/unauthorized_client|access_denied/.test(code)) throw new InboundNoAccess(`権限なし（ドメイン全体の委任に gmail.readonly がありません）: ${mailbox}`);
+    if (/invalid_grant/.test(code)) throw new InboundNoAccess(`受信箱を読めません（ユーザーが無い・Google グループや別名の可能性）: ${mailbox}`);
+    throw e;
+  }
+}
+async function gmailGetJson(token, mailbox, path) {
+  const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(mailbox)}/${path}`,
+    { headers: { Authorization: `Bearer ${token}` } });
+  if (res.status === 401 || res.status === 403) throw new InboundNoAccess(`権限なし（Gmail ${res.status}）: ${mailbox}`);
+  if (res.status === 400) {
+    const t = await res.text();
+    if (/failedPrecondition|Mail service not enabled|Invalid user|not found/i.test(t)) throw new InboundNoAccess(`受信箱を読めません（Gmail が有効でない・グループや別名の可能性）: ${mailbox}`);
+    throw new Error(`Gmail 400: ${t.slice(0, 200)}`);
+  }
+  if (!res.ok) throw new Error(`Gmail ${res.status}`);
+  return res.json();
+}
+
+async function notifyInbound(items, settings) {
+  if (!items.length) return;
+  const url = resolveWebhook("daily", settings, CHAT_WEBHOOK_URL.value());
+  if (!url) { console.warn("pollInboundMail: 今日の対応の投稿先が未設定・停止中のため Chat には出していません", items.length); return; }
+  const shown = items.slice(0, INBOUND_MAX_CHAT_PER_RUN);
+  for (const it of shown) {
+    try { await postChatText(url, it); } catch (e) { console.error("pollInboundMail: Chat 投稿に失敗", maskUrl(e)); }
+  }
+  if (items.length > shown.length) {
+    try { await postChatText(url, `ほかにメールの取り込みが ${items.length - shown.length} 件あります。案件一覧の「次にやること」で確かめてください`); } catch (_) { /* 次の回に任せない（知らせだけ） */ }
+  }
+}
+
+async function mentionForCase(c) {
+  if (!c || !(c.assignedUserId || c.assignee)) return "";
+  try { return await chatMentionFor(c.assignedUserId || c.assignee, c.assignedUserName || ""); } catch (_) { return c.assignedUserName ? `${c.assignedUserName}さん` : ""; }
+}
+
+// 1通の取り込み（書き込み）。書き込みは1つの batch にまとめ、活動の文書 ID は「取り込みID_案件ID」に決める
+// （途中で落ちて次の回にやり直しても、同じ文書を同じ値で書くだけ＝二重にならない）。戻り値は Chat に出す文の配列
+async function applyInbound(plan, { mailbox, casesById, inboundId }) {
+  const T = admin.firestore.Timestamp;
+  const at = T.fromMillis(plan.at);
+  const chats = [];
+  const batch = db.batch();
+  const actRef = (cid) => db.collection("activities").doc(`${inboundId}_${cid}`.slice(0, 1400));
+  if (plan.kind === "bounce") {
+    const b = plan.bounce || {};
+    const log = plan.log;
+    const to = (log && b.recipients && b.recipients.find((r) => String(log.to || "").toLowerCase().includes(r))) || (b.recipients && b.recipients[0]) || (log && log.to) || "";
+    let caseIds = (log && log.caseIds) || [];
+    if (!caseIds.length && b.recipients && b.recipients.length) {
+      // 送信記録が見つからないときは、連絡先が「同じアドレス」の案件だけ（ドメインでは結び付けない）
+      const rs = new Set(b.recipients.map(InboundMail.addrOf));
+      caseIds = [...casesById.values()].filter((c) => !c.archived && rs.has(InboundMail.addrOf(c.contactEmail))).map((c) => c._id);
+    }
+    caseIds = caseIds.filter((cid) => casesById.has(cid)).slice(0, InboundMail.MAX_DOMAIN_MATCH);
+    const mark = { at, to, reason: b.reason || "", mailLogId: (log && log.id) || null, inboundId };
+    if (log) {
+      batch.update(db.collection("mailLog").doc(log.id), { status: "bounced", bounce: { ...mark, matchedBy: plan.by } });
+      // 見積・承諾書は、あるものだけに印（無い文書への update は batch ごと失敗するため）
+      const refs = [...(log.quoteIds || []).map((id) => db.collection("quotes").doc(id)), ...(log.consentIds || []).map((id) => db.collection("consentRequests").doc(id))];
+      if (refs.length) (await db.getAll(...refs)).forEach((snap) => { if (snap.exists) batch.update(snap.ref, { mailBounce: mark }); });
+    }
+    const txt = InboundMail.bounceActivityText({ to, reason: b.reason, subject: log && log.subject });
+    for (const cid of caseIds) {
+      batch.set(actRef(cid), {
+        caseId: cid, type: "mail_bounced", occurredAt: at, userId: "system", userName: "メールの取り込み（自動）",
+        subject: txt.subject, body: txt.body, attachmentUrls: [], source: "inbound_mail", inboundId, mailLogId: mark.mailLogId,
+      });
+      batch.update(db.collection("cases").doc(cid), { mailBounce: mark }); // updatedAt は動かさない（人がまだ対応していないことが分かるように）
+    }
+    await batch.commit();
+    for (const cid of caseIds) {
+      const c = casesById.get(cid);
+      chats.push(InboundMail.inboundChatText({ kind: "bounce", mention: await mentionForCase(c), caseNumber: c.caseNumber, officeName: c.officeName,
+        caseId: cid, to, reason: b.reason, subject: log && log.subject, mailbox, baseUrl: CRM_BASE_URL }));
+    }
+    return { caseIds, chats };
+  }
+  if (plan.kind === "reply") {
+    // reply は「同じアドレスの案件（同じ事業所の別の事業種別など・全部）」か「同じドメインで1件だけ」（2件以上は ambiguous・inbound-mail.js の planInbound）
+    const targets = plan.cases.slice(0, InboundMail.MAX_DOMAIN_MATCH);
+    const words = plan.declineWords || [];
+    for (const c of targets) {
+      batch.set(actRef(c._id), {
+        caseId: c._id, type: "email_in", occurredAt: at, userId: "system", userName: "メールの取り込み（自動）",
+        subject: `メール受信: ${plan.subject || "（件名なし）"}`,
+        body: `差出人: ${plan.from}\n要旨: ${plan.summary || "（本文なし）"}`
+          + (words.length ? `\n見送り・辞退の語: ${words.join("・")}` : "")
+          + `\n※ ${mailbox} の受信箱から自動で取り込み（件名と冒頭の要旨だけ。全文・添付は保存していません）`
+          + (plan.by === "domain" ? "\n※ 連絡先と同じドメインのアドレスから届いたものです（別の方の可能性があります）" : "")
+          + (plan.viaGroup ? "\n※ グループ（kjk@tadakayo.jp）宛てに届いたものです" : ""),
+        attachmentUrls: [], source: "inbound_mail", inboundId,
+      });
+      const upd = { lastReplyAt: at, lastReplyFrom: plan.from, lastReplySubject: plan.subject || "" };
+      if (words.length) Object.assign(upd, { replyFlag: "decline", replyFlagAt: at, replyFlagWords: words });
+      batch.update(db.collection("cases").doc(c._id), upd); // updatedAt は動かさない（「返事を確かめる」の判定に使う）
+    }
+    await batch.commit();
+    for (const c of targets) {
+      chats.push(InboundMail.inboundChatText({ kind: "reply", mention: await mentionForCase(c), caseNumber: c.caseNumber, officeName: c.officeName,
+        caseId: c._id, subject: plan.subject, summary: plan.summary, words, mailbox, baseUrl: CRM_BASE_URL }));
+    }
+    return { caseIds: targets.map((c) => c._id), chats };
+  }
+  if (plan.kind === "ambiguous") {
+    // 案件には書かない。PM に1通だけ（どの案件か確かめてもらう）
+    chats.push(InboundMail.inboundChatText({ kind: "ambiguous", to: plan.from, subject: plan.subject, summary: plan.summary, words: plan.declineWords,
+      officeName: plan.cases.slice(0, 5).map((c) => `#${c.caseNumber || "?"} ${c.officeName || ""}`).join("・"), mailbox }));
+    return { caseIds: [], chats };
+  }
+  return { caseIds: [], chats };
+}
+
+const INBOUND_CLAIM_STALE_MS = 10 * 60e3; // 「処理中」のまま10分たった印は、途中で止まったものとしてやり直す
+const INBOUND_MAX_FAILURES = 3;           // 同じメールで3回失敗したら飛ばす（受信箱全体の取り込みを止めないため）
+const INBOUND_LIST_MAX = 2000;            // 一覧は最大この件数までたどる（古い順に並べ直して、古いほうから処理する）
+
+// 取り込みの印（mailInbound/{ID}）を取る。戻り値: "go"（処理する）／"done"（済み）／"skip"（失敗が続いたので飛ばす）／"busy"（ほかの実行が処理中）
+async function claimInbound(ref, data) {
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const now = Date.now();
+    if (!snap.exists) { tx.set(ref, { ...data, status: "processing", startedAtMs: now, failures: 0, processedAt: admin.firestore.FieldValue.serverTimestamp() }); return "go"; }
+    const d = snap.data() || {};
+    if (d.status === "done" || d.status === "failed") return "done";
+    if ((d.failures || 0) >= INBOUND_MAX_FAILURES) { tx.update(ref, { status: "failed" }); return "skip"; }
+    if (d.status === "processing" && now - (d.startedAtMs || 0) < INBOUND_CLAIM_STALE_MS) return "busy";
+    tx.update(ref, { status: "processing", startedAtMs: now });
+    return "go";
+  });
+}
+
+async function pollMailbox(mailbox, ctx) {
+  const stateRef = db.collection("_mailPoll").doc(mailbox);
+  const st = (await stateRef.get()).data() || {};
+  const nowSec = Math.floor(Date.now() / 1000);
+  const afterSec = Number(st.afterSec) || (nowSec - INBOUND_FIRST_LOOKBACK_SEC);
+  let token;
+  try {
+    token = await gmailReadonlyToken(mailbox);
+  } catch (e) {
+    if (e instanceof InboundNoAccess) {
+      console.warn(`pollInboundMail: ${e.message}（何もせずに終わります）`);
+      await stateRef.set({ lastRunAt: admin.firestore.FieldValue.serverTimestamp(), lastError: e.message }, { merge: true });
+      return { mailbox, skipped: e.message };
+    }
+    throw e;
+  }
+  // 一覧は新しい順に返る。全ページたどってから古い順に並べ直し、古いほうから INBOUND_MAX_PER_RUN 件だけ処理する
+  // （新しいほうから切ると、古いメールを読まないまま位置が進んで取りこぼす）
+  const ids = [];
+  let pageToken = "";
+  do {
+    const q = encodeURIComponent(`after:${Math.max(0, afterSec - INBOUND_OVERLAP_SEC)} -in:sent -in:chats -in:drafts`);
+    const r = await gmailGetJson(token, mailbox, `messages?q=${q}&maxResults=500${pageToken ? `&pageToken=${pageToken}` : ""}`);
+    (r.messages || []).forEach((m) => ids.push(m.id));
+    pageToken = r.nextPageToken || "";
+  } while (pageToken && ids.length < INBOUND_LIST_MAX);
+  if (pageToken) console.warn(`pollInboundMail: ${mailbox} の未処理が ${INBOUND_LIST_MAX} 件を超えています（古い順に処理しているが、一番古いものが一覧から漏れている可能性）`);
+  const todo = ids.reverse().slice(0, INBOUND_MAX_PER_RUN);
+  let maxSec = afterSec;
+  const counts = { bounce: 0, reply: 0, ambiguous: 0, own: 0, auto: 0, unmatched: 0, dup: 0, skipped: 0, error: 0 };
+  for (const id of todo) {
+    let msg;
+    try { msg = await gmailGetJson(token, mailbox, `messages/${encodeURIComponent(id)}?format=full`); }
+    catch (e) { counts.error++; console.error("pollInboundMail: メールを読めない（位置を進めず、次の回にここから）", mailbox, id, e.message); break; }
+    const at = Number(msg.internalDate) || 0;
+    const plan = InboundMail.planInbound({ msg, cases: await ctx.cases(), logs: await ctx.logs(), mailbox });
+    // 書き込みの無い種類（自分たち・自動応答・知らない差出人）は印を作らない（mailInbound を増やさない）
+    if (!["bounce", "reply", "ambiguous"].includes(plan.kind)) { counts[plan.kind] = (counts[plan.kind] || 0) + 1; maxSec = Math.max(maxSec, Math.floor(at / 1000)); continue; }
+    const inboundId = require("crypto").createHash("sha256").update(plan.dedupeKey).digest("hex").slice(0, 40);
+    const claim = db.collection("mailInbound").doc(inboundId);
+    const c = await claimInbound(claim, { mailbox, kind: plan.kind, at: admin.firestore.Timestamp.fromMillis(at || Date.now()), caseIds: [] });
+    if (c === "done") { counts.dup++; maxSec = Math.max(maxSec, Math.floor(at / 1000)); continue; }
+    if (c === "skip") { counts.skipped++; console.error("pollInboundMail: 同じメールで失敗が続いたので飛ばします", mailbox, id); maxSec = Math.max(maxSec, Math.floor(at / 1000)); continue; }
+    if (c === "busy") { console.warn("pollInboundMail: ほかの実行が処理中（ここで止めて次の回に）", mailbox, id); break; }
+    try {
+      const out = await applyInbound(plan, { mailbox, casesById: await ctx.casesById(), inboundId });
+      await claim.update({ status: "done", caseIds: out.caseIds || [], matchedBy: plan.by || null, mailLogId: (plan.log && plan.log.id) || null });
+      ctx.chats.push(...(out.chats || []));
+      counts[plan.kind] = (counts[plan.kind] || 0) + 1;
+      maxSec = Math.max(maxSec, Math.floor(at / 1000));
+    } catch (e) {
+      counts.error++;
+      console.error("pollInboundMail: 取り込みに失敗（次の回にやり直す）", mailbox, id, e.message);
+      await claim.update({ status: "error", failures: admin.firestore.FieldValue.increment(1), lastError: String(e.message).slice(0, 200) }).catch(() => {});
+      break; // 位置を進めない（次の回にここから。3回失敗したら飛ばす）
+    }
+  }
+  await stateRef.set({ afterSec: maxSec, lastRunAt: admin.firestore.FieldValue.serverTimestamp(), lastError: counts.error ? `失敗 ${counts.error} 件` : null,
+    lastCounts: counts }, { merge: true });
+  return { mailbox, read: todo.length, counts };
+}
+
+exports.pollInboundMail = onSchedule(
+  { schedule: "every 15 minutes", timeZone: "Asia/Tokyo", region: "asia-northeast1", serviceAccount: SA_MAIL, secrets: [CHAT_WEBHOOK_URL], timeoutSeconds: 300 },
+  async () => {
+    // 設定は毎回読み直す（60秒のキャッシュを使わない。停止スイッチ・受信箱の変更をすぐ効かせるため）
+    let settings = {};
+    try { settings = (await db.collection("appConfig").doc("settings").get()).data() || {}; }
+    catch (e) { console.warn("pollInboundMail: 設定を読めなかったので既定で動きます", e.message); }
+    if (settings.inboundMailEnabled === false) { console.log("pollInboundMail: 停止中（appConfig/settings.inboundMailEnabled = false）"); return; }
+    const boxes = Array.isArray(settings.inboundMailboxes) && settings.inboundMailboxes.length ? settings.inboundMailboxes : INBOUND_MAILBOXES_DEFAULT;
+    // 案件と送信記録は、メールが1通でもあったときに1回だけ読む
+    let _cases = null, _logs = null, _byId = null;
+    const ctx = {
+      chats: [],
+      cases: async () => (_cases ||= (await db.collection("cases").get()).docs.map((d) => ({ _id: d.id, ...d.data() }))),
+      casesById: async () => (_byId ||= new Map((await ctx.cases()).map((c) => [c._id, c]))),
+      logs: async () => (_logs ||= (await db.collection("mailLog").where("sentAtMs", ">=", Date.now() - 15 * 86400e3).get())
+        .docs.map((d) => ({ id: d.id, ...d.data() }))),
+    };
+    const results = [];
+    for (const mb of boxes) {
+      try { results.push(await pollMailbox(String(mb), ctx)); }
+      catch (e) { console.error("pollInboundMail: 受信箱の読み取りに失敗", mb, e.message); results.push({ mailbox: mb, error: e.message }); }
+    }
+    await notifyInbound(ctx.chats, settings);
+    console.log("pollInboundMail", JSON.stringify(results));
   }
 );

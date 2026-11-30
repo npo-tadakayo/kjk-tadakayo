@@ -3,6 +3,14 @@
 > 📁 **2026-09-13 に、9/11 までの完了済みの作業記録を `HANDOFF_ARCHIVE.md` へ移した**（承諾書・㉔セッション・メール送信元・Formspree・見積もり改修の一次/二次・申込モーダルの不具合）。
 > 経緯を追うときはそちらを見る。
 
+## 📝 2026-11-30 送信記録と受け取ったメールの取り込み（ブランチ `feat/inbound-mail`・`feat/cases-next-action` の上に積んだ・未マージ・本番未反映）
+
+- 送るたびに送信記録 `mailLog`＋ヘッダー `X-Tadakayo-Ref`。15分ごとの `pollInboundMail` が受信箱を読み、不達通知→「メールが届いていません」、事業所からの返事→活動 email_in・見送りの語→印、Chat「今日の対応」へ。詳細は ENGINEERING_NOTES §C25
+- 読むのは kjk-staff@ の受信箱だけ（kjk@ は Google グループで受信箱が無い）。kjk@ 宛ての返事を拾うなら、グループのメンバーに kjk-staff@ を足す（次田さんの判断）
+- **本番で動かす前に、Workspace のドメイン全体の委任に gmail.readonly を足す（次田さん）** → `docs/受け取ったメールの取り込み_設定手順_20261130.md`。足さないうちはログに「権限なし」と出て何もしない
+- 出すもの: Functions（`pollInboundMail` 新規＋送信している関数すべて〔sendGmail・sendCaseEmail を使うもの〕）・firestore.rules・admin の Hosting。⚠ Functions は名指しで（`--only functions` 単独は禁止）
+- 確認済み: 単体テスト。**エミュレーター・本番での実際の受信箱の読み取りは未確認**
+
 ## 📝 2026-11-30 案件一覧に「次にやること」（ブランチ `feat/cases-next-action`・未マージ・本番未反映）
 
 - 「申し込みの整理一覧」と同じ分け方（①〜⑦・入金待ち・対応なし）を案件一覧の列・絞り込み・件数・CSV に。担当者別の件数・後から担当を登録の印・重複の候補（同じ法人名・事業所名）も。画面は読むだけ。詳細は ENGINEERING_NOTES §C24

@@ -208,6 +208,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // 受け取ったメールの取り込みの処理済みの位置（2026-11-30）。書き込みは Functions だけ。読めるのは管理者だけ
+    match /_mailPoll/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     // それ以外（案件・事業所・在庫・発注・出荷・設定・カウンタ等）は登録スタッフのみ
     //
     // ⚠ 2026-10-20 修正: Firestore のルールは「どれか1つの match が許せば通る」。この「その他すべて」は
@@ -223,9 +229,11 @@ service cloud.firestore {
     //    partnerOrders は職員の発注ファイル取り込み（supply.js）がここの書き込みに頼っているので対象外にしない。
     match /{coll}/{document=**} {
       // _notifyLog・_rateLimit は読みも管理者に絞る（ここで読めてしまうと個別 match の「管理者だけ」が素通りになる）
-      allow read: if isRegistered() && !(coll in ["_notifyLog", "_rateLimit"]);
+      // 2026-11-30 受け取ったメールの取り込み: mailLog（送信記録）・mailInbound（取り込み済みの印）・_mailPoll（処理済みの位置）は Functions だけが書く。
+      //   職員は mailLog・mailInbound を読める（案件詳細の「送ったメール／受け取ったメール」）。_mailPoll は管理者だけが読める
+      allow read: if isRegistered() && !(coll in ["_notifyLog", "_rateLimit", "_mailPoll"]);
       allow write: if isEditor()
-        && !(coll in ["users", "leadTokens", "supportBadges", "supportEvaluations", "appConfig", "_notifyLog", "_rateLimit", "learningProgress"]);
+        && !(coll in ["users", "leadTokens", "supportBadges", "supportEvaluations", "mailLog", "mailInbound", "_mailPoll", "appConfig", "_notifyLog", "_rateLimit", "learningProgress"]);
     }
   }
 }

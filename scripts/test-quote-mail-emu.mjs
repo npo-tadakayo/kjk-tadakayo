@@ -3,7 +3,7 @@
 //
 //   A. PDF でない添付（文章・HTML・data URI の頭付きの文章）・大きすぎる添付は 400。メールは出ない・保存もしない・見積もりも変えない
 //   B. 宛先: リクエストに to/email/cc を足しても、届くのは見積もりに保存した contactEmail だけ（案件の contactEmail でもない・R1）
-//   C. ヘッダー: 改行入りの名前でも、ヘッダーの数・名前は増えない（Bcc は出ない）。添付は application/pdf・中身は %PDF-
+//   C. ヘッダー: 改行入りの名前でも、ヘッダーの数・名前は増えない（Bcc は出ない。X-Tadakayo-Ref は 2026-11-30 から固定で1つ）。添付は application/pdf・中身は %PDF-
 //   D. 見積もりにアドレスが無ければ送らない（mailError に理由）
 //   E. まとめ（pdfs[]）経路: 1件でも PDF でなければ全体を 400／宛先は先頭の見積もりに保存したアドレス
 //   F. webhookMitsumori: 改行入りの名前・住所は1行にして保存。そのまま正規の流れ（見積もり→PDF送付）で、作った本人に届く
@@ -172,8 +172,10 @@ section("B・C. 宛先は見積もりに保存したアドレスだけ・ヘッ�
   const m = parseMail(sentMails[sentMails.length - 1] || "");
   check("To は見積もりに保存したアドレス", m.hdr.To === "saved@example.test", m.hdr.To);
   check("Cc は事務局のアドレス（固定）", m.hdr.Cc === "kjk-staff@tadakayo.jp", m.hdr.Cc);
-  check("ヘッダーの並びは From/To/Cc/Subject/MIME-Version/Content-Type だけ",
-    JSON.stringify(m.names) === JSON.stringify(["From", "To", "Cc", "Subject", "MIME-Version", "Content-Type"]), JSON.stringify(m.names));
+  // 2026-11-30: 送信記録と突き合わせる X-Tadakayo-Ref（値は ml_ と英数字の ID だけ）が増えた
+  check("ヘッダーの並びは From/To/Cc/Subject/MIME-Version/X-Tadakayo-Ref/Content-Type だけ",
+    JSON.stringify(m.names) === JSON.stringify(["From", "To", "Cc", "Subject", "MIME-Version", "X-Tadakayo-Ref", "Content-Type"]), JSON.stringify(m.names));
+  check("X-Tadakayo-Ref の値は ml_ と英数字の ID だけ", /^ml_[A-Za-z0-9]{10,}$/.test(m.hdr["X-Tadakayo-Ref"] || ""), m.hdr["X-Tadakayo-Ref"]);
   const raw = sentMails[sentMails.length - 1] || "";
   check("リクエストの to・cc（evil）はどのヘッダーにも出ない", !/^[A-Za-z-]+:.*evil@/m.test(raw.split("\r\n\r\n")[0]));
   check("案件の contactEmail（case@）はメールのどこにも無い", !raw.includes("case@example.test"));
@@ -248,7 +250,7 @@ section("F. webhookMitsumori → sendQuotePdf（正規の流れ）");
     check("画面と同じ送り方（data URI の頭付きでも）で送れる", s.status === 200 && s.body.mailed === true, JSON.stringify(s.body));
     const m = parseMail(sentMails[before] || "");
     check("見積もりを作った本人（入力したアドレス）に届く", m.hdr.To === "maker@example.test", m.hdr.To);
-    check("ヘッダーは6つのまま", m.names.length === 6, JSON.stringify(m.names));
+    check("ヘッダーは7つのまま（X-Tadakayo-Ref を含む・2026-11-30）", m.names.length === 7, JSON.stringify(m.names));
     check("本文の宛名は1行", m.text.includes("見積 Bcc: evil@example.test 様"));
     const again = await http("sendQuotePdf", { quoteId: r.body.quoteId, quoteToken: r.body.quoteToken, pdfBase64: PDF64 });
     check("2回目は already（二重送信しない・従来どおり）", again.status === 200 && again.body.status === "already");

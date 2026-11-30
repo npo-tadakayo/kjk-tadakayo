@@ -1185,3 +1185,30 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - 後から担当を登録: 案件の任意の項目 `assignedLate: { at: 'YYYY-MM-DD', reason, recordedBy }`。あれば印と理由を出す。11/30 に担当を入れた13件へ付ける移行スクリプト `scripts/migrate-assigned-late.mjs`（既定 dry-run・`--apply` で本番に書く・既にあれば書かない・updatedAt は変えない）。**本番には未適用**
 - 重複の候補: `duplicateCandidates(cases)`＝法人名＋事業所名（NFKC・空白除去・小文字）が同じで、アーカイブでない案件が2件以上。同じ `quoteGroupId`（まとめ見積もり）どうしは除く。事業所名が空は対象外。既存の「重複候補」バナー（メール・電話・事業所名・`notDuplicates` で解除）とは別の、名前だけの簡易な印
 - テスト: `scripts/test-next-action.mjs`（Python を同じ入力で動かした結果 `scripts/fixtures/next-action-parity.json` と全件一致・境目・重複・CSV）／`scripts/test-migrate-assigned-late.mjs`（13件・書かない条件）
+
+## §C25 送信記録と受け取ったメールの取り込み（2026-11-30・ブランチ `feat/inbound-mail`・§C24 の上に積んだ）
+
+- 発端: 松崎町（#69）が 10/9 にメールで「今年度は見送り」と返事していたのに CRM は「新規受信」のまま／不達通知に誰も気づかない（仕様 3.A・3.5）
+- 送信記録 `mailLog/{ID}`: `sendGmail` と `sendCaseEmail` が送るたびに1件（to・cc・件名・sender・gmailMessageId・caseIds・quoteIds・consentIds・kind・status `sent|bounced`・sentAt・sentAtMs・bounce）。本文は残さない。メールにヘッダー `X-Tadakayo-Ref: ml_<ID>` を付ける（不達通知の添付の元メールに残るので、それで突き合わせる）
+  - 参照（ref）を渡しているのは事業所あての送信（見積書 PDF・まとめ見積・再送・スタッフ見積・変更後・受注の確認・承諾書つきの確認）。社内向け（LP問い合わせの通知）は ref なしで記録だけ。仕入先・経理あての送信（sendSupplierOrder・partner の発注・reportInvoiceToAccounting）は対象外（変えていない）
+  - 送信記録の書き込みに失敗しても投げない（送信は済んでいる）。`case-mail.js` に `log` の口を足した
+- 定期関数 `pollInboundMail`（v2 onSchedule・15分ごと・SA は fn-mail-sa・Secret CHAT_WEBHOOK_URL）: **kjk-staff@ の受信箱だけ**を gmail.readonly で読む（既定。`appConfig/settings.inboundMailboxes` で変更・設定は毎回読み直す）→ `functions/inbound-mail.js` の `planInbound` で分ける
+  - ⚠ 訂正（2026-11-30）: `kjk@tadakayo.jp` は Google グループ「タダカヨ介護情報基盤支援」で受信箱を持たない（読めない）。「グループではない」と書いたのは誤り。kjk@ 宛ての返事は、kjk-staff@ をグループのメンバーにすれば kjk-staff@ に配られる（次田さんの判断）
+  - グループ経由のメール（`List-Id`・`X-Original-Sender`）は `originalSender` で本来の差出人（X-Original-Sender → Reply-To）を取り、事業所からの返事として扱う。本来の差出人が自分たちなら取り込まない。グループのフッター（「このメールは Google グループ…」）は要旨に入れない。活動に「グループ（kjk@）宛て」と注記
+  - 不達通知 → `matchBounce`（① 参照ヘッダー ② 宛先が同じで通知より前の最新・14日以内）→ mailLog に `status: bounced`・見積 `mailBounce`・承諾書（consentRequests）`mailBounce`・案件 `mailBounce {at,to,reason,mailLogId}`・活動 `mail_bounced`
+  - 事業所からのメール → `matchCasesForSender`（同じアドレス優先／無ければ同じドメイン。フリーメール・プロバイダ共用・自分のドメインは除く。同じドメインが5件を超えたら決めない）→ 活動 `email_in`（`source: inbound_mail`・件名と冒頭の要旨 200 字・引用と署名は除く）・案件 `lastReplyAt/lastReplyFrom/lastReplySubject`
+  - 見送り・辞退の語（見送・辞退・キャンセル・来年度・次年度・他社・自分たちで・自社で・不要・取りやめ・見合わせ・中止・お断り。「返信不要」「キャンセル規定」などは除く）→ 案件 `replyFlag: 'decline'`・`replyFlagWords`
+  - 案件の `updatedAt` は動かさない（人がまだ対応していないことを画面で判定するため）
+  - Chat「今日の対応」に1通ごとに投稿（担当にメンション・いなければ PM 宛の文）
+  - 権限が無い（unauthorized_client・401/403）・受信箱が無い（invalid_grant・400 failedPrecondition）ときは、ログに出して次の受信箱へ（落ちない）
+- 画面: 案件一覧の「次にやること」に印 `返事を確かめる（返事が未反映）`（lastReplyAt が updatedAt・statusChangedAt より後）・`届いていないメールがある`（mailBounce.to がいまの連絡先と同じ＝アドレスを直せば消える）・`見送りの返事あり`（失注なら出さない）。9分類（Python と同じ）は変えずに、印として足した（`admin/js/next-action.js` の `mailFlagsOf`）。案件詳細の対応記録タブに「送ったメール／受け取ったメール」（`admin/js/case-mail-list.js`）
+- ルール: `mailLog`・`mailInbound`・`_mailPoll` は Functions だけが書く。`_mailPoll` は管理者だけが読む
+- 本番で動かすには Workspace のドメイン全体の委任に gmail.readonly を足す → `docs/受け取ったメールの取り込み_設定手順_20261130.md`
+- テスト: `scripts/test-inbound-mail.mjs`（判定・突き合わせ・要旨・Chat の文・送信記録の口）／`scripts/test-case-mail-list.mjs`／`scripts/test-next-action.mjs`（メールの印）／`scripts/test-rules-catchall.mjs`（ルール）
+- 独立レビュー（2026-11-30・別のエージェント）の指摘への対応:
+  - 一覧は全ページたどってから古い順に並べ、古いほうから100件（新しいほうから切って古いメールを取りこぼすのを防ぐ）。1通読めなければそこで止めて位置を進めない
+  - 1通分の書き込みは1つの batch。活動の文書 ID は「取り込みID_案件ID」（やり直しても二重にならない）。取り込みの印 mailInbound は status processing/done/error/failed と failures を持ち、10分止まった processing はやり直し、3回失敗したら飛ばす
+  - 同じドメインで2件以上に当たった返事は案件に書かず、PM に「どの案件か決められません」を1通（kind `ambiguous`）。同じドメインで1件だけなら記録する（「別の方の可能性」と注記）
+  - 自動応答（Auto-Submitted・X-Autoreply・Precedence・件名「自動応答」「Out of Office」など）は取り込まない。件名だけでは不達と判定しない（差出人が mailer-daemon 等でなければ、添付の元メールか DSN があるときだけ）。共用ドメインのサブドメイン（mbr.nifty.com など）もフリーメール扱い
+  - 書き込みの無いメール（自分たち・自動応答・知らない差出人）は mailInbound を作らない
+- 未対応: mailLog・mailInbound の保存期間（data-purge の対象に足していない）／見積書・承諾書のリンクを開いた日時（仕様 3.B）

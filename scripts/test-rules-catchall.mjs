@@ -50,6 +50,9 @@ await env.withSecurityRulesDisabled(async (ctx) => {
   await setDoc(doc(db, "supportEvaluations", "e1"), { a: 1 });
   await setDoc(doc(db, "cases", "c1"), { status: 1 });
   await setDoc(doc(db, "_rateLimit", "quoteMail_20261118"), { count: 5 });
+  await setDoc(doc(db, "mailLog", "ml1"), { to: "a@example.com", status: "sent" });
+  await setDoc(doc(db, "mailInbound", "in1"), { kind: "reply" });
+  await setDoc(doc(db, "_mailPoll", "kjk-staff@tadakayo.jp"), { afterSec: 1 });
 });
 const as = (email) => env.authenticatedContext(email.replace(/[@.]/g, "_"), { email, email_verified: true }).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
@@ -87,6 +90,17 @@ await t("管理者は _rateLimit を読める", () => yes(getDoc(doc(as(ADMIN), 
 await t("staff は _rateLimit を書き換えられない（上限を戻せない）", () => no(updateDoc(doc(as(STAFF), "_rateLimit", "quoteMail_20261118"), { count: 0 })));
 await t("管理者でも _rateLimit を書けない（Functions だけ）", () => no(setDoc(doc(as(ADMIN), "_rateLimit", "quoteMail_20261118"), { count: 0 })));
 await t("未認証は _rateLimit を読めない", () => no(getDoc(doc(anon(), "_rateLimit", "quoteMail_20261118"))));
+
+console.log("mailLog・mailInbound・_mailPoll（受け取ったメールの取り込み・Functions だけが書く・2026-11-30）");
+await t("staff は mailLog を読める（案件詳細の送ったメール）", () => yes(getDoc(doc(as(STAFF), "mailLog", "ml1"))));
+await t("staff は mailLog を書き換えられない（不達の印を消せない）", () => no(updateDoc(doc(as(STAFF), "mailLog", "ml1"), { status: "sent" })));
+await t("管理者でも mailLog を作れない", () => no(setDoc(doc(as(ADMIN), "mailLog", "ml2"), { to: "x" })));
+await t("staff は mailInbound を読める", () => yes(getDoc(doc(as(STAFF), "mailInbound", "in1"))));
+await t("staff は mailInbound を作れない（二重取り込みの印を偽れない）", () => no(setDoc(doc(as(STAFF), "mailInbound", "in2"), { kind: "reply" })));
+await t("staff は _mailPoll を読めない", () => no(getDoc(doc(as(STAFF), "_mailPoll", "kjk-staff@tadakayo.jp"))));
+await t("管理者は _mailPoll を読める", () => yes(getDoc(doc(as(ADMIN), "_mailPoll", "kjk-staff@tadakayo.jp"))));
+await t("管理者でも _mailPoll を書けない", () => no(setDoc(doc(as(ADMIN), "_mailPoll", "kjk-staff@tadakayo.jp"), { afterSec: 0 })));
+await t("未認証は mailLog を読めない", () => no(getDoc(doc(anon(), "mailLog", "ml1"))));
 
 console.log("supportBadges / supportEvaluations（名簿の文書なし＝初期4名を氏名で照合）");
 const badge = (by) => ({ userId: "x@tadakayo.jp", grantedById: by, basis: "discretion", reason: "テスト" });

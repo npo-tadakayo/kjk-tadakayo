@@ -25,7 +25,8 @@ import { caseProgress, stageSince, stageDays, staleLevel, resolveStaleConfig, st
 import { orderByConsentOn } from "/js/order-consent.js"; // 「発注（承諾書）」の名前（スイッチがオンのとき）
 // 次にやること（2026-11-30）。分け方は「申し込みの整理一覧」（build_moushikomi_list.py）と同じ。出荷（shipments）を読むだけで、書き込みはしない
 import { NEXT_ACTIONS, classifyAll, countByAction, countTodoByAssignee, isTodoAction, hasAssignee,
-  assignedLateOf, duplicateCandidates, nextActionCsvRows, NEXT_ACTION_CSV_HEADERS, toCsv, todayJst } from "/js/next-action.js";
+  assignedLateOf, duplicateCandidates, nextActionCsvRows, NEXT_ACTION_CSV_HEADERS, toCsv, todayJst,
+  MAIL_FLAGS, mailFlagsOf } from "/js/next-action.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -115,6 +116,7 @@ function nextActionMatch(c, selected) {
   if (!selected) return true;
   if (selected === NA_LATE) return !!assignedLateOf(c);
   if (selected === NA_DUP) return nameDups.has(c._id);
+  if (selected.startsWith("mail:")) return mailFlagsOf(c).includes(selected.slice(5)); // メールの印（2026-11-30）
   const r = nextActions.get(c._id);
   if (!r) return false;
   if (selected === NA_TODO) return isTodoAction(r.key);
@@ -319,6 +321,7 @@ function renderNextActionSummary() {
   const todoN = NEXT_ACTIONS.filter((a) => isTodoAction(a.key)).reduce((s, a) => s + cnt[a.key], 0);
   const lateN = active.filter((c) => assignedLateOf(c)).length;
   const dupN = active.filter((c) => nameDups.has(c._id)).length;
+  const mailN = Object.fromEntries(MAIL_FLAGS.map((f) => [f.key, active.filter((c) => mailFlagsOf(c).includes(f.key)).length]));
   const loading = !shipmentsLoaded;
   const n = (k) => (loading ? "…" : k);
   // 絞り込みの選択肢（今の値は保つ）
@@ -328,7 +331,8 @@ function renderNextActionSummary() {
     + `<optgroup label="分類">` + NEXT_ACTIONS.map((a) => `<option value="${a.key}">${escHtml(a.label)}（${n(cnt[a.key])}）</option>`).join("") + `</optgroup>`
     + `<optgroup label="印">`
     + `<option value="${NA_LATE}">後から担当を登録（${lateN}）</option>`
-    + `<option value="${NA_DUP}">重複の候補（同じ法人名・事業所名）（${dupN}）</option></optgroup>`;
+    + `<option value="${NA_DUP}">重複の候補（同じ法人名・事業所名）（${dupN}）</option></optgroup>`
+    + `<optgroup label="メール">` + MAIL_FLAGS.map((f) => `<option value="mail:${f.key}">${escHtml(f.label)}（${mailN[f.key]}）</option>`).join("") + `</optgroup>`;
   sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
   const cur = sel.value;
   const chip = (val, label, count, cls = "") =>
@@ -337,7 +341,8 @@ function renderNextActionSummary() {
     ? `<span class="na-note">出荷の記録を読み込み中…</span>`
     : chip(NA_TODO, "要対応 ①〜⑦", todoN, "is-todo")
       + NEXT_ACTIONS.map((a) => chip(a.key, a.label, cnt[a.key], isTodoAction(a.key) ? "is-todo" : "")).join("")
-      + chip(NA_LATE, "後から担当を登録", lateN) + chip(NA_DUP, "重複の候補", dupN);
+      + chip(NA_LATE, "後から担当を登録", lateN) + chip(NA_DUP, "重複の候補", dupN)
+      + MAIL_FLAGS.map((f) => chip(`mail:${f.key}`, f.label, mailN[f.key], mailN[f.key] ? "is-todo" : "")).join("");
   // 担当者別（要対応 ①〜⑦）。押すと「要対応」＋その担当で絞る。（未定）は担当：未割当
   const ids = new Map(active.filter(hasAssignee).map((c) => [c.assignedUserName || c.assignedUserId, c.assignedUserId || ""]));
   const asel = document.getElementById("assigneeFilter");
@@ -370,6 +375,12 @@ function nextActionCell(c) {
   if (r?.pastShipDate) h += `<span class="na-mark na-mark-past">出荷日を過ぎている</span>`;
   if (late) h += `<span class="na-mark na-mark-late" title="${escHtml(late.reason || "")}">後から担当を登録${late.at ? `（${escHtml(late.at.slice(5).replace("-", "/"))}）` : ""}</span>`
     + (late.reason ? `<div class="na-cell-todo">理由: ${escHtml(late.reason)}</div>` : "");
+  for (const k of mailFlagsOf(c)) {
+    const label = MAIL_FLAGS.find((f) => f.key === k)?.label || k;
+    const tip = k === "mailBounced" ? `宛先 ${c.mailBounce?.to || ""}：${c.mailBounce?.reason || ""}`
+      : (k === "checkReply" ? `${c.lastReplyFrom || ""}：${c.lastReplySubject || ""}` : (c.replyFlagWords || []).join("・"));
+    h += `<span class="na-mark na-mark-mail" title="${escHtml(tip)}">${escHtml(label)}</span>`;
+  }
   if (dup) h += `<span class="na-mark na-mark-dup" title="同じ法人名・事業所名の案件があります。統合は案件詳細の「重複を統合」から">重複の候補 ${dup.map((n) => `#${escHtml(n)}`).join(" ")}</span>`;
   return h;
 }
