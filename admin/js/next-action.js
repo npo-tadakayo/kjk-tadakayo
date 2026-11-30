@@ -156,9 +156,40 @@ export function duplicateCandidates(cases) {
   return out;
 }
 
+// ===== メールの印（2026-11-30・受け取ったメールの取り込み functions/inbound-mail.js が案件に書く項目） =====
+// 「次にやること」の9分類（Python と同じ）とは別に、案件に付く印。絞り込みと件数にも出す。
+//   checkReply  … 返事を確かめる（返事が来たのに、そのあと案件が動いていない：lastReplyAt が updatedAt・statusChangedAt より後）
+//   mailBounced … 届いていないメールがある（mailBounce.to が、いまの連絡先アドレスと同じ。アドレスを直せば消える）
+//   decline     … 見送りの返事あり（replyFlag === 'decline'。失注にしたら出さない）
+export const MAIL_FLAGS = [
+  { key: "checkReply", label: "返事を確かめる（返事が未反映）" },
+  { key: "mailBounced", label: "届いていないメールがある" },
+  { key: "decline", label: "見送りの返事あり" },
+];
+const tsMs = (v) => {
+  if (!v) return 0;
+  if (typeof v.toMillis === "function") return v.toMillis();
+  if (v._ts) return Date.parse(v._ts) || 0;
+  if (typeof v.seconds === "number") return v.seconds * 1000;
+  const t = new Date(v).getTime();
+  return Number.isFinite(t) ? t : 0;
+};
+const mailAddr = (s) => String(s || "").normalize("NFKC").trim().toLowerCase();
+/** 案件のメールの印（キーの配列） */
+export function mailFlagsOf(c) {
+  if (!c || c.archived) return [];
+  const out = [];
+  const reply = tsMs(c.lastReplyAt);
+  if (reply && reply > Math.max(tsMs(c.updatedAt), tsMs(c.statusChangedAt))) out.push("checkReply");
+  if (c.mailBounce && c.mailBounce.to && mailAddr(c.mailBounce.to) === mailAddr(c.contactEmail)) out.push("mailBounced");
+  if (c.replyFlag === "decline" && parseInt(c.status, 10) !== 4) out.push("decline");
+  return out;
+}
+export const MAIL_FLAG_LABELS = Object.fromEntries(MAIL_FLAGS.map((f) => [f.key, f.label]));
+
 // ===== CSV =====
 export const NEXT_ACTION_CSV_HEADERS = ["分類", "次にやること", "担当", "後から担当を登録", "その理由", "案件番号", "法人名", "事業所名",
-  "状態", "訪問日", "出荷日を過ぎている", "重複の候補"];
+  "状態", "訪問日", "出荷日を過ぎている", "重複の候補", "メール"];
 
 /** 絞り込んだ案件を CSV の行（配列の配列）にする。statusLabels は STATUS_LABELS */
 export function nextActionCsvRows(cases, results, { statusLabels = {}, dups = new Map() } = {}) {
@@ -171,7 +202,8 @@ export function nextActionCsvRows(cases, results, { statusLabels = {}, dups = ne
       late ? (late.at || "あり") : "", late ? late.reason : "",
       c.caseNumber || "", c.corpName || "", c.officeName || "",
       statusLabels[c.status] || String(c.status ?? ""), c.visitDate || "",
-      r.pastShipDate ? "はい" : "", d ? d.map((n) => `#${n}`).join(" ") : ""];
+      r.pastShipDate ? "はい" : "", d ? d.map((n) => `#${n}`).join(" ") : "",
+      mailFlagsOf(c).map((k) => MAIL_FLAG_LABELS[k]).join("・")];
   });
 }
 

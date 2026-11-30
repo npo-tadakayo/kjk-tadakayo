@@ -51,13 +51,14 @@ function shortReason(e, max = 120) {
  * @param {(prepared:any) => Promise<{ok:boolean, status:number, json:() => Promise<any>, text:() => Promise<string>}>} d.post
  *        Gmail へ送る（fetch）。投げたら「送れたか不明」
  * @param {(o:{sentAt:string}) => Promise<unknown>} [d.record]  対応記録を書く（案件が無ければ渡さない）
+ * @param {(o:{id:string, sentAt:string, prepared:any}) => Promise<unknown>} [d.log]  送信記録（mailLog）を書く（失敗しても投げない・2026-11-30）
  * @param {() => Promise<unknown>} [d.touch]    案件の更新日時を進める（失敗しても recordError にしない）
  * @param {() => Date} [d.now]
  * @param {(...a:any[]) => void} [d.logError]
  * @param {number} [d.recordTimeoutMs]  対応記録・更新日時の打ち切り（既定 15秒。テストで短くする）
  * @returns {Promise<{ok:true, sent:true, id:string, sentAt:string, recordError?:string}>}
  */
-async function runCaseMail({ prepare, post, record, touch, now = () => new Date(), logError = console.error,
+async function runCaseMail({ prepare, post, record, touch, log, now = () => new Date(), logError = console.error,
   recordTimeoutMs = RECORD_TIMEOUT_MS }) {
   let prepared;
   try {
@@ -88,6 +89,11 @@ async function runCaseMail({ prepare, post, record, touch, now = () => new Date(
   let id = "";
   try { id = String((await res.json())?.id || ""); } catch (e) { logError("sendCaseEmail: 送信は成功・応答の読み取りに失敗:", e); }
   const out = { ok: true, sent: true, id, sentAt };
+  // 送信記録（mailLog・2026-11-30）。案件が無くても書く。失敗しても投げず、記録の成否（recordError）にもしない
+  if (log) {
+    try { await withTimeout(() => log({ id, sentAt, prepared }), recordTimeoutMs, "送信記録の書き込み"); }
+    catch (e) { logError("sendCaseEmail: 送信は成功・送信記録（mailLog）の書き込みに失敗:", e); }
+  }
   if (record) {
     try {
       await withTimeout(() => record({ sentAt }), recordTimeoutMs, "対応記録の書き込み");

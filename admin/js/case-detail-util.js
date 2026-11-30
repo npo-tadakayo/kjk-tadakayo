@@ -8,6 +8,7 @@ export const ACTIVITY_ICONS = {
   visit: "ti-map-pin",
   memo: "ti-notes",
   gmail_sent: "ti-mail-forward",
+  mail_bounced: "ti-mail-off", // 不達通知から自動で取り込み（2026-11-30）
 };
 
 export const ACTIVITY_LABELS = {
@@ -18,6 +19,7 @@ export const ACTIVITY_LABELS = {
   visit: "訪問・対面",
   memo: "メモ",
   gmail_sent: "Gmail送信",
+  mail_bounced: "メールが届いていない",
 };
 
 export const AI_TITLES = {
