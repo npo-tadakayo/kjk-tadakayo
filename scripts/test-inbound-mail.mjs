@@ -49,6 +49,7 @@ t("アドレスとドメイン", () => {
   assert.equal(M.isFreemailDomain("gmail.com"), true);
   assert.equal(M.isFreemailDomain("abc.ocn.ne.jp"), true);
   assert.equal(M.isFreemailDomain("kaigo-sakura.or.jp"), false);
+  assert.equal(M.isFreemailDomain("mbr.nifty.com"), true); // 共用ドメインのサブドメイン
   assert.equal(M.isOwnAddress("kjk-staff@tadakayo.jp"), true);
 });
 
@@ -64,7 +65,8 @@ const nested = "From: kjk-staff@tadakayo.jp\nTo: taro@kaigo-sakura.or.jp\nSubjec
 t("不達通知かどうか", () => {
   assert.equal(M.isBounce({ from: "Mail Delivery Subsystem <mailer-daemon@googlemail.com>", subject: "Delivery Status Notification (Failure)" }), true);
   assert.equal(M.isBounce({ from: "postmaster@example.jp", subject: "x" }), true);
-  assert.equal(M.isBounce({ from: "a@example.jp", subject: "Undeliverable: お見積書" }), true);
+  assert.equal(M.isBounce({ from: "a@example.jp", subject: "Undeliverable: お見積書", hasReport: true }), true);
+  assert.equal(M.isBounce({ from: "a@example.jp", subject: "Re: 送信できませんでした" }), false); // 件名だけでは不達にしない（事業所の返事）
   assert.equal(M.isBounce({ from: "a@example.jp", subject: "お見積書ありがとうございます" }), false);
 });
 t("不達通知の読み取り（Gmail の通知・入れ子のヘッダーに参照あり）", () => {
@@ -135,6 +137,19 @@ t("返事（見送りの語あり）", () => {
   assert.deepEqual(p.declineWords, ["見送"]);
   assert.equal(p.summary, "今年度は見送りとさせていただきます。");
   assert.equal(p.dedupeKey, "g1@mail.example");
+});
+t("同じドメインで2件以上なら、どの案件か決めない（別の事業所に記録しない）", () => {
+  const p = M.planInbound({ msg: msg({ from: "jimu@kaigo-sakura.or.jp", subject: "Re", text: "見送ります" }), cases, logs: [] });
+  assert.equal(p.kind, "ambiguous"); assert.equal(p.cases.length, 2); assert.deepEqual(p.declineWords, ["見送"]);
+  const one = M.planInbound({ msg: msg({ from: "jimu@solo.example.jp", subject: "Re", text: "はい" }), cases: [{ _id: "s1", contactEmail: "a@solo.example.jp" }] });
+  assert.equal(one.kind, "reply"); assert.equal(one.by, "domain"); // 1件だけなら記録する
+  assert.match(M.inboundChatText({ kind: "ambiguous", to: "jimu@x.jp", subject: "Re" }), /どの案件か決められません/);
+});
+t("自動応答は返事として取り込まない", () => {
+  const h = (name, value) => [{ name, value }];
+  assert.equal(M.planInbound({ msg: msg({ from: "taro@kaigo-sakura.or.jp", subject: "Re: お見積書", text: "不在です。中止", headers: h("Auto-Submitted", "auto-replied") }), cases }).kind, "auto");
+  assert.equal(M.planInbound({ msg: msg({ from: "taro@kaigo-sakura.or.jp", subject: "自動応答: お見積書", text: "不在" }), cases }).kind, "auto");
+  assert.equal(M.planInbound({ msg: msg({ from: "taro@kaigo-sakura.or.jp", subject: "x", headers: h("Auto-Submitted", "no") }), cases }).kind, "reply");
 });
 t("HTML だけのメールも読める", () => {
   const p = M.planInbound({ msg: msg({ from: "taro@kaigo-sakura.or.jp", subject: "日程", html: "<p>12/3 でお願いします</p><br>山田" }), cases, logs: [] });

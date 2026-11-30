@@ -4814,50 +4814,54 @@ async function mentionForCase(c) {
   try { return await chatMentionFor(c.assignedUserId || c.assignee, c.assignedUserName || ""); } catch (_) { return c.assignedUserName ? `${c.assignedUserName}さん` : ""; }
 }
 
-// 1通の取り込み（書き込み）。戻り値は Chat に出す文の配列
+// 1通の取り込み（書き込み）。書き込みは1つの batch にまとめ、活動の文書 ID は「取り込みID_案件ID」に決める
+// （途中で落ちて次の回にやり直しても、同じ文書を同じ値で書くだけ＝二重にならない）。戻り値は Chat に出す文の配列
 async function applyInbound(plan, { mailbox, casesById, inboundId }) {
   const T = admin.firestore.Timestamp;
-  const FV = admin.firestore.FieldValue;
   const at = T.fromMillis(plan.at);
   const chats = [];
+  const batch = db.batch();
+  const actRef = (cid) => db.collection("activities").doc(`${inboundId}_${cid}`.slice(0, 1400));
   if (plan.kind === "bounce") {
     const b = plan.bounce || {};
     const log = plan.log;
-    const to = (b.recipients && b.recipients[0]) || (log && log.to) || "";
+    const to = (log && b.recipients && b.recipients.find((r) => String(log.to || "").toLowerCase().includes(r))) || (b.recipients && b.recipients[0]) || (log && log.to) || "";
     let caseIds = (log && log.caseIds) || [];
     if (!caseIds.length && b.recipients && b.recipients.length) {
+      // 送信記録が見つからないときは、連絡先が「同じアドレス」の案件だけ（ドメインでは結び付けない）
       const rs = new Set(b.recipients.map(InboundMail.addrOf));
       caseIds = [...casesById.values()].filter((c) => !c.archived && rs.has(InboundMail.addrOf(c.contactEmail))).map((c) => c._id);
     }
+    caseIds = caseIds.filter((cid) => casesById.has(cid)).slice(0, InboundMail.MAX_DOMAIN_MATCH);
     const mark = { at, to, reason: b.reason || "", mailLogId: (log && log.id) || null, inboundId };
     if (log) {
-      await db.collection("mailLog").doc(log.id).update({ status: "bounced", bounce: { ...mark, matchedBy: plan.by } })
-        .catch((e) => console.error("mailLog の更新に失敗", e.message));
-      for (const qid of log.quoteIds || []) await db.collection("quotes").doc(qid).update({ mailBounce: mark }).catch((e) => console.warn("見積の不達の印に失敗", qid, e.message));
-      for (const cid of log.consentIds || []) await db.collection("consentRequests").doc(cid).update({ mailBounce: mark }).catch((e) => console.warn("承諾書の不達の印に失敗", e.message));
+      batch.update(db.collection("mailLog").doc(log.id), { status: "bounced", bounce: { ...mark, matchedBy: plan.by } });
+      // 見積・承諾書は、あるものだけに印（無い文書への update は batch ごと失敗するため）
+      const refs = [...(log.quoteIds || []).map((id) => db.collection("quotes").doc(id)), ...(log.consentIds || []).map((id) => db.collection("consentRequests").doc(id))];
+      if (refs.length) (await db.getAll(...refs)).forEach((snap) => { if (snap.exists) batch.update(snap.ref, { mailBounce: mark }); });
     }
     const txt = InboundMail.bounceActivityText({ to, reason: b.reason, subject: log && log.subject });
-    for (const cid of caseIds.slice(0, InboundMail.MAX_DOMAIN_MATCH)) {
-      const c = casesById.get(cid);
-      if (!c) continue;
-      const batch = db.batch();
-      batch.set(db.collection("activities").doc(), {
+    for (const cid of caseIds) {
+      batch.set(actRef(cid), {
         caseId: cid, type: "mail_bounced", occurredAt: at, userId: "system", userName: "メールの取り込み（自動）",
         subject: txt.subject, body: txt.body, attachmentUrls: [], source: "inbound_mail", inboundId, mailLogId: mark.mailLogId,
       });
       batch.update(db.collection("cases").doc(cid), { mailBounce: mark }); // updatedAt は動かさない（人がまだ対応していないことが分かるように）
-      await batch.commit();
+    }
+    await batch.commit();
+    for (const cid of caseIds) {
+      const c = casesById.get(cid);
       chats.push(InboundMail.inboundChatText({ kind: "bounce", mention: await mentionForCase(c), caseNumber: c.caseNumber, officeName: c.officeName,
         caseId: cid, to, reason: b.reason, subject: log && log.subject, mailbox, baseUrl: CRM_BASE_URL }));
     }
     return { caseIds, chats };
   }
   if (plan.kind === "reply") {
-    const caseIds = [];
-    for (const c of plan.cases.slice(0, InboundMail.MAX_DOMAIN_MATCH)) {
-      const words = plan.declineWords || [];
-      const batch = db.batch();
-      batch.set(db.collection("activities").doc(), {
+    // reply は「同じアドレスの案件（同じ事業所の別の事業種別など・全部）」か「同じドメインで1件だけ」（2件以上は ambiguous・inbound-mail.js の planInbound）
+    const targets = plan.cases.slice(0, InboundMail.MAX_DOMAIN_MATCH);
+    const words = plan.declineWords || [];
+    for (const c of targets) {
+      batch.set(actRef(c._id), {
         caseId: c._id, type: "email_in", occurredAt: at, userId: "system", userName: "メールの取り込み（自動）",
         subject: `メール受信: ${plan.subject || "（件名なし）"}`,
         body: `差出人: ${plan.from}\n要旨: ${plan.summary || "（本文なし）"}`
@@ -4869,14 +4873,40 @@ async function applyInbound(plan, { mailbox, casesById, inboundId }) {
       const upd = { lastReplyAt: at, lastReplyFrom: plan.from, lastReplySubject: plan.subject || "" };
       if (words.length) Object.assign(upd, { replyFlag: "decline", replyFlagAt: at, replyFlagWords: words });
       batch.update(db.collection("cases").doc(c._id), upd); // updatedAt は動かさない（「返事を確かめる」の判定に使う）
-      await batch.commit();
-      caseIds.push(c._id);
+    }
+    await batch.commit();
+    for (const c of targets) {
       chats.push(InboundMail.inboundChatText({ kind: "reply", mention: await mentionForCase(c), caseNumber: c.caseNumber, officeName: c.officeName,
         caseId: c._id, subject: plan.subject, summary: plan.summary, words, mailbox, baseUrl: CRM_BASE_URL }));
     }
-    return { caseIds, chats };
+    return { caseIds: targets.map((c) => c._id), chats };
+  }
+  if (plan.kind === "ambiguous") {
+    // 案件には書かない。PM に1通だけ（どの案件か確かめてもらう）
+    chats.push(InboundMail.inboundChatText({ kind: "ambiguous", to: plan.from, subject: plan.subject, summary: plan.summary, words: plan.declineWords,
+      officeName: plan.cases.slice(0, 5).map((c) => `#${c.caseNumber || "?"} ${c.officeName || ""}`).join("・"), mailbox }));
+    return { caseIds: [], chats };
   }
   return { caseIds: [], chats };
+}
+
+const INBOUND_CLAIM_STALE_MS = 10 * 60e3; // 「処理中」のまま10分たった印は、途中で止まったものとしてやり直す
+const INBOUND_MAX_FAILURES = 3;           // 同じメールで3回失敗したら飛ばす（受信箱全体の取り込みを止めないため）
+const INBOUND_LIST_MAX = 2000;            // 一覧は最大この件数までたどる（古い順に並べ直して、古いほうから処理する）
+
+// 取り込みの印（mailInbound/{ID}）を取る。戻り値: "go"（処理する）／"done"（済み）／"skip"（失敗が続いたので飛ばす）／"busy"（ほかの実行が処理中）
+async function claimInbound(ref, data) {
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const now = Date.now();
+    if (!snap.exists) { tx.set(ref, { ...data, status: "processing", startedAtMs: now, failures: 0, processedAt: admin.firestore.FieldValue.serverTimestamp() }); return "go"; }
+    const d = snap.data() || {};
+    if (d.status === "done" || d.status === "failed") return "done";
+    if ((d.failures || 0) >= INBOUND_MAX_FAILURES) { tx.update(ref, { status: "failed" }); return "skip"; }
+    if (d.status === "processing" && now - (d.startedAtMs || 0) < INBOUND_CLAIM_STALE_MS) return "busy";
+    tx.update(ref, { status: "processing", startedAtMs: now });
+    return "go";
+  });
 }
 
 async function pollMailbox(mailbox, ctx) {
@@ -4895,44 +4925,45 @@ async function pollMailbox(mailbox, ctx) {
     }
     throw e;
   }
+  // 一覧は新しい順に返る。全ページたどってから古い順に並べ直し、古いほうから INBOUND_MAX_PER_RUN 件だけ処理する
+  // （新しいほうから切ると、古いメールを読まないまま位置が進んで取りこぼす）
   const ids = [];
   let pageToken = "";
   do {
     const q = encodeURIComponent(`after:${Math.max(0, afterSec - INBOUND_OVERLAP_SEC)} -in:sent -in:chats -in:drafts`);
-    const r = await gmailGetJson(token, mailbox, `messages?q=${q}&maxResults=100${pageToken ? `&pageToken=${pageToken}` : ""}`);
+    const r = await gmailGetJson(token, mailbox, `messages?q=${q}&maxResults=500${pageToken ? `&pageToken=${pageToken}` : ""}`);
     (r.messages || []).forEach((m) => ids.push(m.id));
     pageToken = r.nextPageToken || "";
-  } while (pageToken && ids.length < INBOUND_MAX_PER_RUN);
-  // Gmail は新しい順に返す。古い順に処理し、上限で切ったら、そこまでの受信時刻を位置にする
+  } while (pageToken && ids.length < INBOUND_LIST_MAX);
+  if (pageToken) console.warn(`pollInboundMail: ${mailbox} の未処理が ${INBOUND_LIST_MAX} 件を超えています（古い順に処理しているが、一番古いものが一覧から漏れている可能性）`);
   const todo = ids.reverse().slice(0, INBOUND_MAX_PER_RUN);
   let maxSec = afterSec;
-  const counts = { bounce: 0, reply: 0, own: 0, unmatched: 0, dup: 0, error: 0 };
+  const counts = { bounce: 0, reply: 0, ambiguous: 0, own: 0, auto: 0, unmatched: 0, dup: 0, skipped: 0, error: 0 };
   for (const id of todo) {
     let msg;
     try { msg = await gmailGetJson(token, mailbox, `messages/${encodeURIComponent(id)}?format=full`); }
-    catch (e) { counts.error++; console.error("pollInboundMail: メールを読めない", mailbox, id, e.message); continue; }
+    catch (e) { counts.error++; console.error("pollInboundMail: メールを読めない（位置を進めず、次の回にここから）", mailbox, id, e.message); break; }
     const at = Number(msg.internalDate) || 0;
     const plan = InboundMail.planInbound({ msg, cases: await ctx.cases(), logs: await ctx.logs(), mailbox });
+    // 書き込みの無い種類（自分たち・自動応答・知らない差出人）は印を作らない（mailInbound を増やさない）
+    if (!["bounce", "reply", "ambiguous"].includes(plan.kind)) { counts[plan.kind] = (counts[plan.kind] || 0) + 1; maxSec = Math.max(maxSec, Math.floor(at / 1000)); continue; }
     const inboundId = require("crypto").createHash("sha256").update(plan.dedupeKey).digest("hex").slice(0, 40);
     const claim = db.collection("mailInbound").doc(inboundId);
-    try {
-      await claim.create({ mailbox, kind: plan.kind, at: admin.firestore.Timestamp.fromMillis(at || Date.now()),
-        processedAt: admin.firestore.FieldValue.serverTimestamp(), caseIds: [] });
-    } catch (e) {
-      if (e && (e.code === 6 || /ALREADY_EXISTS/.test(String(e.message)))) { counts.dup++; maxSec = Math.max(maxSec, Math.floor(at / 1000)); continue; }
-      throw e;
-    }
+    const c = await claimInbound(claim, { mailbox, kind: plan.kind, at: admin.firestore.Timestamp.fromMillis(at || Date.now()), caseIds: [] });
+    if (c === "done") { counts.dup++; maxSec = Math.max(maxSec, Math.floor(at / 1000)); continue; }
+    if (c === "skip") { counts.skipped++; console.error("pollInboundMail: 同じメールで失敗が続いたので飛ばします", mailbox, id); maxSec = Math.max(maxSec, Math.floor(at / 1000)); continue; }
+    if (c === "busy") { console.warn("pollInboundMail: ほかの実行が処理中（ここで止めて次の回に）", mailbox, id); break; }
     try {
       const out = await applyInbound(plan, { mailbox, casesById: await ctx.casesById(), inboundId });
-      await claim.update({ caseIds: out.caseIds || [], matchedBy: plan.by || null, mailLogId: (plan.log && plan.log.id) || null });
+      await claim.update({ status: "done", caseIds: out.caseIds || [], matchedBy: plan.by || null, mailLogId: (plan.log && plan.log.id) || null });
       ctx.chats.push(...(out.chats || []));
       counts[plan.kind] = (counts[plan.kind] || 0) + 1;
       maxSec = Math.max(maxSec, Math.floor(at / 1000));
     } catch (e) {
       counts.error++;
       console.error("pollInboundMail: 取り込みに失敗（次の回にやり直す）", mailbox, id, e.message);
-      await claim.delete().catch(() => {});
-      break; // 位置を進めない（次の回にここから）
+      await claim.update({ status: "error", failures: admin.firestore.FieldValue.increment(1), lastError: String(e.message).slice(0, 200) }).catch(() => {});
+      break; // 位置を進めない（次の回にここから。3回失敗したら飛ばす）
     }
   }
   await stateRef.set({ afterSec: maxSec, lastRunAt: admin.firestore.FieldValue.serverTimestamp(), lastError: counts.error ? `失敗 ${counts.error} 件` : null,

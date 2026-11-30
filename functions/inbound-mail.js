@@ -61,6 +61,7 @@ function isFreemailDomain(d) {
   const x = String(d || "").toLowerCase();
   if (!x) return true;
   if (FREEMAIL_DOMAINS.includes(x)) return true;
+  if (FREEMAIL_DOMAINS.some((d) => x.endsWith(`.${d}`))) return true; // mbr.nifty.com など、共用ドメインのサブドメイン
   return SHARED_SUFFIXES.some((s) => x.endsWith(s));
 }
 const OWN_DOMAIN = "tadakayo.jp";
@@ -68,9 +69,12 @@ const isOwnAddress = (a) => domainOf(a) === OWN_DOMAIN || domainOf(a).endsWith(`
 
 // ===== 不達通知 =====
 /** 不達通知か（差出人が mailer-daemon / postmaster、または件名が不達の定型） */
-function isBounce({ from, subject } = {}) {
+// 件名だけでは決めない（事業所の返事の件名に「送信できませんでした」が入ることがある）。差出人が mailer-daemon 等でなければ、
+// 添付の元メール（message/rfc822・text/rfc822-headers）か DSN（multipart/report）があるときだけ不達とみなす（hasReport）
+function isBounce({ from, subject, hasReport = false } = {}) {
   const f = String(from || "").toLowerCase();
   if (/mailer-daemon|postmaster|mail delivery (sub)?system/.test(f)) return true;
+  if (!hasReport) return false;
   const s = String(subject || "");
   return /Delivery Status Notification \(Failure\)|Undeliverable|Undelivered Mail Returned to Sender|Mail delivery failed|Returned mail|配信不能|配送不能|送信できませんでした|メールを配信できませんでした/i.test(s);
 }
@@ -207,7 +211,18 @@ function readGmailMessage(msg) {
     (p.parts || []).forEach((c) => walk(c, depth + 1));
   };
   walk(msg && msg.payload, 0);
-  return { headers, text: (plain.length ? plain : html).join("\n"), nestedHeadersText: nested.join("\n") };
+  const hasReport = nested.length > 0 || /multipart\/report/i.test(String((msg && msg.payload && msg.payload.mimeType) || ""));
+  return { headers, text: (plain.length ? plain : html).join("\n"), nestedHeadersText: nested.join("\n"), hasReport };
+}
+
+/** 自動応答（不在通知など）か。返事として取り込まない（Auto-Submitted・X-Autoreply・Precedence・件名の定型） */
+function isAutoReply(headers, subject) {
+  const h = headers || {};
+  const as = String(h["auto-submitted"] || "").toLowerCase().trim();
+  if (as && as !== "no") return true;
+  if (h["x-autoreply"] || h["x-autorespond"] || h["x-auto-response-suppress"]) return true;
+  if (/^(auto_reply|bulk|junk|list)$/i.test(String(h.precedence || "").trim())) return true;
+  return /^(自動応答|自動返信|不在|Out of Office|Automatic reply|Auto[- ]?Reply)/i.test(String(subject || "").trim());
 }
 
 /**
@@ -215,19 +230,25 @@ function readGmailMessage(msg) {
  * @returns {{kind:'own'|'bounce'|'reply'|'unmatched', ...}}
  */
 function planInbound({ msg, cases, logs, mailbox }) {
-  const { headers, text, nestedHeadersText } = readGmailMessage(msg);
+  const { headers, text, nestedHeadersText, hasReport } = readGmailMessage(msg);
   const from = headers.from || "";
   const subject = String(headers.subject || "").replace(/\s+/g, " ").trim().slice(0, 200);
   const at = Number(msg && msg.internalDate) || Date.now();
   const dedupeKey = String(headers["message-id"] || "").replace(/[<>\s]/g, "").slice(0, 300) || `${mailbox || ""}:${msg && msg.id}`;
-  if (isBounce({ from, subject })) {
+  if (isBounce({ from, subject, hasReport })) {
     const b = parseBounce({ text: `${text}\n${nestedHeadersText}`, headers });
     const { log, by } = matchBounce(b, logs, at);
     return { kind: "bounce", at, subject, dedupeKey, bounce: b, log, by };
   }
   if (isOwnAddress(from)) return { kind: "own", at, subject, dedupeKey };
+  if (isAutoReply(headers, subject)) return { kind: "auto", at, subject, dedupeKey };
   const mc = matchCasesForSender(from, cases);
   if (!mc.cases.length) return { kind: "unmatched", at, subject, dedupeKey, ambiguous: mc.ambiguous, fromDomain: domainOf(from) };
+  // 同じドメインで2件以上に当たったときは、どの事業所か決めない（別の事業所に記録・見送りの印を付けないため）。PM に確かめてもらう
+  if (mc.by === "domain" && mc.cases.length > 1) {
+    return { kind: "ambiguous", at, subject, dedupeKey, from: addrOf(from), cases: mc.cases, by: mc.by,
+      summary: summarizeBody(text), declineWords: declineWords(`${subject}\n${summarizeBody(text)}`) };
+  }
   const summary = summarizeBody(text);
   const words = declineWords(`${subject}\n${summary}`);
   return { kind: "reply", at, subject, dedupeKey, from: addrOf(from), cases: mc.cases, by: mc.by, summary, declineWords: words };
@@ -243,6 +264,16 @@ function bounceActivityText({ to, reason, subject }) {
 
 /** Chat「今日の対応」への知らせの文（担当にメンション・担当がいなければ PM 宛） */
 function inboundChatText({ kind, mention, caseNumber, officeName, caseId, to, reason, subject, summary, words, mailbox, baseUrl }) {
+  if (kind === "ambiguous") {
+    const ls = ["📩 事業所から返事（どの案件か決められません・PM の方で確かめてください）", `差出人: ${to || ""}`];
+    if (subject) ls.push(`件名: ${subject}`);
+    if (summary) ls.push(`要旨: ${String(summary).slice(0, 120)}`);
+    if (words && words.length) ls.push(`見つけた語: ${words.join("・")}`);
+    if (officeName) ls.push(`同じドメインの案件: ${officeName}`);
+    ls.push("→ どの案件の返事かを確かめ、その案件に対応記録を残してください（自動では記録していません）");
+    if (mailbox) ls.push(`（${mailbox} の受信箱から自動で取り込み）`);
+    return ls.join("\n");
+  }
   const head = kind === "bounce" ? "📭 メールが届いていません" : (words && words.length ? "📩 事業所から返事（見送り・辞退の語あり）" : "📩 事業所から返事が届きました");
   const who = mention || "PM の方（担当が決まっていません）";
   const lines = [`${head}`, `${who} 案件 #${caseNumber || "?"} ${officeName || ""}`.trim()];
@@ -265,6 +296,6 @@ module.exports = {
   inboundChatText,
   REF_HEADER, REF_PREFIX, SUMMARY_MAX, MAX_DOMAIN_MATCH, DECLINE_WORDS, FREEMAIL_DOMAINS,
   refHeaderValue, findRef, normalizeRef, addrOf, domainOf, isFreemailDomain, isOwnAddress,
-  isBounce, parseBounce, matchBounce, matchCasesForSender, declineWords, summarizeBody,
+  isBounce, isAutoReply, parseBounce, matchBounce, matchCasesForSender, declineWords, summarizeBody,
   readGmailMessage, planInbound, bounceActivityText,
 };

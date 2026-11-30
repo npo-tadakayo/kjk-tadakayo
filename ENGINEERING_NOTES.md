@@ -1203,4 +1203,10 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - ルール: `mailLog`・`mailInbound`・`_mailPoll` は Functions だけが書く。`_mailPoll` は管理者だけが読む
 - 本番で動かすには Workspace のドメイン全体の委任に gmail.readonly を足す → `docs/受け取ったメールの取り込み_設定手順_20261130.md`
 - テスト: `scripts/test-inbound-mail.mjs`（判定・突き合わせ・要旨・Chat の文・送信記録の口）／`scripts/test-case-mail-list.mjs`／`scripts/test-next-action.mjs`（メールの印）／`scripts/test-rules-catchall.mjs`（ルール）
+- 独立レビュー（2026-11-30・別のエージェント）の指摘への対応:
+  - 一覧は全ページたどってから古い順に並べ、古いほうから100件（新しいほうから切って古いメールを取りこぼすのを防ぐ）。1通読めなければそこで止めて位置を進めない
+  - 1通分の書き込みは1つの batch。活動の文書 ID は「取り込みID_案件ID」（やり直しても二重にならない）。取り込みの印 mailInbound は status processing/done/error/failed と failures を持ち、10分止まった processing はやり直し、3回失敗したら飛ばす
+  - 同じドメインで2件以上に当たった返事は案件に書かず、PM に「どの案件か決められません」を1通（kind `ambiguous`）。同じドメインで1件だけなら記録する（「別の方の可能性」と注記）
+  - 自動応答（Auto-Submitted・X-Autoreply・Precedence・件名「自動応答」「Out of Office」など）は取り込まない。件名だけでは不達と判定しない（差出人が mailer-daemon 等でなければ、添付の元メールか DSN があるときだけ）。共用ドメインのサブドメイン（mbr.nifty.com など）もフリーメール扱い
+  - 書き込みの無いメール（自分たち・自動応答・知らない差出人）は mailInbound を作らない
 - 未対応: mailLog・mailInbound の保存期間（data-purge の対象に足していない）／見積書・承諾書のリンクを開いた日時（仕様 3.B）

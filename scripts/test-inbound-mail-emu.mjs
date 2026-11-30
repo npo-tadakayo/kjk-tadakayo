@@ -24,6 +24,12 @@ const INBOX = {
     { id: "r1", internalDate: String(T0 + 2000), payload: { mimeType: "text/plain", headers: [
       { name: "From", value: "山田 <yamada@matsuzaki.example.jp>" }, { name: "Subject", value: "Re: お見積書" }, { name: "Message-ID", value: "<r1@x>" }],
       body: { data: b64u("お世話になります。今年度は見送りとさせていただきます。\n> 以前のメール\n") } } },
+    { id: "a1", internalDate: String(T0 + 2500), payload: { mimeType: "text/plain", headers: [
+      { name: "From", value: "jimu@houjin.example.jp" }, { name: "Subject", value: "Re: ご案内" }, { name: "Message-ID", value: "<a1@x>" }],
+      body: { data: b64u("来年度に検討します") } } },
+    { id: "o1", internalDate: String(T0 + 2600), payload: { mimeType: "text/plain", headers: [
+      { name: "From", value: "kaigo@matsuzaki.example.jp" }, { name: "Subject", value: "自動応答: お見積書" }, { name: "Auto-Submitted", value: "auto-replied" }, { name: "Message-ID", value: "<o1@x>" }],
+      body: { data: b64u("不在です。中止") } } },
     { id: "u1", internalDate: String(T0 + 3000), payload: { mimeType: "text/plain", headers: [
       { name: "From", value: "ad@unknown.example.com" }, { name: "Subject", value: "広告" }, { name: "Message-ID", value: "<u1@x>" }], body: { data: b64u("広告") } } },
   ],
@@ -73,6 +79,8 @@ await db.collection("appConfig").doc("settings").set({ dailyChatWebhookUrl: "htt
 await db.collection("users").doc("tanto@tadakayo.jp").set({ active: true, role: "staff", name: "担当", chatUserId: "123456789" });
 await db.collection("cases").doc("cSakura").set({ caseNumber: 101, officeName: "さくら", contactEmail: "bad@sakura.example.jp", status: 3, assignedUserId: "tanto@tadakayo.jp", assignedUserName: "担当" });
 await db.collection("cases").doc("cMatsu").set({ caseNumber: 69, officeName: "松崎", contactEmail: "kaigo@matsuzaki.example.jp", status: 1, updatedAt: admin.firestore.Timestamp.fromMillis(T0 - 86400e3) });
+await db.collection("cases").doc("cH1").set({ caseNumber: 201, officeName: "法人の事業所1", contactEmail: "a@houjin.example.jp", status: 1 });
+await db.collection("cases").doc("cH2").set({ caseNumber: 202, officeName: "法人の事業所2", contactEmail: "b@houjin.example.jp", status: 1 });
 await db.collection("quotes").doc("qSakura").set({ caseId: "cSakura", estNo: "E-1" });
 await db.collection("mailLog").doc("LOGBOUNCE01").set({ to: "bad@sakura.example.jp", subject: "お見積書", caseIds: ["cSakura"], quoteIds: ["qSakura"], consentIds: [], status: "sent", sentAtMs: T0 - 600e3 });
 
@@ -99,11 +107,16 @@ const mat = (await db.collection("cases").doc("cMatsu").get()).data();
 check("返事: 同じドメインの案件に活動 email_in（要旨・引用は除く）", acts.some((a) => a.caseId === "cMatsu" && a.type === "email_in" && /今年度は見送り/.test(a.body) && !/以前のメール/.test(a.body)));
 check("返事: 見送りの印", mat.replyFlag === "decline" && mat.replyFlagWords.includes("見送"), JSON.stringify(mat.replyFlagWords));
 check("返事: updatedAt は動かさない", mat.updatedAt.toMillis() === T0 - 86400e3);
+check("同じドメインで2件以上なら案件には書かない", !acts.some((a) => a.caseId === "cH1" || a.caseId === "cH2"));
+check("その場合は PM に「どの案件か決められません」", chats.some((c) => /どの案件か決められません/.test(c) && /#201/.test(c)), JSON.stringify(chats));
+check("自動応答は取り込まない", !acts.some((a) => /自動応答/.test(a.subject || "")) && !String((await db.collection("cases").doc("cMatsu").get()).data().lastReplySubject || "").includes("自動応答"));
+check("活動の ID は「取り込みID_案件ID」（やり直しても二重にならない）", (await db.collection("activities").get()).docs.every((d) => /^[0-9a-f]{40}_c/.test(d.id)));
 check("知らない差出人は取り込まない", !acts.some((a) => /広告/.test(a.subject || "")));
 check("Chat: 担当にメンション（不達）", chats.some((c) => /メールが届いていません/.test(c) && /<users\/123456789>/.test(c)), JSON.stringify(chats));
 check("Chat: 担当がいなければ PM 宛（返事）", chats.some((c) => /見送り・辞退の語あり/.test(c) && /PM の方/.test(c)));
 const st1 = (await db.collection("_mailPoll").doc("kjk-staff@tadakayo.jp").get()).data();
 check("処理済みの位置を保存", st1.afterSec === Math.floor((T0 + 3000) / 1000), String(st1.afterSec));
+check("書き込みの無いメール（自動応答・知らない差出人）は mailInbound を作らない", (await db.collection("mailInbound").get()).size === 3);
 const stKjk = (await db.collection("_mailPoll").doc("kjk@tadakayo.jp").get()).data() || {};
 check("kjk@ が読めなくても（グループ・別名）落ちずに kjk-staff@ だけで動く", /受信箱を読めません/.test(stKjk.lastError || ""), stKjk.lastError);
 
@@ -113,6 +126,20 @@ await db.collection("_mailPoll").doc("kjk-staff@tadakayo.jp").set({ afterSec: 0 
 await run();
 check("同じメールは二重に取り込まない（Message-ID）", (await db.collection("activities").get()).size === before);
 check("Chat も二重に出さない", chats.length === chatsBefore);
+
+console.log("## 途中で失敗したらやり直す（同じ文書を同じ値で書くだけ）");
+const replyClaim = (await db.collection("mailInbound").where("kind", "==", "reply").get()).docs[0];
+await replyClaim.ref.update({ status: "error", failures: 1 });
+await db.collection("_mailPoll").doc("kjk-staff@tadakayo.jp").set({ afterSec: 0 }, { merge: true });
+const chats2 = chats.length;
+await run();
+check("やり直しても活動は増えない", (await db.collection("activities").get()).size === before);
+check("やり直して済みになる", (await replyClaim.ref.get()).data().status === "done");
+check("やり直した分の Chat は1回だけ", chats.length === chats2 + 1, String(chats.length - chats2));
+await replyClaim.ref.update({ status: "error", failures: 3 });
+await db.collection("_mailPoll").doc("kjk-staff@tadakayo.jp").set({ afterSec: 0 }, { merge: true });
+await run();
+check("3回失敗したメールは飛ばす（受信箱の取り込みを止めない）", (await replyClaim.ref.get()).data().status === "failed");
 
 console.log(`合計: ${pass}/${pass + fail} 合格`);
 process.exit(fail ? 1 : 0);
