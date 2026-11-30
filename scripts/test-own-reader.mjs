@@ -136,7 +136,7 @@ t("calcFromInput: 台数は1つずつ0か確かめる（1 と −1 で合計0に
 // ブラウザ向けの ESM（/js/... の絶対パスを import する）を、node で読めるように import 先を書き換えて一時フォルダに置く
 const tmp = mkdtempSync(path.join(os.tmpdir(), "kjk-own-reader-"));
 process.on("exit", () => { try { rmSync(tmp, { recursive: true, force: true }); } catch { /* 片付けの失敗は無視 */ } });
-writeFileSync(path.join(tmp, "fs-stub.mjs"), "export const doc=()=>{};export const getDoc=async()=>({exists:()=>false});export const collection=()=>{};export const getDocs=async()=>({docs:[]});\n");
+writeFileSync(path.join(tmp, "fs-stub.mjs"), "export const doc=()=>{};export const getDoc=async()=>({exists:()=>false});export const collection=()=>{};export const getDocs=async()=>({docs:[]});export const query=()=>{};export const where=()=>{};\n");
 const adminUrl = (f) => pathToFileURL(path.join(root, "admin/js", f)).href;
 function loadable(src, name) {
   const s = src.replace(/from "\/js\/fs\.js"/g, `from "${pathToFileURL(path.join(tmp, "fs-stub.mjs")).href}"`)
@@ -149,6 +149,7 @@ function loadable(src, name) {
 globalThis.window = { EstimatePricing: P };
 const QD = await loadable(read("admin/js/quote-doc.js"), "quote-doc-new.mjs");
 const ID = await import(adminUrl("invoice-doc.js"));
+const QGD = await loadable(read("admin/js/quote-group-doc.js"), "quote-group-doc-new.mjs"); // まとめ見積書（2026-11-30）
 const OC = await import(adminUrl("order-consent.js"));
 const OCV = await import(adminUrl("order-consent-view.js"));
 const { SUPPORT_FEE_LABEL } = await import(adminUrl("support-fee-names.js"));
@@ -250,6 +251,24 @@ t("見積書: 0台の実例（EST-2026-0452 と同じ保存値）は伴走支援
   const body = rowsOf(QD.renderQuoteDocHtml({ quote: { ...ownQ, estNo: "EST-2026-0452", amounts: a }, kase: null, office: null, products: [] }));
   assert.equal((body.match(/<tr/g) || []).length, 1, body);
   assert.ok(body.includes("助成金の上限 ¥42,000 から差し引いた額です"), body);
+});
+t("見積書: 上限の一文は、正本が無いとき・伴走支援費＋購入額が上限と合わないときは出さない", () => {
+  const saved = globalThis.window;
+  try {
+    globalThis.window = {};
+    assert.ok(!rowsOf(QD.renderQuoteDocHtml({ quote: ownQ, kase: null, office: null, products: [] })).includes("差し引いた額"), "正本なし");
+  } finally { globalThis.window = saved; }
+  const a = { ...ownQ.amounts, accompanyFee: 30000, totalIncl: 30000, grantAmt: 30000, subsidyPartTotal: 30000 }; // 30,000＋11,800≠42,000
+  const body = rowsOf(QD.renderQuoteDocHtml({ quote: { ...ownQ, amounts: a }, kase: null, office: null, products: [] }));
+  assert.ok(!body.includes("差し引いた額") && body.includes("¥30,000") && body.includes("購入済み（¥11,800"), body);
+});
+t("まとめ見積書: 0台の事業所は購入済み・伴走支援費のみの注記／0台が無ければ注記なし", () => {
+  const rowsFor = (qs) => ({ corpName: "株式会社ナガヨシ", rows: qs.map((q) => ({ quote: q, kase: {}, office: null })) });
+  const h = QGD.renderQuoteGroupDocHtml(rowsFor([ownQ, normalQs[0]]));
+  assert.ok(h.includes(`カードリーダーは事業所さまで購入済み（¥11,800・税込）・${SUPPORT_FEE_LABEL}のみ`), h);
+  assert.ok(h.includes("カードリーダーを事業所さまで購入済みの事業所は"));
+  const h1 = QGD.renderQuoteGroupDocHtml(rowsFor([normalQs[0], normalQs[1]]));
+  assert.ok(!h1.includes("購入済み"), "1台以上だけのまとめは今までと同じ");
 });
 t("見積書: 1台以上（値引きありも）の HTML は固定の出力（fixture）と一字一句同じ", () => {
   assert.equal(SNAP.quoteDoc.length, normalQs.length);

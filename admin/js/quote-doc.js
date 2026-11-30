@@ -72,6 +72,7 @@ export async function loadQuoteDocData(db, quoteId) {
 // 明細を「品名・数量・単価・金額」と「伴走支援費」「金額調整」の行で出す（見積もりページ mitsumori.html と同じ形・2026-10-20）。
 // 金額は料金の正本 estimate-pricing.js（window.EstimatePricing）の computeAmounts だけで出し、自前で計算しない。
 // 保存済みの合計（quotes.amounts）と一致しないとき（料金改定前の見積もり等）は null を返し、従来の簡易の形で出す。
+// ただし0台（amounts.ownReaderIncl>0）は照合せず、保存値で明細を出す（ownReaderQuoteRows・2026-11-30）。
 function detailedQuoteRows(q, products) {
   const EP = (typeof window !== "undefined" && window.EstimatePricing) || null;
   // 0台（事業所が購入）は料金の正本が無くても保存値だけで明細を出す（2026-11-30）。簡易の形に落ちると

@@ -20,7 +20,7 @@
 
 import { doc, getDoc, collection, getDocs, query, where } from "/js/fs.js";
 import { PM_DISCOUNT_NAME } from "/js/pm-discount.js"; // 伴走支援費の PM 値引きの行の名前（2026-11-13）
-import { SUPPORT_FEE_LABEL } from "/js/support-fee-names.js"; // 事業所向けの呼び名「接続サポート等経費（伴走支援費）」（2026-11-15）
+import { SUPPORT_FEE_LABEL, ownReaderNoteText } from "/js/support-fee-names.js"; // 事業所向けの呼び名「接続サポート等経費（伴走支援費）」（2026-11-15）
 
 function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 function yen(n) { return `¥${(Number(n) || 0).toLocaleString("ja-JP")}`; }
@@ -182,7 +182,7 @@ export function renderQuoteGroupDocHtml(data) {
       <td><div class="qgdoc-office">${esc(q.officeName || r.kase?.officeName || "（事業所名未登録）")}${stTag}</div>
           <div class="qdoc-sub-note">${esc(q.estNo || "—")}（第${esc(q.version ?? 1)}版）${service ? `　／　${esc(service)}` : ""}</div></td>
       <td>${esc(PLAN_SHORT[q.plan] || q.plan || "—")}</td>
-      <td class="c">${units}台${extra ? `<div class="qdoc-sub-note" style="color:#b27800">＋対象外${extra}台</div>` : ""}</td>
+      <td class="c">${units}台${extra ? `<div class="qdoc-sub-note" style="color:#b27800">＋対象外${extra}台</div>` : ""}${Number(a.ownReaderIncl) > 0 ? `<div class="qdoc-sub-note">${esc(ownReaderNoteText(a.ownReaderIncl))}・${SUPPORT_FEE_LABEL}のみ</div>` : ""}</td>
       <td class="r">${yen(a.totalIncl)}</td>
       <td class="r">−${yen(a.grantAmt)}</td>
       <td class="r ${Number(a.selfPay) === 0 ? "zero" : "self"}">${yen(a.selfPay)}</td>
@@ -270,6 +270,7 @@ export function renderQuoteGroupDocHtml(data) {
         ・本書の金額はすべて消費税10%を含む税込金額で、添付の各見積書（${esc(estNoRange(rows))}）の最新版を合計したものです。各見積書の内容が変わったときは本書も変わります。<br>
         ・本書の有効期限は、含まれる見積書のうち最も早い期限（<strong>${esc(ymdJp(valid)) || "—"}</strong>）に合わせています。<br>
         ・お申し込みは事業所ごとに承ります。申し込み後も、支援の日程調整の際に台数や機種の変更ができます。
+        ${rows.some((r) => Number(r.quote.amounts?.ownReaderIncl) > 0) ? `<br>・カードリーダーを事業所さまで購入済みの事業所は、${SUPPORT_FEE_LABEL}のみのお見積もりです（カードリーダーは含みません）。` : ""}
         ${hasAccepted ? `<br>・${allAccepted ? "すべての事業所" : "「申込済み」の事業所"}はお申し込みを受け付けています。` : ""}
       </div>
     </div>`;
