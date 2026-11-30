@@ -1071,7 +1071,65 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 
 **デプロイ**: Functions `trainerAssign`・`trainerMyAssignment`（名指し）→ Hosting admin（`learning.html`・`js/learning.js`・`js/learning-core.js`・`js/trainer-rules.js`・`js/practice-stubs-trainer.js`）。rules は出さない
 
-## §C22 カードリーダーは事業所が自分で購入（0台・伴走支援費だけを請求）の見積もり（2026-11-28・ブランチ `feat/quote-zero-readers`）
+## §C22 経理への期末報告（決算の数字・2026-11-24・ブランチ `feat/accounting-report`）
+
+締め日の時点の売上・売掛金・未請求出荷・在庫（棚卸）・未着品・仕入・買掛金・返金を、管理者が1画面で出して経理へ渡す（PDF A4 縦・項目ごとの CSV）。**画面は読むだけ**（書き込みなし。テストで addDoc/updateDoc 等が無いことを確かめる）。
+
+- 画面: `admin/accounting.html` ＋ `admin/js/accounting.js`。ナビ「お金と物品 → 経理報告」（`sidebar.js` の4番目の要素 `"adminOnly"`＝管理者にだけ出す）。ゲートは `gateRole(…, { adminOnly: true })`
+- 集計の正本: `admin/js/accounting-rules.js`（純粋 ESM・firebase を import しない）。金額は `invoiceTotals`（invoice-doc.js）、支払期限は `dueDateOf`（supply-rules.js）を通す
+- 読む先: 練習モード中でも **本番**（`getProdFirestore`）の shipments・purchaseOrders・inventoryMovements・locations・products。`_practiceBy` 付きの文書は集計でも除く
+- PDF は `/js/vendor/html2pdf.bundle.min.js`（自前ホスト・CDN を足していない）。CSV は BOM 付き UTF-8、ファイル名 `経理報告_YYYYMMDD_{項目}.csv`
+
+### 定義（締め日 23:59 JST 時点。日付はすべて JST の YYYY-MM-DD。timestamp は +9 時間）
+| # | 項目 | 定義 |
+|---|---|---|
+| 期間 | 期首 | 既定＝締め日の翌日の1年前（2026-10-31 → 2025-11-01） |
+| 1 | 売上 | 状態 invoiced/paid・`invoicedAt` が期首〜締め日。月別・直接（事業所）／直送（認定事業者＝`shipType:'dropship'` か `partnerEmail` あり＝`!priceIsTaxIncluded`）。税込合計・消費税 |
+| 2 | 未収金 | `invoicedAt` ≤ 締め日。請求額（税込−`creditApplied`）−（`payments[].date` ≤ 締め日の合計 − `refunds[].date` ≤ 締め日の合計）> 0。payments が無く `paidAt` ≤ 締め日なら全額入金扱い（旧形式 `paymentAmount` は1件の入金）。入金の日付が空なら `recordedAt` の JST 日付 |
+| 3 | 未請求出荷 | 状態 shipped/invoiced/paid・`shipDate` ≤ 締め日・`invoicedAt` が空か締め日より後。「締め日後に請求済」と「いまも未請求」に分ける。金額は見込み（invoiceTotals） |
+| 4 | 在庫 | **2026-11-30〜 流れで数える**: 保管場所に届いた発注（到着日 ≤ 締め日・入荷登録前でも数える）− 自社の倉庫からの出荷（発送済・請求済・入金済・`shipDate`〔無ければ `shippedAt`〕≤ 締め日・`fulfillment:"direct"` を除く）± 保管場所の間の移動（`transfer_*`。途中の分は「移動中」の行）。届け先・出荷元が空の記録は既定の保管場所（`locations.isDefault`。functions の `originLocationId \|\| locs.defaultId` と同じ）。**メーカー直送の発注**（`dropship:true`、または直送の出荷〔`fulfillment:"direct"`〕が `poNumber`／`sourcePO` で指す発注＝PO-2026-0045 のように印の無い古い直送）は仕入に入れ、同時に出荷（売上原価）として数え、在庫には入れない。手動の入出庫・調整・`location_assign`・出荷／入荷の記録は数に使わない（発注・出荷の側で数えるので二重になる）。ただし既定でない保管場所への `manual_in` は「既定の保管場所から移した」として数える（合計は変わらない）。金額＝台数×仕入単価（締め日までに届いた発注のうち最新の `unitPrice`） |
+| 5 | 未着品 | 発注（下書き・キャンセル以外）で `orderDate` ≤ 締め日、到着日（`arrivedDate`→無ければ `receivedAt` の JST 日付）が空か締め日より後（届いた発注は入荷登録前でも在庫に数えるので出さない・2026-11-30〜）。`supplierShipDate` ≤ 締め日＝「先方出荷済み・運送中」、それ以外＝「未出荷」。直送の発注も含む |
+| 6 | 仕入 | 仕入の日（到着日 → 入荷登録の日 → 発注日）が期首〜締め日。品代（Σ unitPrice×qty）と送料 `shippingFee` を別列（どちらも税別） |
+| 7 | 買掛金 | 発注に `supplierPaidDate`・`supplierPaidAmount` が1件も無いあいだは「支払いの記録は未登録」で件数・金額とも null（未確認）。記録が入れば、仕入の日 ≤ 締め日の（品代＋送料）−締め日までの支払い |
+| 8 | 返金・過入金 | `refunds[].date` ≤ 締め日、`creditApplied`（請求日 ≤ 締め日）、締め日時点で残高がマイナスの出荷（過入金） |
+
+### 発注の「実際の到着日」（供給管理の発注一覧）
+- 一覧のステータス欄に「先方出荷 … ／到着 …（実績/推定/配達中）／運送会社 追跡 …」（推定・配達中は橙）
+- 管理者だけ「到着日を修正」: `arrivedDate`・`arrivalBasis`・`supplierShipDate`・`arrivalCarrier`・`arrivalTracking`・`arrivedTo` と `arrivalRecordedAt`(serverTimestamp)・`arrivalRecordedBy` だけを書く。**在庫・status は動かさない**。配達中なら到着日は空、実績/推定なら到着日必須、先方出荷日 ≤ 到着日
+- 「入荷登録」（doReceive）の小窓に「実際に届いた日」（既定は記録済みの到着日→無ければ今日。未来日は不可）。保存時 `arrivedDate`・`arrivalBasis:'実績'`・`arrivalRecordedAt/By`
+- 閲覧のみ（viewer）で止めるボタンに `arrival-order` を追加（supply-rules.js の VIEWER_LOCK_SELECTOR）
+- **Firestore ルールは変えていない**: purchaseOrders は従来どおり登録スタッフ（viewer 以外）が書ける。到着日の修正を管理者だけに絞るのは画面側。サーバー側でも絞るなら案: catch-all の前に `match /purchaseOrders/{id}` を置き、`affectedKeys().hasAny(['arrivedDate','arrivalBasis',…])` の更新は `isAdmin()`、ただし入荷登録（status を received にする更新）は登録スタッフにも許す
+
+### テスト・答え合わせ
+- `scripts/test-accounting-rules.mjs`（21件・test-all.sh に自動で入る）: JST 変換の境界（UTC 14:59/15:00）・10/31 と 11/1・一部入金・締め日後の入金・返金・旧形式・充当・到着日での在庫（記録 11/1・到着 10/30 は入る）・割り当て・移動中・未着品の区分・仕入の日付・買掛金の未確認・CSV・画面の配線
+- `scripts/accounting-snapshot.mjs`: 本番を読むだけ（`scripts/lib/firestore-rest-readonly.mjs`＝GET の一覧だけ）で同じ rules を流す。`zsh -ic 'gcp run tadakayo node scripts/accounting-snapshot.mjs [--cutoff …] [--json] [--csv dir]'`
+- 2026-11-24 の答え合わせ（締め日 2026-10-31）: 売上 45件 5,104,779円（消費税 464,063円・8月4件／9月8件／10月33件）・未収金 15件 929,000円・未請求 22件 1,378,500円（後で請求済 16件／いまも未請求 6件）は手計算と一致。**在庫は 175台**（記録日だけなら 75台＋PO-2026-0051 の 100台を到着日 10/30 で）。手計算の 289台は `location_assign`（2026-09-12・計 214台）を入庫として足していたため。保管場所未設定は −2台（記録のずれ）。参考: 動きの記録の合計と products.stock の合計は今日時点で 5台ずれる（2026-08-31 の manual_adjust −5 など）。PO-2026-0049（50台・沖縄・8/19 着）には po_received の記録が無く、9/12 の割り当て 47台がその代わりになっている可能性がある（要確認）
+
+### 独立レビューを受けた直し（2026-11-24）
+- **【重大】過入金の充当**: 充当先から引く額は `creditFrom[].date` ≤ 締め日の分だけ（date が無い古い記録は充当先の請求日、内訳の無い `creditApplied` の残りも請求日で数える＝`creditAppliedAt`）。充当元の「締め日時点の過入金」＝max(0, −残高 − 締め日までに他の請求へ回した額)。回した額は全出荷の `creditFrom` を充当元（`shipmentId`・`soNumber`）ごとに date ≤ 締め日で合計し（`creditIndexOf`）、`overpayUsed` のうち `creditFrom` で見つからない分も充当済みとして引く（`overpayUsedAt`）。8番の「充当」の行は `creditFrom` の1件ずつ、充当した日で出す
+- **【中】届いたが入荷登録前**: 保管場所へ納品する発注（直送でない）で、到着日 ≤ 締め日なのに status が received でないものは、在庫の記録が無いので未着品の表に「届いたが入荷登録前」として別に出し、要約にも件数を出す。到着日の修正でも未来の日付を「実績」にできない（入荷登録と同じ）
+- **【中】日付不明**: 日付（date も recordedAt も）の無い入金がある出荷（旧形式 paymentAmount で paidAt 空を含む・入金済なのに入金の記録も paidAt も無いもの）は未収金に入れず、要約と2番の注記に件数と出荷番号を出す。入金済なのに `invoicedAt` が空の出荷は未請求に入れず、要約と3番の注記に出す
+- 要約の8番の金額＝返金＋充当＋締め日時点の過入金（件数と対象をそろえた）
+- 仕入単価＝締め日までに**届いた**発注（到着日か入荷登録の日 ≤ 締め日）のうち、いちばん新しく届いた発注の単価
+- 1番の注記: 請求したあとにキャンセルした出荷は、過去の月の売上からも消える
+- 本番の点検（締め日に関係なく）: overpayUsed>0・充当先・日付の無い入金・invoicedAt が空の入金済はいずれも 0件（`accounting-snapshot.mjs` の [点検]）。2026-10-31 締めの数字は直す前と同じ
+
+### 在庫照合を受けた直し（2026-11-30）
+2026-11-29〜30 の在庫照合（`06_介護情報基盤事業/経理月次レポート_試作_202610/build_inventory_flow.py`・`build_inventory_ledger.py`）で、在庫の動きの記録（inventoryMovements）を積み上げる数え方では実棚と合わないと分かったので、4番を「流れ」で数えるように変えた（`inventoryAt({ purchaseOrders, shipments, movements }, opts)`）。旧い数え方は `inventoryFromMovementsAt` として残し、答え合わせの参考（`accounting-snapshot.mjs` の「参考」）にだけ使う。
+- **メーカー直送**（279・プラスエス向け）: 倉庫の在庫に入れない。仕入（6番）には入れ、同時に出荷として数える。判定は `isDirectPO`（`dropship:true` か、直送の出荷が `poNumber`／`sourcePO` で指す）。直送の出荷（`fulfillment:"direct"`）は倉庫からの出荷に数えない
+- **二重入庫の検知**（`duplicateReceiptsOf`・**表示だけで数字は変えない**）: 同じ品目・保管場所・台数の `po_received`（refNo＝発注番号）と `manual_in` が14日以内に並ぶもの。あとで −同じ台数の `manual_out`／`manual_adjust`（同じ品目と保管場所・ペアの早いほうより後。refNo／note に発注番号があるものを優先、無ければ遅いほうから14日以内）があれば取消済みとして出さない。実例 PO-2026-0057（11/17 手動入庫125・11/24 入荷125 → 11/29 manual_adjust −125 で取消済み）と PO-2026-0055（11/9 手動入庫125・入荷125 → 同日 manual_out −125）はどちらも出ない
+- **保管場所間の移動**: `transfer_*` は合計を変えない。大阪南の40台（11/6 `manual_in` だけ・滋賀から引いた記録なし）のように、既定でない保管場所への手動入庫は既定の保管場所から移したものとして数える（画面に「移動元の記録が無い手動入庫」として出す）
+- 画面の4番に「在庫の流れ」（届いた仕入・うち直送・倉庫に入った分・倉庫からの出荷・在庫）と保管場所別（入庫・移動・出荷・在庫）の表、警告（二重入庫・入荷登録前・依頼済のまま・出荷日なし・移動元なし・数えなかった手動の記録の件数）。PDF は注記に同じ内容
+- **答え合わせ（本番・読み取りのみ・締め日 2026-10-31）**: 届いた仕入 670台＝直送 290台（PO-0045 30・0047 200・0048 60）＋倉庫 380台、倉庫からの出荷 176台、**在庫 204台（ロジスティックセンター 138・宮崎 48・沖縄 18・八重瀬 0）＝実棚と一致**。在庫の動きの記録だけで数えると 175台（参考）。二重入庫の可能性 0件（いまの記録全体でも、取消済みを除いて 0件）
+- **独立レビュー（2026-11-30）を受けた直し**: 既定でない保管場所への手動入庫を「移動」にしないもの＝同じ品目・保管場所・台数の入荷の記録（締め日で切らない全件）か倉庫へ届く発注の到着が14日以内にあるもの・あとで同じ場所で −同じ台数を手で引いたもの（【中】1〜3）。二重入庫の取消は、発注番号を書いた取消を先にその発注のペアへ割り当て、番号の無い取消だけを予備に使う（別の発注の取消を横取りしない・【中】4）。下書きの直送出荷では直送にしない。依頼済のまま出荷日が締め日までの出荷は数えず、警告に並べる（10/31 締めで SH-2026-0039 の2台）。PDF の注記にも同じ警告を出す。再レビューの軽微2件: 記録は古い順に見る（取消の当たる先が並び順で変わらない）・発注の到着との照合は入荷の記録が無い発注に限る。**方針**: 手動入庫の取消は日付を問わない（締め日より後に取り消した誤入力も、締め日時点で無かったものとして扱う）
+- 今日（2026-11-30）まで進めると流れの在庫は 405台、products.stock は 401台（差はロジスティックセンターの 4台。9/12 の割り当てのずれなど・未調査）
+- テスト: `scripts/test-accounting-rules.mjs` 34件（在庫の流れ・直送・移動・二重入庫・独立レビューの指摘を追加）
+
+### preview の実機確認を受けた直し（2026-11-24）
+- **PDF の明細表が右端で切れた**（売上の明細の「税込」の途中から右が出ない）→ PDF の中身を `admin/js/accounting-pdf.js`（純粋 ESM）に分け、本文の幅を 186mm に固定、表はすべて `table-layout:fixed`＋`<colgroup>` の列幅（%・合計 100 をテストで確認）、文字 8.5px、長い名前は `overflow-wrap:anywhere; word-break:break-all` で折り返し、金額の列は折り返さない幅を確保。手元の実ブラウザ（playwright・架空データ・80字の長い請求先）で、全9表の scrollWidth ≤ 本文幅・はみ出したセル 0、出来上がった PDF（4ページ）を画像にして全列が収まっていることを目で確認
+- **「CSVをすべて保存」で1本目しか落ちない**（ブラウザが連続ダウンロードを止める）→ 7本を1つの ZIP（`経理報告_YYYYMMDD_CSV一式.zip`）にまとめて1回で保存する。ZIP は `admin/js/zip-store.js`（無圧縮・CRC32・ファイル名は UTF-8 の印 bit 11。外部ライブラリなし）。項目ごとの CSV ボタンは今までどおり1本ずつ。Python の zipfile と macOS の Finder（ditto）で日本語名のまま開けることを確認（macOS 付属の `unzip` コマンドは UTF-8 の印を見ないので名前が化ける＝テストでは使わない）
+
+## §C23 カードリーダーは事業所が自分で購入（0台・伴走支援費だけを請求）の見積もり（2026-11-28・ブランチ `feat/quote-zero-readers`）
 
 **なぜ**: 事業所が自分でカードリーダーを買った案件（実例: 株式会社ナガヨシ・その他＝上限42,000・購入 11,800）で、見積もりに「0台」を入れられず止まっていた。出荷の側には2026-11-09 から「伴走支援費を任意の金額で入れる行」と「物の出荷なし（noGoods）は発送済で登録」があるので、**見積もり → 受注確定 → 請求** をそこへつないだ。
 
