@@ -1,0 +1,491 @@
+{
+ "today": "2026-11-30",
+ "cases": [
+  {
+   "_id": "c1",
+   "caseNumber": 1,
+   "status": 4,
+   "officeName": "事業所1",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z"
+  },
+  {
+   "_id": "c2",
+   "caseNumber": 2,
+   "status": 1,
+   "officeName": "事業所2",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z"
+  },
+  {
+   "_id": "c3",
+   "caseNumber": 3,
+   "status": 2,
+   "officeName": "事業所3",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z"
+  },
+  {
+   "_id": "c4",
+   "caseNumber": 4,
+   "status": 3,
+   "officeName": "事業所4",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z"
+  },
+  {
+   "_id": "c5",
+   "caseNumber": 5,
+   "status": 1,
+   "officeName": "事業所5",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c6",
+   "caseNumber": 6,
+   "status": 2,
+   "officeName": "事業所6",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c7",
+   "caseNumber": 7,
+   "status": 5,
+   "officeName": "事業所7",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z"
+  },
+  {
+   "_id": "c8",
+   "caseNumber": 8,
+   "status": 3,
+   "officeName": "事業所8",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c9",
+   "caseNumber": 9,
+   "status": 6,
+   "officeName": "事業所9",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c10",
+   "caseNumber": 10,
+   "status": 7,
+   "officeName": "事業所10",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c11",
+   "caseNumber": 11,
+   "status": 5,
+   "officeName": "事業所11",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c12",
+   "caseNumber": 12,
+   "status": 6,
+   "officeName": "事業所12",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c13",
+   "caseNumber": 13,
+   "status": 7,
+   "officeName": "事業所13",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c14",
+   "caseNumber": 14,
+   "status": 3,
+   "officeName": "事業所14",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c15",
+   "caseNumber": 15,
+   "status": 8,
+   "officeName": "事業所15",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c16",
+   "caseNumber": 16,
+   "status": 9,
+   "officeName": "事業所16",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c17",
+   "caseNumber": 17,
+   "status": 10,
+   "officeName": "事業所17",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c18",
+   "caseNumber": 18,
+   "status": 11,
+   "officeName": "事業所18",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c19",
+   "caseNumber": 19,
+   "status": 12,
+   "officeName": "事業所19",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c20",
+   "caseNumber": 20,
+   "status": 13,
+   "officeName": "事業所20",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c21",
+   "caseNumber": 21,
+   "status": 8,
+   "officeName": "事業所21",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c22",
+   "caseNumber": 22,
+   "status": 3,
+   "officeName": "事業所22",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A",
+   "archived": true
+  },
+  {
+   "_id": "c23",
+   "caseNumber": 23,
+   "status": 13,
+   "officeName": "事業所23",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignee": "old@x"
+  },
+  {
+   "_id": "c24",
+   "caseNumber": 24,
+   "status": 0,
+   "officeName": "事業所24",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c25",
+   "caseNumber": 25,
+   "status": 1,
+   "officeName": "事業所25",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignee": "old@x"
+  },
+  {
+   "_id": "c26",
+   "caseNumber": 26,
+   "status": 8,
+   "officeName": "事業所26",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  },
+  {
+   "_id": "c27",
+   "caseNumber": 27,
+   "status": 6,
+   "officeName": "事業所27",
+   "corpName": "法人",
+   "receivedAt": "2026-10-01T00:00:00Z",
+   "assignedUserId": "a@tadakayo.jp",
+   "assignedUserName": "担当A"
+  }
+ ],
+ "shipments": [
+  {
+   "caseId": "c8",
+   "status": "invoiced",
+   "shipDate": "2026-11-01",
+   "soNumber": "SO1",
+   "items": []
+  },
+  {
+   "caseId": "c9",
+   "status": "shipped",
+   "shipDate": "2026-11-01",
+   "soNumber": "SO1",
+   "items": []
+  },
+  {
+   "caseId": "c10",
+   "status": "requested",
+   "shipDate": "2026-11-01",
+   "soNumber": "SO1",
+   "items": []
+  },
+  {
+   "caseId": "c11",
+   "status": "draft",
+   "shipDate": "2027-01-15",
+   "soNumber": "SO1",
+   "items": []
+  },
+  {
+   "caseId": "c12",
+   "status": "paid",
+   "shipDate": "2026-11-01",
+   "soNumber": "SO1",
+   "items": []
+  },
+  {
+   "caseId": "c15",
+   "status": "draft",
+   "shipDate": "2027-01-15",
+   "soNumber": "SO1",
+   "items": []
+  },
+  {
+   "caseId": "c16",
+   "status": "shipped",
+   "shipDate": "2026-11-01",
+   "soNumber": "SO1",
+   "items": []
+  },
+  {
+   "caseId": "c18",
+   "status": "invoiced",
+   "shipDate": "2026-11-01",
+   "soNumber": "SO1",
+   "items": []
+  },
+  {
+   "caseId": "c19",
+   "status": "paid",
+   "shipDate": "2026-11-01",
+   "soNumber": "SO1",
+   "items": []
+  },
+  {
+   "caseId": "c20",
+   "status": "invoiced",
+   "shipDate": "2026-11-01",
+   "soNumber": "SO1",
+   "items": []
+  },
+  {
+   "caseId": "c20",
+   "status": "paid",
+   "shipDate": "2026-10-01",
+   "soNumber": "SO2",
+   "items": []
+  },
+  {
+   "caseId": "c21",
+   "status": "canceled",
+   "shipDate": "2026-11-01",
+   "soNumber": "SO1",
+   "items": []
+  },
+  {
+   "caseId": "c26",
+   "status": "canceled",
+   "shipDate": "2026-11-01",
+   "soNumber": "SO1",
+   "items": []
+  },
+  {
+   "caseId": "c26",
+   "status": "shipped",
+   "shipDate": "2026-10-01",
+   "soNumber": "SO2",
+   "items": []
+  },
+  {
+   "caseId": "c27",
+   "status": "canceled",
+   "shipDate": "2026-11-01",
+   "soNumber": "SO1",
+   "items": []
+  },
+  {
+   "caseId": "c23",
+   "status": "paid",
+   "shipDate": "2026-11-01",
+   "soNumber": "SO1",
+   "items": []
+  },
+  {
+   "caseId": "c24",
+   "status": "requested",
+   "shipDate": "2026-11-01",
+   "soNumber": "SO1",
+   "items": []
+  }
+ ],
+ "expected": {
+  "1": {
+   "label": "対応なし（失注）",
+   "pastShipDate": false
+  },
+  "2": {
+   "label": "① 担当を決める",
+   "pastShipDate": false
+  },
+  "3": {
+   "label": "① 担当を決める",
+   "pastShipDate": false
+  },
+  "4": {
+   "label": "① 担当を決める",
+   "pastShipDate": false
+  },
+  "5": {
+   "label": "② 続けるか確かめる",
+   "pastShipDate": false
+  },
+  "6": {
+   "label": "② 続けるか確かめる",
+   "pastShipDate": false
+  },
+  "7": {
+   "label": "④ 出荷を進める",
+   "pastShipDate": false
+  },
+  "8": {
+   "label": "③ 状態を直す",
+   "pastShipDate": false
+  },
+  "9": {
+   "label": "③ 状態を直す",
+   "pastShipDate": false
+  },
+  "10": {
+   "label": "④ 出荷を進める",
+   "pastShipDate": true
+  },
+  "11": {
+   "label": "④ 出荷を進める",
+   "pastShipDate": false
+  },
+  "12": {
+   "label": "③ 状態を直す",
+   "pastShipDate": false
+  },
+  "13": {
+   "label": "④ 出荷を進める",
+   "pastShipDate": false
+  },
+  "14": {
+   "label": "④ 出荷を進める",
+   "pastShipDate": false
+  },
+  "15": {
+   "label": "⑤ 出荷の記録を直す",
+   "pastShipDate": false
+  },
+  "16": {
+   "label": "⑥ 請求する",
+   "pastShipDate": false
+  },
+  "17": {
+   "label": "⑦ 出荷と請求を確かめる",
+   "pastShipDate": false
+  },
+  "18": {
+   "label": "入金待ち（経理が確認）",
+   "pastShipDate": false
+  },
+  "19": {
+   "label": "対応なし（完了）",
+   "pastShipDate": false
+  },
+  "20": {
+   "label": "入金待ち（経理が確認）",
+   "pastShipDate": false
+  },
+  "21": {
+   "label": "⑦ 出荷と請求を確かめる",
+   "pastShipDate": false
+  },
+  "23": {
+   "label": "対応なし（完了）",
+   "pastShipDate": false
+  },
+  "24": {
+   "label": "④ 出荷を進める",
+   "pastShipDate": true
+  },
+  "25": {
+   "label": "② 続けるか確かめる",
+   "pastShipDate": false
+  },
+  "26": {
+   "label": "⑥ 請求する",
+   "pastShipDate": false
+  },
+  "27": {
+   "label": "④ 出荷を進める",
+   "pastShipDate": false
+  }
+ }
+}

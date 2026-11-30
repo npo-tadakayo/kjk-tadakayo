@@ -34,6 +34,10 @@
           <button class="btn btn-ghost" id="exportCsvBtn" type="button">
             <i class="ti ti-file-spreadsheet" aria-hidden="true"></i>CSV出力
           </button>
+          <!-- 次にやること（2026-11-30・js/next-action.js）: いま絞り込んでいる案件を、分類・やること・担当の印つきで出す -->
+          <button class="btn btn-ghost" id="exportNextCsvBtn" type="button">
+            <i class="ti ti-list-check" aria-hidden="true"></i>次にやることのCSV
+          </button>
           <button class="btn btn-primary" id="newCaseBtn" type="button">
             <i class="ti ti-plus" aria-hidden="true"></i>新規案件
           </button>
@@ -63,6 +67,17 @@
         <button class="btn btn-ghost" id="firstContactToggle" type="button" aria-pressed="false" style="white-space:nowrap">超過のみ表示</button>
       </div>
 
+      <!-- 次にやること（2026-11-30・js/next-action.js）。分け方は「申し込みの整理一覧」と同じ。押すとその分類・担当で絞り込む。
+           この画面は読むだけ。担当の割り当て・重複の統合は案件詳細の既存の機能で行う。 -->
+      <section class="card na-summary" id="nextActionSummary" aria-labelledby="naSummaryTitle" style="display:none">
+        <h2 class="na-title" id="naSummaryTitle">次にやること <span class="na-note">対象外を除く全案件の件数（押すと絞り込み）</span></h2>
+        <div class="na-chips" id="naChips"></div>
+        <div class="na-sub">
+          <span class="na-sub-label">担当者別（要対応 ①〜⑦）</span>
+          <div class="na-chips" id="naAssignees"></div>
+        </div>
+      </section>
+
       <!-- フィルタ -->
       <div class="filter-bar">
         <input type="search" id="searchInput" placeholder="事業所名・担当者名で検索..." style="flex:1; min-width:200px;">
@@ -70,6 +85,10 @@
           <option value="">担当：全員</option>
           <option value="__me">担当：自分</option>
           <option value="__none">担当：未割当</option>
+        </select>
+        <!-- 次にやること（2026-11-30） -->
+        <select id="nextActionFilter" aria-label="次にやることで絞り込み">
+          <option value="">次にやること（すべて）</option>
         </select>
         <select id="sortSelect" aria-label="並び替え">
           <option value="receivedAt:desc">並び：受信日が新しい順</option>
@@ -79,6 +98,7 @@
           <option value="caseNumber:desc">並び：案件番号の大きい順</option>
           <option value="officeName:asc">並び：事業所名順</option>
           <option value="status:asc">並び：ステータス順</option>
+          <option value="nextAction:asc">並び：次にやること順</option>
           <option value="assignedUserName:asc">並び：担当営業順</option>
           <option value="visitDate:asc">並び：訪問予定日順</option>
           <option value="prefecture:asc">並び：都道府県順</option>
@@ -155,6 +175,7 @@
                 <th class="sortable" data-sort="source">流入元 <span class="sort-ind"></span></th>
                 <th class="sortable" data-sort="referralSource">紹介元 <span class="sort-ind"></span></th>
                 <th class="sortable" data-sort="status">ステータス <span class="sort-ind"></span></th>
+                <th class="sortable col-next" data-sort="nextAction">次にやること <span class="sort-ind"></span></th>
                 <th class="sortable" data-sort="assignedUserName">担当営業 <span class="sort-ind"></span></th>
                 <th class="sortable" data-sort="visitDate">訪問予定日 <span class="sort-ind"></span></th>
                                 <th class="sortable" data-sort="receivedAt">受信日 <span class="sort-ind"></span></th>
