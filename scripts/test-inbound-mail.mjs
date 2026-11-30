@@ -151,6 +151,26 @@ t("自動応答は返事として取り込まない", () => {
   assert.equal(M.planInbound({ msg: msg({ from: "taro@kaigo-sakura.or.jp", subject: "自動応答: お見積書", text: "不在" }), cases }).kind, "auto");
   assert.equal(M.planInbound({ msg: msg({ from: "taro@kaigo-sakura.or.jp", subject: "x", headers: h("Auto-Submitted", "no") }), cases }).kind, "reply");
 });
+t("Google グループ kjk@ 経由のメール（From が書き換わる場合・そのままの場合）", () => {
+  const h = (arr) => arr.map(([name, value]) => ({ name, value }));
+  const rewritten = msg({ from: "'Taro' via タダカヨ介護情報基盤支援 <kjk@tadakayo.jp>", subject: "Re: お見積書", text: "今年度は見送ります。\n\n-- \nこのメールは Google グループのグループ「タダカヨ介護情報基盤支援」の登録者に送られています。",
+    headers: h([["List-Id", "<kjk.tadakayo.jp>"], ["X-Original-Sender", "taro@kaigo-sakura.or.jp"], ["Reply-To", "Taro <taro@kaigo-sakura.or.jp>"], ["To", "kjk@tadakayo.jp"]]) });
+  const p = M.planInbound({ msg: rewritten, cases, logs: [] });
+  assert.equal(p.kind, "reply"); assert.equal(p.from, "taro@kaigo-sakura.or.jp"); assert.equal(p.viaGroup, true);
+  assert.deepEqual(p.cases.map((c) => c._id), ["c1"]); assert.equal(p.summary, "今年度は見送ります。");
+  // X-Original-Sender が無く Reply-To だけでも
+  const replyTo = msg({ from: "'Taro' via タダカヨ介護情報基盤支援 <kjk@tadakayo.jp>", subject: "Re", text: "はい", headers: h([["List-Id", "<kjk.tadakayo.jp>"], ["Reply-To", "taro@kaigo-sakura.or.jp"]]) });
+  assert.equal(M.planInbound({ msg: replyTo, cases }).from, "taro@kaigo-sakura.or.jp");
+  // From が書き換わらない（差出人そのまま・List-Id だけ付く）
+  const plain = msg({ from: "Taro <taro@kaigo-sakura.or.jp>", subject: "Re", text: "はい", headers: h([["List-Id", "<kjk.tadakayo.jp>"]]) });
+  const q = M.planInbound({ msg: plain, cases }); assert.equal(q.kind, "reply"); assert.equal(q.viaGroup, true);
+  // 職員がグループ宛てに送ったもの（本来の差出人が自分たち）は取り込まない
+  const staff = msg({ from: "'職員' via タダカヨ介護情報基盤支援 <kjk@tadakayo.jp>", subject: "x", headers: h([["List-Id", "<kjk.tadakayo.jp>"], ["X-Original-Sender", "hachisuka@tadakayo.jp"]]) });
+  assert.equal(M.planInbound({ msg: staff, cases }).kind, "own");
+  // グループでないのに From が自分たち（kjk-staff@ が送ったものの控えなど）は今までどおり own
+  assert.equal(M.originalSender({ from: "kjk-staff@tadakayo.jp", "reply-to": "x@y.jp" }).from, "kjk-staff@tadakayo.jp");
+  assert.equal(M.isGroupDelivery({ "list-id": "<kjk.tadakayo.jp>" }), true);
+});
 t("HTML だけのメールも読める", () => {
   const p = M.planInbound({ msg: msg({ from: "taro@kaigo-sakura.or.jp", subject: "日程", html: "<p>12/3 でお願いします</p><br>山田" }), cases, logs: [] });
   assert.equal(p.kind, "reply"); assert.match(p.summary, /12\/3 でお願いします/); assert.deepEqual(p.declineWords, []);

@@ -30,6 +30,12 @@ const INBOX = {
     { id: "o1", internalDate: String(T0 + 2600), payload: { mimeType: "text/plain", headers: [
       { name: "From", value: "kaigo@matsuzaki.example.jp" }, { name: "Subject", value: "自動応答: お見積書" }, { name: "Auto-Submitted", value: "auto-replied" }, { name: "Message-ID", value: "<o1@x>" }],
       body: { data: b64u("不在です。中止") } } },
+    // Google グループ kjk@ 宛ての返事が、メンバーの kjk-staff@ に配られたもの（From が書き換わり、本来の差出人は X-Original-Sender）
+    { id: "g1", internalDate: String(T0 + 2700), payload: { mimeType: "text/plain", headers: [
+      { name: "From", value: "'佐藤' via タダカヨ介護情報基盤支援 <kjk@tadakayo.jp>" }, { name: "To", value: "kjk@tadakayo.jp" },
+      { name: "Reply-To", value: "佐藤 <sato@group-office.example.jp>" }, { name: "X-Original-Sender", value: "sato@group-office.example.jp" },
+      { name: "List-Id", value: "<kjk.tadakayo.jp>" }, { name: "Subject", value: "Re: お見積書" }, { name: "Message-ID", value: "<g1@x>" }],
+      body: { data: b64u("訪問日は12/3でお願いします。\n\n-- \nこのメールは Google グループのグループ「タダカヨ介護情報基盤支援」の登録者に送られています。\nこのグループから退会し、グループからのメールの配信を停止するには kjk+unsubscribe@tadakayo.jp にメールを送信してください。\n") } } },
     { id: "u1", internalDate: String(T0 + 3000), payload: { mimeType: "text/plain", headers: [
       { name: "From", value: "ad@unknown.example.com" }, { name: "Subject", value: "広告" }, { name: "Message-ID", value: "<u1@x>" }], body: { data: b64u("広告") } } },
   ],
@@ -79,6 +85,7 @@ await db.collection("appConfig").doc("settings").set({ dailyChatWebhookUrl: "htt
 await db.collection("users").doc("tanto@tadakayo.jp").set({ active: true, role: "staff", name: "担当", chatUserId: "123456789" });
 await db.collection("cases").doc("cSakura").set({ caseNumber: 101, officeName: "さくら", contactEmail: "bad@sakura.example.jp", status: 3, assignedUserId: "tanto@tadakayo.jp", assignedUserName: "担当" });
 await db.collection("cases").doc("cMatsu").set({ caseNumber: 69, officeName: "松崎", contactEmail: "kaigo@matsuzaki.example.jp", status: 1, updatedAt: admin.firestore.Timestamp.fromMillis(T0 - 86400e3) });
+await db.collection("cases").doc("cGroup").set({ caseNumber: 301, officeName: "グループ経由の事業所", contactEmail: "sato@group-office.example.jp", status: 2 });
 await db.collection("cases").doc("cH1").set({ caseNumber: 201, officeName: "法人の事業所1", contactEmail: "a@houjin.example.jp", status: 1 });
 await db.collection("cases").doc("cH2").set({ caseNumber: 202, officeName: "法人の事業所2", contactEmail: "b@houjin.example.jp", status: 1 });
 await db.collection("quotes").doc("qSakura").set({ caseId: "cSakura", estNo: "E-1" });
@@ -111,14 +118,17 @@ check("同じドメインで2件以上なら案件には書かない", !acts.som
 check("その場合は PM に「どの案件か決められません」", chats.some((c) => /どの案件か決められません/.test(c) && /#201/.test(c)), JSON.stringify(chats));
 check("自動応答は取り込まない", !acts.some((a) => /自動応答/.test(a.subject || "")) && !String((await db.collection("cases").doc("cMatsu").get()).data().lastReplySubject || "").includes("自動応答"));
 check("活動の ID は「取り込みID_案件ID」（やり直しても二重にならない）", (await db.collection("activities").get()).docs.every((d) => /^[0-9a-f]{40}_c/.test(d.id)));
+const gAct = acts.find((a) => a.caseId === "cGroup" && a.type === "email_in");
+check("グループ kjk@ 経由の返事も、本来の差出人で案件に記録する", !!gAct && /差出人: sato@group-office\.example\.jp/.test(gAct.body), JSON.stringify(gAct));
+check("グループ経由の印と、グループのフッターは要旨に入れない", !!gAct && /グループ（kjk@tadakayo\.jp）宛て/.test(gAct.body) && !/登録者に送られています|unsubscribe/.test(gAct.body));
+check("グループのフッターの語（配信を停止）で見送りの印を付けない", !(await db.collection("cases").doc("cGroup").get()).data().replyFlag);
 check("知らない差出人は取り込まない", !acts.some((a) => /広告/.test(a.subject || "")));
 check("Chat: 担当にメンション（不達）", chats.some((c) => /メールが届いていません/.test(c) && /<users\/123456789>/.test(c)), JSON.stringify(chats));
 check("Chat: 担当がいなければ PM 宛（返事）", chats.some((c) => /見送り・辞退の語あり/.test(c) && /PM の方/.test(c)));
 const st1 = (await db.collection("_mailPoll").doc("kjk-staff@tadakayo.jp").get()).data();
 check("処理済みの位置を保存", st1.afterSec === Math.floor((T0 + 3000) / 1000), String(st1.afterSec));
-check("書き込みの無いメール（自動応答・知らない差出人）は mailInbound を作らない", (await db.collection("mailInbound").get()).size === 3);
-const stKjk = (await db.collection("_mailPoll").doc("kjk@tadakayo.jp").get()).data() || {};
-check("kjk@ が読めなくても（グループ・別名）落ちずに kjk-staff@ だけで動く", /受信箱を読めません/.test(stKjk.lastError || ""), stKjk.lastError);
+check("書き込みの無いメール（自動応答・知らない差出人）は mailInbound を作らない", (await db.collection("mailInbound").get()).size === 4);
+check("既定では kjk-staff@ だけを読む（kjk@ は Google グループで受信箱が無い）", !(await db.collection("_mailPoll").doc("kjk@tadakayo.jp").get()).exists);
 
 console.log("## 二度目は取り込まない");
 const before = (await db.collection("activities").get()).size; const chatsBefore = chats.length;
@@ -140,6 +150,12 @@ await replyClaim.ref.update({ status: "error", failures: 3 });
 await db.collection("_mailPoll").doc("kjk-staff@tadakayo.jp").set({ afterSec: 0 }, { merge: true });
 await run();
 check("3回失敗したメールは飛ばす（受信箱の取り込みを止めない）", (await replyClaim.ref.get()).data().status === "failed");
+
+console.log("## 設定で kjk@（グループ）を足しても落ちない");
+await db.collection("appConfig").doc("settings").set({ inboundMailboxes: ["kjk-staff@tadakayo.jp", "kjk@tadakayo.jp"] }, { merge: true });
+await run().then(() => check("落ちずに終わる", true), (e) => check("落ちずに終わる", false, e.message));
+const stKjk = (await db.collection("_mailPoll").doc("kjk@tadakayo.jp").get()).data() || {};
+check("kjk@ は「受信箱を読めません（…Google グループ…）」とログに残して飛ばす", /受信箱を読めません.*Google グループ/.test(stKjk.lastError || ""), stKjk.lastError);
 
 console.log(`合計: ${pass}/${pass + fail} 合格`);
 process.exit(fail ? 1 : 0);

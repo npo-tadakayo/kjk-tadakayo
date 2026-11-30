@@ -178,7 +178,8 @@ function summarizeBody(text, max = SUMMARY_MAX) {
     const l = raw.trim();
     if (/^>/.test(l)) continue;
     if (/^(-{2,}\s*Original Message|-----Original|On .+ wrote:|.+年.+月.+日.+(?:書きました|wrote)|差出人[:：]|From:\s|送信者[:：])/i.test(l)) break;
-    if (/^--\s*$/.test(l)) break; // 署名の区切り
+    if (/^--\s*$/.test(l)) break; // 署名の区切り（Google グループのフッターもここから始まる）
+    if (/^(このメールは Google グループ|You received this message because you are subscribed to the Google Groups|このグループから退会し|To unsubscribe from this group)/.test(l)) break;
     if (/\d{4}年\d{1,2}月\d{1,2}日.*@.*[:：]$/.test(l) || /^On .+@.+$/.test(l)) break; // Gmail の引用の見出し「2026年11月1日(土) 10:00 名前 <a@b>:」
     if (l) out.push(l);
   }
@@ -225,22 +226,52 @@ function isAutoReply(headers, subject) {
   return /^(自動応答|自動返信|不在|Out of Office|Automatic reply|Auto[- ]?Reply)/i.test(String(subject || "").trim());
 }
 
+// ===== Google グループ経由のメール（2026-11-30 追加） =====
+// kjk@tadakayo.jp は Google グループ「タダカヨ介護情報基盤支援」（受信箱を持たない）。kjk-staff@ をメンバーにすると、
+// グループ宛ての返事が kjk-staff@ の受信箱に配られる。そのとき:
+//   ・List-Id ヘッダーが付く（例 <kjk.tadakayo.jp>）
+//   ・差出人のドメインが DMARC で厳しいと、From が「'山田' via タダカヨ介護情報基盤支援 <kjk@tadakayo.jp>」に書き換わり、
+//     本来の差出人は X-Original-Sender・Reply-To に入る
+// この場合も「事業所からの返事」として、本来の差出人で案件を探す。
+/** グループ経由のメールか（List-Id、または X-Original-Sender がある） */
+function isGroupDelivery(headers) {
+  const h = headers || {};
+  return !!(h["list-id"] || h["x-original-sender"] || h["mailing-list"]);
+}
+/**
+ * 本来の差出人。グループで From が書き換わっていれば X-Original-Sender → Reply-To の順で取る（自分たちのアドレスは使わない）。
+ * @returns {{from:string, viaGroup:boolean}}  from は "名前 <addr>" のままでもよい（addrOf で取り出す）
+ */
+function originalSender(headers) {
+  const h = headers || {};
+  const from = h.from || "";
+  const viaGroup = isGroupDelivery(h);
+  if (!viaGroup) return { from, viaGroup };
+  const cands = [h["x-original-sender"], h["x-original-from"], isOwnAddress(from) ? h["reply-to"] : "", from];
+  for (const c of cands) {
+    const a = addrOf(c);
+    if (a && !isOwnAddress(a)) return { from: c, viaGroup };
+  }
+  return { from, viaGroup };
+}
+
 /**
  * 1通のメールの取り込み方を決める（書き込みはしない）。
  * @returns {{kind:'own'|'bounce'|'reply'|'unmatched', ...}}
  */
 function planInbound({ msg, cases, logs, mailbox }) {
   const { headers, text, nestedHeadersText, hasReport } = readGmailMessage(msg);
-  const from = headers.from || "";
+  const rawFrom = headers.from || "";
+  const { from, viaGroup } = originalSender(headers); // グループ経由なら本来の差出人（2026-11-30）
   const subject = String(headers.subject || "").replace(/\s+/g, " ").trim().slice(0, 200);
   const at = Number(msg && msg.internalDate) || Date.now();
   const dedupeKey = String(headers["message-id"] || "").replace(/[<>\s]/g, "").slice(0, 300) || `${mailbox || ""}:${msg && msg.id}`;
-  if (isBounce({ from, subject, hasReport })) {
+  if (isBounce({ from: rawFrom, subject, hasReport })) {
     const b = parseBounce({ text: `${text}\n${nestedHeadersText}`, headers });
     const { log, by } = matchBounce(b, logs, at);
     return { kind: "bounce", at, subject, dedupeKey, bounce: b, log, by };
   }
-  if (isOwnAddress(from)) return { kind: "own", at, subject, dedupeKey };
+  if (isOwnAddress(from)) return { kind: "own", at, subject, dedupeKey, viaGroup };
   if (isAutoReply(headers, subject)) return { kind: "auto", at, subject, dedupeKey };
   const mc = matchCasesForSender(from, cases);
   if (!mc.cases.length) return { kind: "unmatched", at, subject, dedupeKey, ambiguous: mc.ambiguous, fromDomain: domainOf(from) };
@@ -251,7 +282,7 @@ function planInbound({ msg, cases, logs, mailbox }) {
   }
   const summary = summarizeBody(text);
   const words = declineWords(`${subject}\n${summary}`);
-  return { kind: "reply", at, subject, dedupeKey, from: addrOf(from), cases: mc.cases, by: mc.by, summary, declineWords: words };
+  return { kind: "reply", at, subject, dedupeKey, from: addrOf(from), cases: mc.cases, by: mc.by, summary, declineWords: words, viaGroup };
 }
 
 /** 案件の活動「メールが届いていません」の本文 */
@@ -296,6 +327,6 @@ module.exports = {
   inboundChatText,
   REF_HEADER, REF_PREFIX, SUMMARY_MAX, MAX_DOMAIN_MATCH, DECLINE_WORDS, FREEMAIL_DOMAINS,
   refHeaderValue, findRef, normalizeRef, addrOf, domainOf, isFreemailDomain, isOwnAddress,
-  isBounce, isAutoReply, parseBounce, matchBounce, matchCasesForSender, declineWords, summarizeBody,
+  isBounce, isAutoReply, isGroupDelivery, originalSender, parseBounce, matchBounce, matchCasesForSender, declineWords, summarizeBody,
   readGmailMessage, planInbound, bounceActivityText,
 };

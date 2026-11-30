@@ -4755,7 +4755,9 @@ exports.purgeExpiredData = onSchedule(
 );
 
 // ---- 受け取ったメールの取り込み（2026-11-30・ブランチ feat/inbound-mail・仕様 CRM改修の予定_20261130.md の 3.A・3.5） ----
-// 15分ごと。送信元（kjk-staff@）と kjk@ の受信箱を gmail.readonly（ドメイン全体の委任）で読み、
+// 15分ごと。送信元 kjk-staff@ の受信箱を gmail.readonly（ドメイン全体の委任）で読み、
+//   （kjk@tadakayo.jp は Google グループ「タダカヨ介護情報基盤支援」で受信箱を持たないので読まない。kjk-staff@ をグループの
+//     メンバーにすれば、グループ宛ての返事も kjk-staff@ に配られ、List-Id・X-Original-Sender から本来の差出人で取り込む）
 //   ・不達通知（mailer-daemon / postmaster）→ 送信記録 mailLog と突き合わせ、案件に活動 mail_bounced＋送信記録・見積・承諾書・案件に不達の印
 //   ・案件の連絡先（同じアドレス／同じドメイン。フリーメールは除く）からのメール → 案件に活動 email_in（件名と冒頭 200 字まで）
 //   ・見送り・辞退などの語 → 案件に replyFlag: 'decline'
@@ -4763,8 +4765,8 @@ exports.purgeExpiredData = onSchedule(
 // 判定は functions/inbound-mail.js（純粋関数・テスト scripts/test-inbound-mail.mjs）。
 // 権限（gmail.readonly）がまだ委任に無いときは、落ちずにログに「権限なし」と出して終わる。
 // 処理済みの位置: _mailPoll/{受信箱}.afterSec（最後に読んだメールの受信時刻・秒）。同じメールは mailInbound/{Message-ID のハッシュ} で二度取り込まない。
-// 読む受信箱は appConfig/settings.inboundMailboxes（配列）で変えられる。既定は下の2つ。
-const INBOUND_MAILBOXES_DEFAULT = ["kjk-staff@tadakayo.jp", "kjk@tadakayo.jp"];
+// 読む受信箱は appConfig/settings.inboundMailboxes（配列）で変えられる。既定は kjk-staff@ だけ（2026-11-30 訂正: kjk@ はグループ）。
+const INBOUND_MAILBOXES_DEFAULT = ["kjk-staff@tadakayo.jp"];
 const INBOUND_FIRST_LOOKBACK_SEC = 3 * 86400; // 初めて読むときは3日前から（それより前は取り込まない）
 const INBOUND_OVERLAP_SEC = 3600;             // 受信時刻の境目の取りこぼしを防ぐ重なり（重複は mailInbound で弾く）
 const INBOUND_MAX_PER_RUN = 100;              // 1回に読む上限（残りは次の回）
@@ -4779,7 +4781,7 @@ async function gmailReadonlyToken(mailbox) {
     const data = (e && e.response && e.response.data) || {};
     const code = String(data.error || e.code || "");
     if (/unauthorized_client|access_denied/.test(code)) throw new InboundNoAccess(`権限なし（ドメイン全体の委任に gmail.readonly がありません）: ${mailbox}`);
-    if (/invalid_grant/.test(code)) throw new InboundNoAccess(`受信箱を読めません（ユーザーが無い・グループや別名の可能性）: ${mailbox}`);
+    if (/invalid_grant/.test(code)) throw new InboundNoAccess(`受信箱を読めません（ユーザーが無い・Google グループや別名の可能性）: ${mailbox}`);
     throw e;
   }
 }
@@ -4867,7 +4869,8 @@ async function applyInbound(plan, { mailbox, casesById, inboundId }) {
         body: `差出人: ${plan.from}\n要旨: ${plan.summary || "（本文なし）"}`
           + (words.length ? `\n見送り・辞退の語: ${words.join("・")}` : "")
           + `\n※ ${mailbox} の受信箱から自動で取り込み（件名と冒頭の要旨だけ。全文・添付は保存していません）`
-          + (plan.by === "domain" ? "\n※ 連絡先と同じドメインのアドレスから届いたものです（別の方の可能性があります）" : ""),
+          + (plan.by === "domain" ? "\n※ 連絡先と同じドメインのアドレスから届いたものです（別の方の可能性があります）" : "")
+          + (plan.viaGroup ? "\n※ グループ（kjk@tadakayo.jp）宛てに届いたものです" : ""),
         attachmentUrls: [], source: "inbound_mail", inboundId,
       });
       const upd = { lastReplyAt: at, lastReplyFrom: plan.from, lastReplySubject: plan.subject || "" };
@@ -4974,7 +4977,10 @@ async function pollMailbox(mailbox, ctx) {
 exports.pollInboundMail = onSchedule(
   { schedule: "every 15 minutes", timeZone: "Asia/Tokyo", region: "asia-northeast1", serviceAccount: SA_MAIL, secrets: [CHAT_WEBHOOK_URL], timeoutSeconds: 300 },
   async () => {
-    const settings = await getSettings();
+    // 設定は毎回読み直す（60秒のキャッシュを使わない。停止スイッチ・受信箱の変更をすぐ効かせるため）
+    let settings = {};
+    try { settings = (await db.collection("appConfig").doc("settings").get()).data() || {}; }
+    catch (e) { console.warn("pollInboundMail: 設定を読めなかったので既定で動きます", e.message); }
     if (settings.inboundMailEnabled === false) { console.log("pollInboundMail: 停止中（appConfig/settings.inboundMailEnabled = false）"); return; }
     const boxes = Array.isArray(settings.inboundMailboxes) && settings.inboundMailboxes.length ? settings.inboundMailboxes : INBOUND_MAILBOXES_DEFAULT;
     // 案件と送信記録は、メールが1通でもあったときに1回だけ読む

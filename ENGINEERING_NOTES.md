@@ -1192,7 +1192,9 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - 送信記録 `mailLog/{ID}`: `sendGmail` と `sendCaseEmail` が送るたびに1件（to・cc・件名・sender・gmailMessageId・caseIds・quoteIds・consentIds・kind・status `sent|bounced`・sentAt・sentAtMs・bounce）。本文は残さない。メールにヘッダー `X-Tadakayo-Ref: ml_<ID>` を付ける（不達通知の添付の元メールに残るので、それで突き合わせる）
   - 参照（ref）を渡しているのは事業所あての送信（見積書 PDF・まとめ見積・再送・スタッフ見積・変更後・受注の確認・承諾書つきの確認）。社内向け（LP問い合わせの通知）は ref なしで記録だけ。仕入先・経理あての送信（sendSupplierOrder・partner の発注・reportInvoiceToAccounting）は対象外（変えていない）
   - 送信記録の書き込みに失敗しても投げない（送信は済んでいる）。`case-mail.js` に `log` の口を足した
-- 定期関数 `pollInboundMail`（v2 onSchedule・15分ごと・SA は fn-mail-sa・Secret CHAT_WEBHOOK_URL）: 受信箱を gmail.readonly で読む → `functions/inbound-mail.js` の `planInbound` で分ける
+- 定期関数 `pollInboundMail`（v2 onSchedule・15分ごと・SA は fn-mail-sa・Secret CHAT_WEBHOOK_URL）: **kjk-staff@ の受信箱だけ**を gmail.readonly で読む（既定。`appConfig/settings.inboundMailboxes` で変更・設定は毎回読み直す）→ `functions/inbound-mail.js` の `planInbound` で分ける
+  - ⚠ 訂正（2026-11-30）: `kjk@tadakayo.jp` は Google グループ「タダカヨ介護情報基盤支援」で受信箱を持たない（読めない）。「グループではない」と書いたのは誤り。kjk@ 宛ての返事は、kjk-staff@ をグループのメンバーにすれば kjk-staff@ に配られる（次田さんの判断）
+  - グループ経由のメール（`List-Id`・`X-Original-Sender`）は `originalSender` で本来の差出人（X-Original-Sender → Reply-To）を取り、事業所からの返事として扱う。本来の差出人が自分たちなら取り込まない。グループのフッター（「このメールは Google グループ…」）は要旨に入れない。活動に「グループ（kjk@）宛て」と注記
   - 不達通知 → `matchBounce`（① 参照ヘッダー ② 宛先が同じで通知より前の最新・14日以内）→ mailLog に `status: bounced`・見積 `mailBounce`・承諾書（consentRequests）`mailBounce`・案件 `mailBounce {at,to,reason,mailLogId}`・活動 `mail_bounced`
   - 事業所からのメール → `matchCasesForSender`（同じアドレス優先／無ければ同じドメイン。フリーメール・プロバイダ共用・自分のドメインは除く。同じドメインが5件を超えたら決めない）→ 活動 `email_in`（`source: inbound_mail`・件名と冒頭の要旨 200 字・引用と署名は除く）・案件 `lastReplyAt/lastReplyFrom/lastReplySubject`
   - 見送り・辞退の語（見送・辞退・キャンセル・来年度・次年度・他社・自分たちで・自社で・不要・取りやめ・見合わせ・中止・お断り。「返信不要」「キャンセル規定」などは除く）→ 案件 `replyFlag: 'decline'`・`replyFlagWords`
