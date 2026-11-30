@@ -1163,4 +1163,10 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 
 **テスト**: `scripts/test-own-reader.mjs`（料金・1台以上の回帰〔全区分・全台数〕・見積書／請求書／承諾書の印刷とページの HTML が 1台以上・手入れの任意の行は固定の出力と一字一句同じ・0台の明細・確認メール・画面の判定）／`scripts/test-own-reader-emu.mjs`（作成・検査・受注確定→出荷なし→請求済・倉庫の一覧・値引き・1台⇄0台の改版・1台以上の回帰。`test-all.sh` の2段目）
 
+**本番で見つかった直し（2026-11-30・マージ前）**
+- **0台の見積書が「明細がありません」になり、伴走支援費の行が出なかった**（実例 EST-2026-0452・案件 #662）。0台の明細（`ownReaderQuoteRows`）が料金の正本 `window.EstimatePricing`（`computeOwnReaderAmounts`）に頼っていて、それが無い・古い（管理画面の反映 11/29 12:30 JST の直前に開いていたページなど）と null を返し、簡易の形（items が空）に落ちていた。→ 0台は**保存値（`amounts.accompanyFee`・`ownReaderIncl`・`pmDiscount`）だけで**明細の行を出す。正本は「助成金の上限 ¥X から差し引いた額」の一文の確かめにだけ使う（上限が分かり、伴走支援費＋購入額＝上限 のときだけ出す）。簡易の形の空表示の colspan を 4 に直した
+- **承諾書の印刷で署名の枠が割れた**（同じ EST-2026-0452。「役職」の行だけ3ページ目に残った）→ `buildOrderConsentPrintHtml` の `.sign` に `break-inside: avoid`、「確認・承諾」の見出し・同意文・規約の行・署名の枠を `.sign-block`（`break-inside: avoid`・見出しは `break-after: avoid`）で包んだ。functions 側に同じ印刷 HTML は無い
+- 請求書（0台は出荷の明細に伴走支援費の行がある＝正本に頼らない・INV-2026-0358 で確認済み）、承諾書の印刷・承諾書のページ（`ownReaderIncl` で「伴走支援費のみ」を出す）は、0台でも空にならないことをテストで確認
+- テスト: `scripts/test-own-reader.mjs` 26件（正本なし・古い正本・実例の保存値・署名の枠の CSS を追加）。回帰の fixture は承諾書の印刷に同じ置き換えだけを当てた。請求書の回帰は支払期限が実行日で変わっていたので、出荷に `invoicedAt: "2026-11-28"` を入れて固定した
+
 **デプロイ順**: Functions（`staffCreateQuote`・`reviseQuote`・`setQuoteDiscount`・`staffAcceptQuote`・`acceptQuote`・`warehouseList`）→ Hosting admin（画面が新しい引数 `ownReader` を送るため。逆だと古い Functions が0台を「1台以上にしてください」で拒否するだけで、壊れはしない）→ Hosting 公開サイト（`js/estimate-pricing.js` は関数を足しただけ・見え方は変わらない）

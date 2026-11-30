@@ -74,8 +74,10 @@ export async function loadQuoteDocData(db, quoteId) {
 // 保存済みの合計（quotes.amounts）と一致しないとき（料金改定前の見積もり等）は null を返し、従来の簡易の形で出す。
 function detailedQuoteRows(q, products) {
   const EP = (typeof window !== "undefined" && window.EstimatePricing) || null;
-  if (!EP || !EP.PLANS[q.plan]) return null;
+  // 0台（事業所が購入）は料金の正本が無くても保存値だけで明細を出す（2026-11-30）。簡易の形に落ちると
+  // items が空なので「明細がありません」になり、伴走支援費の行が消えていた（EST-2026-0452）
   if (Number(q.amounts?.ownReaderIncl) > 0) return ownReaderQuoteRows(q, EP);
+  if (!EP || !EP.PLANS[q.plan]) return null;
   let bt = 0, btx = 0, usb = 0, usbx = 0, usbSku = null;
   for (const it of (Array.isArray(q.items) ? q.items : [])) {
     const sub = Number(it?.subsidyQty) || 0, ext = Number(it?.extraQty) || 0;
@@ -106,21 +108,23 @@ function detailedQuoteRows(q, products) {
 }
 
 // カードリーダーは事業所が自分で購入（0台・2026-11-28）の見積もりの明細: 伴走支援費の1行（＋値引き）だけ。カードリーダーの行は出さない。
-// 金額は料金の正本（computeOwnReaderAmounts）で出し直し、保存値（値引き前に戻した合計）と合わなければ null（簡易の形）
+// 金額は保存値（quotes.amounts＝正本はサーバー）をそのまま出す。料金の正本（EP）は照合にだけ使い、EP が無い・古い・
+// 合わないときも null を返さない（2026-11-30: null だと簡易の形＝items が空で「明細がありません」になっていた・EST-2026-0452）。
+// 「助成金の上限 ¥X から差し引いた額」の一文は、上限が分かり、伴走支援費＋購入額＝上限 と確かめられたときだけ出す。
 function ownReaderQuoteRows(q, EP) {
-  if (typeof EP.computeOwnReaderAmounts !== "function") return null;
   const a = q.amounts || {};
-  const c = EP.computeOwnReaderAmounts(q.plan, a.ownReaderIncl);
+  const own = Number(a.ownReaderIncl) || 0;
+  const fee = Number(a.accompanyFee) || 0; // 値引き前の伴走支援費（PM 値引きは別の行）
   const pm = Number(a.pmDiscount) || 0;
-  if (c.totalIncl - pm !== Number(a.totalIncl) || c.accFeeIncl !== Number(a.accompanyFee) || Number(a.selfPay) !== 0) return null;
-  const limit = EP.PLANS[q.plan].limit;
+  const limit = EP && EP.PLANS && EP.PLANS[q.plan] ? Number(EP.PLANS[q.plan].limit) : 0;
   const row = (name, note, qty, unit, amount, style = "") =>
     `<tr${style ? ` style="${style}"` : ""}><td>${name}${note ? `<div class="qdoc-sub-note">${note}</div>` : ""}</td><td>${qty}</td><td class="qdoc-num">${unit}</td><td class="qdoc-num">${amount}</td></tr>`;
   const r = [];
   r.push(row(`${SUPPORT_FEE_LABEL}<span class="qdoc-badge-free">申請手続きの支援を含む</span>`,
     "初期登録・機器接続・マイナ資格確認アプリ設定・介護DX証明書設定・申請手続きの支援・導入後の運用相談"
-    + `<br>${esc(ownReaderNoteText(c.ownReaderIncl))}。助成金の上限 ${yen(limit)} から差し引いた額です`,
-    "1式", yen(c.accFeeIncl), yen(c.accFeeIncl)));
+    + `<br>${esc(ownReaderNoteText(own))}。`
+    + (limit > 0 && fee + own === limit ? `助成金の上限 ${yen(limit)} から差し引いた額です` : ""),
+    "1式", yen(fee), yen(fee)));
   if (pm > 0) r.push(row(`<strong>${esc(PM_DISCOUNT_NAME)}</strong>`, "", "1式", `−${yen(pm)}`, `−${yen(pm)}`, "color:#c02828"));
   return r.join("");
 }
@@ -245,7 +249,7 @@ export function renderQuoteDocHtml({ quote: q, kase, office, products }) {
           <th style="width:14%">数量</th>
           <th style="width:40%" colspan="2">備考</th>`}
         </tr></thead>
-        <tbody>${detailRows || rows || `<tr><td colspan="3" style="text-align:center;color:var(--color-ink-muted)">明細がありません</td></tr>`}</tbody>
+        <tbody>${detailRows || rows || `<tr><td colspan="4" style="text-align:center;color:var(--color-ink-muted)">明細がありません</td></tr>`}</tbody>
       </table>
 
       <div class="qdoc-totals-wrap">

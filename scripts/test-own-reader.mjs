@@ -169,7 +169,8 @@ const CONSENT_DOC = { title: "承諾書", sections: [{ title: "第1条", body: "
 
 // ---- 回帰の材料（1台以上の見積もり・出荷・手で入れた任意の行）と、その出力 ----
 const RShip = { soNumber: "SH-2026-0701", shipType: "direct", company: "株式会社ナガヨシ", officeName: "ナガヨシ福祉用具", status: "shipped",
-  shipDate: "2026-11-28", shippingFee: 0, dueRule: "net14", items: [] };
+  shipDate: "2026-11-28", shippingFee: 0, dueRule: "net14", items: [],
+  invoicedAt: "2026-11-28" }; // 支払期限（発行日＋14日）を実行日で変えない（2026-11-30: 無いと今日から数えて fixture と食い違った）
 const regressionShips = [
   { ...RShip, items: [{ sku: "cir415a-01", name: "介護情報基盤 汎用カードリーダ CIR415A", qty: 1, unitPrice: 14500, connection: "Bluetooth／USB Type-C" },
     { sku: "support-fee", name: "接続サポート等経費（伴走支援費・補助対象1台）", qty: 1, unitPrice: 60000, nonStock: true },
@@ -223,6 +224,33 @@ t("見積書: 0台＋値引きは値引きの行も出す", () => {
   const body = rowsOf(QD.renderQuoteDocHtml({ quote: { ...ownQ, amounts: a }, kase: null, office: null, products: [] }));
   assert.equal((body.match(/<tr/g) || []).length, 2); assert.ok(body.includes("−¥5,000"));
 });
+// 2026-11-30 EST-2026-0452: 料金の正本（window.EstimatePricing）が無い・古い（computeOwnReaderAmounts が無い）ページで開くと、
+// 0台の見積書が簡易の形に落ち、items が空なので「明細がありません」になって伴走支援費の行が消えていた
+t("見積書: 0台は料金の正本が無い・古いページでも伴走支援費の行を出す（「明細がありません」にしない）", () => {
+  const saved = globalThis.window;
+  try {
+    for (const [label, w] of [["正本なし", {}], ["古い正本", { EstimatePricing: { ...P, computeOwnReaderAmounts: undefined } }]]) {
+      globalThis.window = w;
+      const h = QD.renderQuoteDocHtml({ quote: ownQ, kase: null, office: null, products: [] });
+      const body = rowsOf(h);
+      assert.ok(!body.includes("明細がありません"), `${label}: ${body}`);
+      assert.equal((body.match(/<tr/g) || []).length, 1, `${label}: ${body}`);
+      assert.ok(body.includes(SUPPORT_FEE_LABEL) && body.includes("1式") && (body.match(/¥30,200/g) || []).length === 2, `${label}: ${body}`);
+      assert.ok(body.includes("カードリーダーは事業所さまで購入済み（¥11,800・税込）"), label);
+      assert.ok(h.includes("単価（税込）"), `${label}: 明細の形の見出し`);
+      const a = { ...ownQ.amounts, pmDiscount: 5000, totalIncl: 25200, subsidyPartTotal: 25200, grantAmt: 25200 };
+      const b2 = rowsOf(QD.renderQuoteDocHtml({ quote: { ...ownQ, amounts: a }, kase: null, office: null, products: [] }));
+      assert.equal((b2.match(/<tr/g) || []).length, 2, `${label}: 値引き ${b2}`);
+      assert.ok(b2.includes("−¥5,000") && b2.includes("¥30,200"), label);
+    }
+  } finally { globalThis.window = saved; }
+});
+t("見積書: 0台の実例（EST-2026-0452 と同じ保存値）は伴走支援費 ¥30,200 の行・上限 ¥42,000 からの差し引きの一文", () => {
+  const a = { readers: 0, extraPartTotal: 0, totalIncl: 30200, accompanyFee: 30200, selfPay: 0, discount: 0, ownReaderIncl: 11800, grantAmt: 30200, subsidyPartTotal: 30200 };
+  const body = rowsOf(QD.renderQuoteDocHtml({ quote: { ...ownQ, estNo: "EST-2026-0452", amounts: a }, kase: null, office: null, products: [] }));
+  assert.equal((body.match(/<tr/g) || []).length, 1, body);
+  assert.ok(body.includes("助成金の上限 ¥42,000 から差し引いた額です"), body);
+});
 t("見積書: 1台以上（値引きありも）の HTML は固定の出力（fixture）と一字一句同じ", () => {
   assert.equal(SNAP.quoteDoc.length, normalQs.length);
   NOW.quoteDoc.forEach((h, i) => assert.equal(h, SNAP.quoteDoc[i], normalQs[i]._id));
@@ -252,6 +280,18 @@ t("承諾書の印刷: 0台は購入済みと伴走支援費のみ・1台以上�
   const h = OC.buildOrderConsentPrintHtml({ document: CONSENT_DOC, quotes: [ownQ], printedYmd: "2026-11-28" });
   assert.ok(h.includes("カードリーダーは事業所で購入済み（¥11,800・税込）・接続サポート等経費（伴走支援費）のみ"), h.slice(0, 500));
   NOW.consentPrint.forEach((x, i) => assert.equal(x, SNAP.consentPrint[i], normalQs[i]._id));
+});
+// 2026-11-30 EST-2026-0452: 署名の枠がページをまたいで割れ、「役職」の行だけ次のページに残った
+t("承諾書の印刷: 署名の枠（.sign）と「確認・承諾」の見出し・同意文をページで割らない", () => {
+  for (const h of [OC.buildOrderConsentPrintHtml({ document: CONSENT_DOC, quotes: [ownQ], printedYmd: "2026-11-28" }), NOW.consentPrint[0]]) {
+    assert.match(h, /\.sign \{[^}]*break-inside: avoid;[^}]*page-break-inside: avoid;/);
+    assert.match(h, /\.sign-block \{[^}]*break-inside: avoid;[^}]*page-break-inside: avoid;/);
+    assert.match(h, /\.sign-block h2 \{[^}]*break-after: avoid;/);
+    const blk = /<div class="sign-block">([\s\S]*)<\/div>\s*<p class="note" style="margin-top:3mm">/.exec(h);
+    assert.ok(blk, "sign-block の包みが無い");
+    assert.ok(blk[1].includes("<h2>確認・承諾</h2>") && blk[1].includes('<div class="sign">') && blk[1].includes("役職"), blk && blk[1]);
+    assert.equal((h.match(/<div/g) || []).length, (h.match(/<\/div>/g) || []).length, "div の開きと閉じの数");
+  }
 });
 t("承諾書のページ（事業所が開く consent.html）: 0台は 0台・購入済み・伴走支援費のみ／1台以上は固定の出力と同じ", () => {
   const entry = { estNo: ownQ.estNo, version: 1, corpName: ownQ.corpName, officeName: ownQ.officeName, items: [],
