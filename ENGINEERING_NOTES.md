@@ -1171,3 +1171,17 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - テスト: `scripts/test-own-reader.mjs` 28件（正本なし・古い正本・実例の保存値・上限の一文を出さない場合・まとめ見積書・署名の枠の CSS を追加）。回帰の fixture は承諾書の印刷に同じ置き換えだけを当てた。請求書の回帰は支払期限が実行日で変わっていたので、出荷に `invoicedAt: "2026-11-28"` を入れて固定した
 
 **デプロイ順**: Functions（`staffCreateQuote`・`reviseQuote`・`setQuoteDiscount`・`staffAcceptQuote`・`acceptQuote`・`warehouseList`）→ Hosting admin（画面が新しい引数 `ownReader` を送るため。逆だと古い Functions が0台を「1台以上にしてください」で拒否するだけで、壊れはしない）→ Hosting 公開サイト（`js/estimate-pricing.js` は関数を足しただけ・見え方は変わらない）
+
+## §C24 案件一覧の「次にやること」（2026-11-30・ブランチ `feat/cases-next-action`）
+
+- 発端: 経理月次レポートの試作で作った「申し込みの整理一覧」（スプレッドシート）を、CRM の案件一覧でいつでも見られるようにする（次田さん了承 11/30・`06_介護情報基盤事業/経理月次レポート_試作_202610/context/ai/CRM改修の予定_20261130.md` の 2.）
+- 判定: `admin/js/next-action.js` の `classifyNextAction(案件, その案件の出荷, {today})`。**分け方の正本は `build_moushikomi_list.py`**（Python）。直すときは両方を同じに直す
+  - 入力は案件の status・assignedUserId（古い項目 assignee も担当ありとみなす）と、取消を除いた出荷の status・shipDate だけ。見積もり・活動は読まない。アーカイブ済みは分類しない
+  - ① 担当を決める（status 1〜3 で担当なし）／② 続けるか確かめる（1・2）／③ 状態を直す（8 未満なのに発送・請求・入金が進んでいる）／④ 出荷を進める（8 未満で出荷が下書き・依頼・未作成。予定日を過ぎていれば「出荷日を過ぎている」）／⑤ 出荷の記録を直す（8 以上で下書き・依頼が残る）／⑥ 請求する（8 以上で発送済）／⑦ 出荷と請求を確かめる（8 以上で出荷なし）／入金待ち（請求済）／対応なし（完了・失注）
+  - ⚠ status 5〜7（担当者決定〜伴走支援待ち）で担当が空の案件は①ではなく④になる（Python と同じ。①は 1〜3 だけ）
+- 画面（`admin/cases.html`・`admin/js/cases.js`）: 件数の帯（分類ごと・要対応①〜⑦・後から担当を登録・重複の候補／担当者別の要対応）、絞り込み「次にやること」、列「次にやること」（分類・やること・印）、並び「次にやること順」、ボタン「次にやることのCSV」（いま絞り込んでいる案件・表示の並び）。`?next=<分類のキー>` で開くとその分類で絞り込む
+  - 出荷は `shipments` を onSnapshot で読むだけ（ダッシュボードと同じ）。書き込みは一切しない（担当の割り当て・重複の統合は案件詳細の既存の機能）
+  - 印刷（`@media print`）ではサイドバー・絞り込み・バナーを隠し、表を折り返して1ページ幅に収める。スマホ幅（〜640px）は件数のボタンを2列
+- 後から担当を登録: 案件の任意の項目 `assignedLate: { at: 'YYYY-MM-DD', reason, recordedBy }`。あれば印と理由を出す。11/30 に担当を入れた13件へ付ける移行スクリプト `scripts/migrate-assigned-late.mjs`（既定 dry-run・`--apply` で本番に書く・既にあれば書かない・updatedAt は変えない）。**本番には未適用**
+- 重複の候補: `duplicateCandidates(cases)`＝法人名＋事業所名（NFKC・空白除去・小文字）が同じで、アーカイブでない案件が2件以上。同じ `quoteGroupId`（まとめ見積もり）どうしは除く。事業所名が空は対象外。既存の「重複候補」バナー（メール・電話・事業所名・`notDuplicates` で解除）とは別の、名前だけの簡易な印
+- テスト: `scripts/test-next-action.mjs`（Python を同じ入力で動かした結果 `scripts/fixtures/next-action-parity.json` と全件一致・境目・重複・CSV）／`scripts/test-migrate-assigned-late.mjs`（13件・書かない条件）

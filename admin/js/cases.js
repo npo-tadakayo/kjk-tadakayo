@@ -23,6 +23,9 @@ import { serviceTypeBadge, serviceTypeOptionsHtml, planHintText, isServiceType }
 import { caseProgress, stageSince, stageDays, staleLevel, resolveStaleConfig, staleFilterMatch,
   progressDotsHtml, progressAriaLabel, statusChangePatch } from "/js/case-progress.js";
 import { orderByConsentOn } from "/js/order-consent.js"; // 「発注（承諾書）」の名前（スイッチがオンのとき）
+// 次にやること（2026-11-30）。分け方は「申し込みの整理一覧」（build_moushikomi_list.py）と同じ。出荷（shipments）を読むだけで、書き込みはしない
+import { NEXT_ACTIONS, classifyAll, countByAction, countTodoByAssignee, isTodoAction, hasAssignee,
+  assignedLateOf, duplicateCandidates, nextActionCsvRows, NEXT_ACTION_CSV_HEADERS, toCsv, todayJst } from "/js/next-action.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -95,6 +98,29 @@ function updateDeadlineBanner() {
 }
 
 let allCases = [];
+// 次にやること（2026-11-30）: 出荷の一覧と、案件ごとの分類（caseId → {key,label,todo,pastShipDate}）・重複の候補
+let allShipments = [];
+let shipmentsLoaded = false;
+let nextActions = new Map();
+let nameDups = new Map();
+function recomputeNextActions() {
+  nextActions = shipmentsLoaded ? classifyAll(allCases, allShipments, { today: todayJst() }) : new Map();
+  nameDups = duplicateCandidates(allCases);
+}
+// 「次にやること」の絞り込みの特別な値
+const NA_TODO = "__todo";      // 要対応（①〜⑦）すべて
+const NA_LATE = "__late";      // 後から担当を登録した案件
+const NA_DUP = "__dup";        // 重複の候補（同じ法人名・事業所名）
+function nextActionMatch(c, selected) {
+  if (!selected) return true;
+  if (selected === NA_LATE) return !!assignedLateOf(c);
+  if (selected === NA_DUP) return nameDups.has(c._id);
+  const r = nextActions.get(c._id);
+  if (!r) return false;
+  if (selected === NA_TODO) return isTodoAction(r.key);
+  return r.key === selected;
+}
+const NA_ORDER = Object.fromEntries(NEXT_ACTIONS.map((a, i) => [a.key, i]));
 let sortState = { field: "receivedAt", dir: "desc" };
 let myEmail = ""; // 「担当：自分」の照合に使う（ログイン中の人のアドレス）
 
@@ -116,11 +142,12 @@ function applyAreas() {
   allCases.forEach((c) => { c._area = areaOf(c, officesById); });
 }
 
-const NUMERIC_FIELDS = ["caseNumber", "status"];
+const NUMERIC_FIELDS = ["caseNumber", "status", "nextAction"];
 const AREA_FIELDS = ["prefecture", "region", "city"];
 const DATE_FIELDS = ["receivedAt", "updatedAt"];
 function sortValue(c, f) {
   if (DATE_FIELDS.includes(f)) { const v = c[f]; return v?.toMillis ? v.toMillis() : (v ? new Date(v).getTime() : 0); }
+  if (f === "nextAction") { const r = nextActions.get(c._id); return r ? NA_ORDER[r.key] : 99; }
   if (NUMERIC_FIELDS.includes(f)) return Number(c[f]) || 0;
   if (f === "source") return SOURCE_LABELS[c.source] || c.source || "";
   if (f === "referralSource") return referralLabel(c.referralSource, appSettings) || "";
@@ -162,6 +189,7 @@ function currentFilters() {
     cityFilter: document.getElementById("cityFilter")?.value || "",
     assigneeFilter: document.getElementById("assigneeFilter")?.value || "",
     staleFilter: document.getElementById("staleFilter")?.value || "",
+    nextActionFilter: document.getElementById("nextActionFilter")?.value || "",
   };
 }
 
@@ -187,7 +215,7 @@ function intentMatch(c, selected) {
   return selected === INTENT_NONE ? !c.inquiryIntent : c.inquiryIntent === selected;
 }
 function matchFilters(c, { search, statusFilter, sourceFilter, quoteFilter, intentFilter, referralFilter, lostFilter, showArchived,
-                          regionFilter, prefFilter, cityFilter, assigneeFilter }) {
+                          regionFilter, prefFilter, cityFilter, assigneeFilter, nextActionFilter }) {
   // 対象外（テスト/重複/スパム/採用しない）は既定で非表示。チェック時のみ表示。
   if (c.archived && !showArchived) return false;
   const matchSearch = !search ||
@@ -209,7 +237,8 @@ function matchFilters(c, { search, statusFilter, sourceFilter, quoteFilter, inte
     && areaMatch(a.city, cityFilter);
   return matchSearch && matchStatus && matchSource && quoteMatch(c, quoteFilter)
     && intentMatch(c, intentFilter) && matchReferral && matchLost && matchArea
-    && matchAssignee(c.assignedUserId, assigneeFilter, myEmail);
+    && matchAssignee(c.assignedUserId, assigneeFilter, myEmail)
+    && nextActionMatch(c, nextActionFilter);
 }
 
 // 地域→都道府県→市町村の順に絞り込む。上位を選ぶと、下位の選択肢は
@@ -280,7 +309,73 @@ function progressOf(c, now) {
   }
 }
 
+// ===== 次にやること（2026-11-30）: 件数の帯と絞り込みの選択肢 =====
+function renderNextActionSummary() {
+  const box = document.getElementById("nextActionSummary");
+  const sel = document.getElementById("nextActionFilter");
+  if (!box || !sel) return;
+  const active = allCases.filter((c) => !c.archived);
+  const cnt = countByAction(nextActions);
+  const todoN = NEXT_ACTIONS.filter((a) => isTodoAction(a.key)).reduce((s, a) => s + cnt[a.key], 0);
+  const lateN = active.filter((c) => assignedLateOf(c)).length;
+  const dupN = active.filter((c) => nameDups.has(c._id)).length;
+  const loading = !shipmentsLoaded;
+  const n = (k) => (loading ? "…" : k);
+  // 絞り込みの選択肢（今の値は保つ）
+  const keep = sel.value;
+  sel.innerHTML = `<option value="">次にやること（すべて）</option>`
+    + `<option value="${NA_TODO}">要対応（①〜⑦）すべて（${n(todoN)}）</option>`
+    + `<optgroup label="分類">` + NEXT_ACTIONS.map((a) => `<option value="${a.key}">${escHtml(a.label)}（${n(cnt[a.key])}）</option>`).join("") + `</optgroup>`
+    + `<optgroup label="印">`
+    + `<option value="${NA_LATE}">後から担当を登録（${lateN}）</option>`
+    + `<option value="${NA_DUP}">重複の候補（同じ法人名・事業所名）（${dupN}）</option></optgroup>`;
+  sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
+  const cur = sel.value;
+  const chip = (val, label, count, cls = "") =>
+    `<button type="button" class="na-chip ${cls}${count === 0 ? " is-zero" : ""}" data-na="${escHtml(val)}" aria-pressed="${cur === val ? "true" : "false"}">${escHtml(label)}<b>${count}</b></button>`;
+  document.getElementById("naChips").innerHTML = loading
+    ? `<span class="na-note">出荷の記録を読み込み中…</span>`
+    : chip(NA_TODO, "要対応 ①〜⑦", todoN, "is-todo")
+      + NEXT_ACTIONS.map((a) => chip(a.key, a.label, cnt[a.key], isTodoAction(a.key) ? "is-todo" : "")).join("")
+      + chip(NA_LATE, "後から担当を登録", lateN) + chip(NA_DUP, "重複の候補", dupN);
+  // 担当者別（要対応 ①〜⑦）。押すと「要対応」＋その担当で絞る。（未定）は担当：未割当
+  const ids = new Map(active.filter(hasAssignee).map((c) => [c.assignedUserName || c.assignedUserId, c.assignedUserId || ""]));
+  const asel = document.getElementById("assigneeFilter");
+  const byWho = loading ? [] : countTodoByAssignee(active, nextActions);
+  document.getElementById("naAssignees").innerHTML = byWho.length
+    ? byWho.map(([who, k]) => {
+      const id = (ids.get(who) || "").toLowerCase();
+      const val = who === "（未定）" ? "__none" : (id && id === String(myEmail || "").toLowerCase() ? "__me" : id);
+      const pressed = cur === NA_TODO && asel && asel.value === val;
+      return `<button type="button" class="na-chip is-todo" data-na-who="${escHtml(val)}" aria-pressed="${pressed ? "true" : "false"}"${val ? "" : " disabled title=\"担当の ID が無いので絞り込めません\""}>${escHtml(who)}<b>${k}</b></button>`;
+    }).join("")
+    : `<span class="na-note">${loading ? "読み込み中…" : "要対応の案件はありません"}</span>`;
+  box.style.display = "block";
+}
+
+// 次にやることの列（分類＋やること＋印）
+function nextActionCell(c) {
+  const r = nextActions.get(c._id);
+  const late = assignedLateOf(c);
+  const dup = nameDups.get(c._id);
+  let h = "";
+  if (r) {
+    h += `<span class="na-cell-label${isTodoAction(r.key) ? " is-todo" : ""}">${escHtml(r.label)}</span>`;
+    if (r.todo) h += `<div class="na-cell-todo">${escHtml(r.todo)}</div>`;
+  } else if (!c.archived) {
+    h += `<span class="na-cell-todo">${shipmentsLoaded ? "—" : "読み込み中…"}</span>`;
+  } else {
+    h += "—";
+  }
+  if (r?.pastShipDate) h += `<span class="na-mark na-mark-past">出荷日を過ぎている</span>`;
+  if (late) h += `<span class="na-mark na-mark-late" title="${escHtml(late.reason || "")}">後から担当を登録${late.at ? `（${escHtml(late.at.slice(5).replace("-", "/"))}）` : ""}</span>`
+    + (late.reason ? `<div class="na-cell-todo">理由: ${escHtml(late.reason)}</div>` : "");
+  if (dup) h += `<span class="na-mark na-mark-dup" title="同じ法人名・事業所名の案件があります。統合は案件詳細の「重複を統合」から">重複の候補 ${dup.map((n) => `#${escHtml(n)}`).join(" ")}</span>`;
+  return h;
+}
+
 function renderCases() {
+  renderNextActionSummary();
   const f = currentFilters();
   const now = new Date();
   // 件数は他の絞り込み条件に関わらず、全案件のうちの超過数（見落とし防止）
@@ -300,7 +395,7 @@ function renderCases() {
     tbody.innerHTML = ""; // 前回の行を残すと、絞り込みで0件のとき古い行がDOMに居座る
     // B1: 「条件に合致しない」と「そもそも0件」を区別
     const hasFilter = !!(f.search || f.statusFilter || f.sourceFilter || f.quoteFilter || f.intentFilter || f.referralFilter || f.lostFilter
-      || f.regionFilter || f.prefFilter || f.cityFilter || urlAssignedNone || firstContactOnly || f.staleFilter);
+      || f.regionFilter || f.prefFilter || f.cityFilter || urlAssignedNone || firstContactOnly || f.staleFilter || f.nextActionFilter);
     const msg = empty.querySelector("p");
     if (msg) msg.textContent = hasFilter
       ? "条件に合う案件がありません（検索・絞り込みを変えてみてください）"
@@ -330,6 +425,7 @@ function renderCases() {
       <td>${SOURCE_LABELS[c.source] || c.source || "—"}${intentBadge(c)}</td>
       <td>${escHtml(referralLabel(c.referralSource, appSettings)) || "—"}</td>
       <td><span class="badge badge-${c.status}"${Number(c.status) === LOST ? ` title="失注の理由: ${escHtml(lostReasonLabel(c))}${c.lostReasonNote ? `（${escHtml(c.lostReasonNote)}）` : ""}"` : ""}>${STATUS_LABELS[c.status] || "—"}</span>${Number(c.status) === LOST ? `<div style="font-size:11px;color:var(--color-ink-muted);margin-top:2px">${escHtml(lostReasonLabel(c))}</div>` : ""}${over > 0 ? ` <span style="display:inline-block;font-size:11px;font-weight:700;color:#fff;background:#c02828;border-radius:10px;padding:1px 8px;white-space:nowrap" title="申込から${FIRST_CONTACT_LIMIT}営業日を超えています">初期連絡 超過${over}日</span>` : ""}${progressDotsHtml(pg.p, pg.days, pg.level, pg.cfg)}</td>
+      <td class="col-next">${nextActionCell(c)}</td>
       <td>${escHtml(c.assignedUserName || "未割当")}</td>
       <td>${c.visitDate ? escHtml(visitFull(c.visitDate, c.visitTimeFrom)) : "—"}</td>
       <td>${formatDate(c.receivedAt)}</td>
@@ -442,6 +538,24 @@ document.addEventListener("keydown", (e) => {
 function getFilteredCases() {
   const f = currentFilters();
   return allCases.filter((c) => matchFilters(c, f));
+}
+
+// 次にやることの CSV（2026-11-30）: 画面に出ている（絞り込んだ）案件を、表示の並びのまま出す
+function exportNextActionCsv() {
+  if (!shipmentsLoaded) { toast("出荷の記録を読み込み中です。少し待ってからもう一度押してください"); return; }
+  const f = currentFilters();
+  const now = new Date();
+  const rows = sortCases(allCases.filter((c) => matchFilters(c, f) && matchAssignedNone(c)
+    && (!firstContactOnly || firstContactOver(c, now) > 0)
+    && (!f.staleFilter || (!c.archived && staleFilterMatch(progressOf(c, now).level, f.staleFilter)))));
+  if (rows.length === 0) { toast("出力対象の案件がありません"); return; }
+  const csv = toCsv(NEXT_ACTION_CSV_HEADERS, nextActionCsvRows(rows, nextActions, { statusLabels: STATUS_LABELS, dups: nameDups }));
+  const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = `次にやること_${todayJst().replace(/-/g, "")}.csv`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 function csvCell(v) {
@@ -617,6 +731,28 @@ onAuthStateChanged(auth, async (user) => {
   document.getElementById("prefFilter")?.addEventListener("change", () => { populateAreaFilters(); renderCases(); });
   document.getElementById("cityFilter")?.addEventListener("change", renderCases);
   document.getElementById("exportCsvBtn").addEventListener("click", exportCsv);
+  document.getElementById("exportNextCsvBtn")?.addEventListener("click", exportNextActionCsv);
+  // 次にやること（2026-11-30）: 絞り込みのセレクトと、件数の帯のボタン
+  const naSel = document.getElementById("nextActionFilter");
+  const urlNext = urlParams.get("next");
+  naSel?.addEventListener("change", renderCases);
+  document.getElementById("nextActionSummary")?.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-na], button[data-na-who]");
+    if (!b || !naSel) return;
+    if (b.dataset.na !== undefined) {
+      const v = b.dataset.na;
+      const opt = [...naSel.options].find((o) => o.value === v);
+      naSel.value = naSel.value === v || !opt ? "" : v; // もう一度押すと解除
+    } else {
+      const asel = document.getElementById("assigneeFilter");
+      const v = b.dataset.naWho;
+      const same = naSel.value === NA_TODO && asel.value === v;
+      naSel.value = same ? "" : NA_TODO;
+      if (![...asel.options].some((o) => o.value === v)) return;
+      asel.value = same ? "" : v; asel.dataset.pref = asel.value; savePref("cases.assignee", asel.value);
+    }
+    renderCases();
+  });
   document.getElementById("dupCheckBtn")?.addEventListener("click", openDupModal);
   document.getElementById("dupModalClose")?.addEventListener("click", closeDupModal);
   document.getElementById("dupModal")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeDupModal(); });
@@ -682,9 +818,22 @@ onAuthStateChanged(auth, async (user) => {
     if (allCases.length) { applyAreas(); populateAreaFilters(); renderCases(); }
   });
 
+  // 出荷（次にやることの分類に使う。読むだけ・2026-11-30）。読めなくても一覧は出す
+  onSnapshot(collection(db, "shipments"), (snap) => {
+    allShipments = snap.docs.map((d) => ({ _id: d.id, ...d.data() }));
+    shipmentsLoaded = true;
+    recomputeNextActions();
+    if (allCases.length) renderCases();
+  }, (e) => {
+    console.warn("出荷を読めませんでした（次にやることは出せません）", e);
+  });
+  // ?next=<分類> で開いたら、その分類で絞り込む（ホーム等からのリンク用）
+  if (urlNext && naSel) { naSel.innerHTML += `<option value="${escHtml(urlNext)}"></option>`; naSel.value = urlNext; }
+
   const q = query(collection(db, "cases"), orderBy("receivedAt", "desc"));
   onSnapshot(q, (snap) => {
     allCases = snap.docs.map((d) => ({ _id: d.id, ...d.data() }));
+    recomputeNextActions();
     fillAssigneeSelect(assigneeSel, allCases, myEmail);
     applyAreas();
     populateAreaFilters();
