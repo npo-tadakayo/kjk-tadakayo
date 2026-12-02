@@ -124,11 +124,12 @@ tr.total td.red{color:var(--red)}
 const footer = () => `<div class="footer"><span>NPO法人タダカヨ　介護情報基盤 伴走支援事業　｜　${esc(input.corpName)} 様　合計お見積もりのご案内（${ymdJp(input.issuedAt)}）</span><span class="pn">@@PN@@</span></div>`;
 
 // ---- 事業所が多いときのページ分け（2026-12-02）----
-// 要旨ページ（2枚目）の表に1ページで収まるのは3事業所まで、7枚目の添付書類の表は8事業所まで（13事業所で実測）。
-// それを超えると .slide の overflow:hidden で行が切れて消えるため、内訳を別ページに分ける。
+// 要旨のページの表に1ページで収まるのは3事業所まで（13事業所で実測）。確認事項のページの添付書類の表は、
+// 事業所名が20字前後で2行に折り返すと6事業所ではみ出すため5事業所まで。
+// それを超えると .slide の overflow:hidden で行が切れて消えるため、内訳を別ページに分ける（内訳ページが入ると何枚目かはずれる）。
 const SUMMARY_MAX = 3;      // 要旨ページに内訳表をそのまま載せる上限
 const DETAIL_PER_PAGE = 9;  // 内訳ページ1枚あたりの上限（均等に割る）
-const ATTACH_MAX = 8;       // 7枚目に見積番号の表を載せる上限
+const ATTACH_MAX = 5;       // 確認事項のページに見積番号の表を載せる上限（長い名前でも収まる件数）
 const splitDetail = n > SUMMARY_MAX;
 const officeRow = (r, i) => `
   <tr>
@@ -186,7 +187,7 @@ const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>
 
 <!-- 2 要旨 -->
 <section class="slide">
-  <h2 class="title">ご提案の要旨　—　この1枚でご判断いただけます</h2>
+  <h2 class="title">ご提案の要旨　—　${splitDetail ? "まずはこのページで全体像を" : "この1枚でご判断いただけます"}</h2>
   <p class="lead">${n}事業所のカードリーダー導入と伴走支援を、国の「介護情報基盤 助成金」を使って進めます。${zeroAll ? "<strong style='color:var(--red)'>助成金の上限内に収めたため、法人さまの自己負担は ¥0 です。</strong>" : "助成金の対象外となる台数分のみ、法人さまのご負担となります。"}</p>
   <div class="kv" style="margin-bottom:5mm">
     <div class="card"><div class="lbl">お見積合計（税込）</div><div class="val ink">${yen(T.total)}</div><div class="sub">機器 ${yen(T.dev)} ＋ 接続サポート等経費（伴走支援費）${yen(T.fee)}${T.disc ? ` − 調整 ${yen(T.disc)}` : ""}</div></div>
@@ -201,7 +202,7 @@ const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>
     </tbody>
   </table>
   <p class="note" style="margin-top:2mm">※ 金額はすべて消費税10%を含む税込です。助成金の額は各事業所が申請要件を満たし、審査で認められた場合の見込みです。${splitDetail ? "事業所ごとの内訳は次のページ、" : ""}詳細は添付の見積書（事業所ごと）をご覧ください。</p>
-  <div class="callout" style="margin-top:3.5mm"><strong>ご決裁いただきたいこと</strong>　① 上記${n}事業所の伴走支援（添付見積書）のお申し込み　② お支払い方法の選択（伴走支援後のお支払い／前払い）　③ 各事業所での助成金申請の実施</div>
+  <div class="callout" style="margin-top:3.5mm"><strong>ご決裁いただきたいこと</strong>　① ${splitDetail ? "内訳" : "上記"}の${n}事業所の伴走支援（添付見積書）のお申し込み　② お支払い方法の選択（伴走支援後のお支払い／前払い）　③ 各事業所での助成金申請の実施</div>
   ${footer()}
 </section>
 
