@@ -121,9 +121,17 @@ tr.total td.red{color:var(--red)}
 .hd .n{font-family:"Noto Sans JP";font-size:26pt;font-weight:900;color:var(--red);line-height:1}
 `;
 
-const footer = (i) => `<div class="footer"><span>NPO法人タダカヨ　介護情報基盤 伴走支援事業　｜　${esc(input.corpName)} 様　合計お見積もりのご案内（${ymdJp(input.issuedAt)}）</span><span class="pn">${i} / 8</span></div>`;
+const footer = () => `<div class="footer"><span>NPO法人タダカヨ　介護情報基盤 伴走支援事業　｜　${esc(input.corpName)} 様　合計お見積もりのご案内（${ymdJp(input.issuedAt)}）</span><span class="pn">@@PN@@</span></div>`;
 
-const officeRows = rows.map((r, i) => `
+// ---- 事業所が多いときのページ分け（2026-12-02）----
+// 要旨のページの表に1ページで収まるのは3事業所まで（13事業所で実測）。確認事項のページの添付書類の表は、
+// 事業所名が20字前後で2行に折り返すと6事業所ではみ出すため5事業所まで。
+// それを超えると .slide の overflow:hidden で行が切れて消えるため、内訳を別ページに分ける（内訳ページが入ると何枚目かはずれる）。
+const SUMMARY_MAX = 3;      // 要旨ページに内訳表をそのまま載せる上限
+const DETAIL_PER_PAGE = 9;  // 内訳ページ1枚あたりの上限（均等に割る）
+const ATTACH_MAX = 5;       // 確認事項のページに見積番号の表を載せる上限（長い名前でも収まる件数）
+const splitDetail = n > SUMMARY_MAX;
+const officeRow = (r, i) => `
   <tr>
     <td>${i + 1}</td>
     <td><b>${esc(r.name)}</b><br><span style="font-size:8.3pt;color:var(--muted)">${esc(r.service)}　／　${esc(r.estNo)}${r.version > 1 ? `（第${r.version}版）` : ""}</span></td>
@@ -132,7 +140,25 @@ const officeRows = rows.map((r, i) => `
     <td class="num">${yen(r.a.totalIncl)}</td>
     <td class="num">−${yen(r.a.grantAmt)}</td>
     <td class="num" style="font-weight:700;${r.a.selfPay === 0 ? "color:var(--red)" : ""}">${yen(r.a.selfPay)}</td>
-  </tr>`).join("");
+  </tr>`;
+const officeRows = rows.map(officeRow).join("");
+const thead = `<thead><tr><th style="width:6mm">#</th><th>事業所（サービス種別／見積番号）</th><th style="width:26mm">助成区分</th><th class="num" style="width:26mm">台数</th><th class="num" style="width:26mm">見積額</th><th class="num" style="width:26mm">助成金</th><th class="num" style="width:26mm">ご負担額</th></tr></thead>`;
+const totalRow = `<tr class="total"><td></td><td>合計（${n}事業所）</td><td></td><td class="num">${T.units}台</td><td class="num">${yen(T.total)}</td><td class="num">−${yen(T.grant)}</td><td class="num red">${yen(T.self)}</td></tr>`;
+const detailPages = (() => {
+  if (!splitDetail) return [];
+  const pages = Math.ceil(n / DETAIL_PER_PAGE), per = Math.ceil(n / pages), out = [];
+  for (let p = 0; p < pages; p++) {
+    const chunk = rows.slice(p * per, (p + 1) * per), last = p === pages - 1;
+    out.push(`
+<section class="slide">
+  <h2 class="title">事業所ごとの内訳（${n}事業所${pages > 1 ? `　${p + 1}/${pages}` : ""}）</h2>
+  <table>${thead}<tbody>${chunk.map((r, i) => officeRow(r, p * per + i)).join("")}${last ? totalRow : ""}</tbody></table>
+  ${last ? `<p class="note" style="margin-top:2mm">※ 金額はすべて消費税10%を含む税込です。助成金の額は各事業所が申請要件を満たし、審査で認められた場合の見込みです。</p>` : `<p class="note" style="margin-top:2mm">（次のページに続きます）</p>`}
+  ${footer()}
+</section>`);
+  }
+  return out;
+})();
 
 const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>${esc(input.corpName)} 様 合計お見積もりのご案内</title><style>${css}</style></head><body>
 
@@ -161,7 +187,7 @@ const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>
 
 <!-- 2 要旨 -->
 <section class="slide">
-  <h2 class="title">ご提案の要旨　—　この1枚でご判断いただけます</h2>
+  <h2 class="title">ご提案の要旨　—　${splitDetail ? "まずはこのページで全体像を" : "この1枚でご判断いただけます"}</h2>
   <p class="lead">${n}事業所のカードリーダー導入と伴走支援を、国の「介護情報基盤 助成金」を使って進めます。${zeroAll ? "<strong style='color:var(--red)'>助成金の上限内に収めたため、法人さまの自己負担は ¥0 です。</strong>" : "助成金の対象外となる台数分のみ、法人さまのご負担となります。"}</p>
   <div class="kv" style="margin-bottom:5mm">
     <div class="card"><div class="lbl">お見積合計（税込）</div><div class="val ink">${yen(T.total)}</div><div class="sub">機器 ${yen(T.dev)} ＋ 接続サポート等経費（伴走支援費）${yen(T.fee)}${T.disc ? ` − 調整 ${yen(T.disc)}` : ""}</div></div>
@@ -170,15 +196,17 @@ const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>
     <div class="card"><div class="lbl">助成金の申請期限</div><div class="val ink" style="font-size:15pt;padding-top:1.5mm">2027年<br>3月12日</div><div class="sub">令和8年度・2026年5月7日受付開始</div></div>
   </div>
   <table>
-    <thead><tr><th style="width:6mm">#</th><th>事業所（サービス種別／見積番号）</th><th style="width:26mm">助成区分</th><th class="num" style="width:26mm">台数</th><th class="num" style="width:26mm">見積額</th><th class="num" style="width:26mm">助成金</th><th class="num" style="width:26mm">ご負担額</th></tr></thead>
-    <tbody>${officeRows}
-      <tr class="total"><td></td><td>合計（${n}事業所）</td><td></td><td class="num">${T.units}台</td><td class="num">${yen(T.total)}</td><td class="num">−${yen(T.grant)}</td><td class="num red">${yen(T.self)}</td></tr>
+    ${thead}
+    <tbody>${splitDetail ? "" : officeRows}
+      ${totalRow}
     </tbody>
   </table>
-  <p class="note" style="margin-top:2mm">※ 金額はすべて消費税10%を含む税込です。助成金の額は各事業所が申請要件を満たし、審査で認められた場合の見込みです。詳細は添付の見積書（事業所ごと）をご覧ください。</p>
-  <div class="callout" style="margin-top:3.5mm"><strong>ご決裁いただきたいこと</strong>　① 上記${n}事業所の伴走支援（添付見積書）のお申し込み　② お支払い方法の選択（伴走支援後のお支払い／前払い）　③ 各事業所での助成金申請の実施</div>
-  ${footer(2)}
+  <p class="note" style="margin-top:2mm">※ 金額はすべて消費税10%を含む税込です。助成金の額は各事業所が申請要件を満たし、審査で認められた場合の見込みです。${splitDetail ? "事業所ごとの内訳は次のページ、" : ""}詳細は添付の見積書（事業所ごと）をご覧ください。</p>
+  <div class="callout" style="margin-top:3.5mm"><strong>ご決裁いただきたいこと</strong>　① ${splitDetail ? "内訳" : "上記"}の${n}事業所の伴走支援（添付見積書）のお申し込み　② お支払い方法の選択（伴走支援後のお支払い／前払い）　③ 各事業所での助成金申請の実施</div>
+  ${footer()}
 </section>
+
+${detailPages.join("")}
 
 <!-- 3 なぜ今か -->
 <section class="slide">
@@ -193,7 +221,7 @@ const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>
     <img src="${CHARA(4)}" alt="" style="height:44mm">
     <div class="spk" style="position:static;max-width:none;flex:1">「うちの事業所は対象？」「どの機種を何台？」——そこからご一緒します。助成金の区分・台数・申請の手順まで、添付の見積書と合わせてこの資料でご確認いただけるようにまとめました。</div>
   </div>
-  ${footer(3)}
+  ${footer()}
 </section>
 
 <!-- 4 ご提供内容 -->
@@ -217,7 +245,7 @@ const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>
       <div class="card"><h3 style="color:#333">事業所さまにお願いすること</h3><ul style="padding-left:5mm;font-size:10pt;line-height:1.7"><li>介護情報基盤ポータルの利用登録（事業所名義）</li><li>助成金の<b>申請者は事業所さま</b>です（タダカヨは支援を行い、代行はいたしません）</li><li>領収書・請求書の保管（申請に使います）</li><li>セットアップ当日の担当者さまの同席（90〜120分）</li></ul></div>
     </div>
   </div>
-  ${footer(4)}
+  ${footer()}
 </section>
 
 <!-- 5 費用の仕組み -->
@@ -251,7 +279,7 @@ const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>
       </ul>
     </div>
   </div>
-  ${footer(5)}
+  ${footer()}
 </section>
 
 <!-- 6 流れ -->
@@ -274,7 +302,7 @@ const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>
     <div class="m"><b>審査（翌月）</b>国保中央会が要件を確認</div>
     <div class="m"><b>振込（翌々月）</b>助成金が事業所口座へ。立て替え期間は約2か月</div>
   </div>
-  ${footer(6)}
+  ${footer()}
 </section>
 
 <!-- 7 確認事項 -->
@@ -288,19 +316,19 @@ const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>
       <li><span><b>お支払い方法を選べます。</b>伴走支援後のお支払い、または前払い。前払いの場合はセットアップ当日にその場で申請支援まで進められます。</span></li>
       <li><span><b>助成金は事業所の指定口座へ、申請の翌々月に振り込まれます。</b>お支払いから約2か月の立て替えが生じます。</span></li>
       <li><span><b>セットアップ当日に必要なもの：</b>電子請求受付システムのID・パスワード、介護情報基盤ポータルの利用登録、担当者さまの同席（90〜120分）、カードリーダーを接続する端末。</span></li>
-      <li><span><b>個人情報の取扱い：</b>ご提供いただく情報は本事業の連絡・機器のお届け・申請支援にのみ使用します（タダカヨはプライバシーマーク取得法人です）。</span></li>
+      <li><span><b>個人情報の取扱い：</b>ご提供いただく情報は本事業の連絡・機器のお届け・申請支援にのみ使用します。</span></li>
     </ul>
     <div>
       <div class="card pink" style="margin-bottom:4mm"><h3>添付書類</h3>
-        <table style="font-size:9.3pt"><thead><tr><th>見積番号</th><th>事業所</th><th class="num">ご負担額</th></tr></thead><tbody>
+        ${n > ATTACH_MAX ? `<p style="font-size:10.3pt;line-height:1.8">事業所ごとの見積書 <b>${n}通</b>（見積番号・ご負担額は「事業所ごとの内訳」のページに記載しています）</p>` : `<table style="font-size:9.3pt"><thead><tr><th>見積番号</th><th>事業所</th><th class="num">ご負担額</th></tr></thead><tbody>
         ${rows.map((r) => `<tr><td>${esc(r.estNo)}</td><td>${esc(r.name)}</td><td class="num">${yen(r.a.selfPay)}</td></tr>`).join("")}
-        </tbody></table>
+        </tbody></table>`}
         <p class="note" style="margin-top:2mm">本資料のあとに、事業所ごとの見積書 ${n}通が続きます。</p>
       </div>
       <div class="card"><h3 style="color:#333">お問い合わせ</h3><p style="font-size:10pt;line-height:1.8">NPO法人タダカヨ　介護情報基盤 伴走支援事業<br>担当: ${esc(input.staff || "佐藤拡史")}<br>TEL 050-8894-9502　／　kjk@tadakayo.jp<br>https://kjk.tadakayo.jp</p></div>
     </div>
   </div>
-  ${footer(7)}
+  ${footer()}
 </section>
 
 <!-- 8 締め -->
@@ -318,9 +346,12 @@ const html = `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>
     </div>
     <div style="text-align:center"><img src="${CHARA(11)}" alt="" style="height:120mm"></div>
   </div>
-  ${footer(8)}
+  ${footer()}
 </section>
 </body></html>`;
 
-fs.writeFileSync(outPath, html);
+const totalPages = (html.match(/@@PN@@/g) || []).length + 1; // +1 = 表紙（フッターなし）
+let pn = 1;
+const out = html.replace(/@@PN@@/g, () => `${++pn} / ${totalPages}`);
+fs.writeFileSync(outPath, out);
 console.log(`wrote ${outPath}  offices=${n} total=${yen(T.total)} grant=${yen(T.grant)} self=${yen(T.self)}`);
