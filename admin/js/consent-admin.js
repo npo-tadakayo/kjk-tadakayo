@@ -21,7 +21,9 @@ import { isPracticeMode } from "/js/mode.js";
 // ここで発行する「伴走支援だけの承諾書」は v1.1 のまま（2026-11-12）。発注書を兼ねる v1.2 はサーバーが受注確定と同時に作る
 // （consentRequests の kind:"order"）。発注の承諾書がある案件では、このカードはその承諾書を「署名済み」として出す。
 import { SUPPORT_CONSENT_DOCUMENT as CONSENT_DOCUMENT } from "/js/consent-document.js";
-import { isOrderConsent, orderConsentLine, ORDER_RECEIVED_VIA } from "/js/order-consent.js";
+import { isOrderConsent, orderConsentLine, ORDER_RECEIVED_VIA, supportConsentBlocked,
+  SUPPORT_CONSENT_BEFORE_ORDER_TEXT, SUPPORT_CONSENT_PENDING_BEFORE_ORDER_TEXT,
+  SUPPORT_CONSENT_SIGNED_BEFORE_ORDER_TEXT, SUPPORT_CONSENT_BLOCKED_ALERT } from "/js/order-consent.js";
 import { bindMailSend, restoreUnloadGuard, reconcilePending } from "/js/mail-send-guard.js";
 import { PENDING_RELEASED_CARD_TEXT, PENDING_RELEASED_LOGGED_CARD_TEXT, PENDING_TL_KEPT_CARD_TEXT } from "/js/record-gaps-case.js";
 
@@ -76,6 +78,12 @@ async function reload() {
 }
 
 // この案件の未署名の依頼ID（記録待ちの書き込み先の照合に使う。署名済み・取り消し済みは入れない）
+// 受注前の案件では、ここから伴走支援だけの承諾書を出さない（署名は発注の承諾書の1回だけ・2026-12-02）
+function beforeOrderBlocked() {
+  const on = typeof ctx?.orderByConsent === "function" && ctx.orderByConsent();
+  return supportConsentBlocked({ orderByConsent: on, caseData: ctx?.getCase?.() });
+}
+
 function pendingReqIds() {
   return requests.filter((x) => x.status === "pending").map((x) => x._id);
 }
@@ -139,7 +147,13 @@ function render() {
 
   let bodyHtml = "";
   // 承諾書のサイン＝発注のスイッチがオンで、まだ発注の承諾書が無い案件: 新しい流れの案内を1行（ボタンは移行中の案件のために残す）
-  const orderNote = (!r || r.status !== "signed") && typeof ctx.orderByConsent === "function" && ctx.orderByConsent()
+  const blocked = beforeOrderBlocked();
+  const warnBox = (text) => `<p role="status" style="font-size:12.5px;color:#8a5a1f;background:#FBF3E4;border-radius:8px;padding:8px 10px;margin:0 0 10px">
+        <i class="ti ti-alert-triangle" aria-hidden="true"></i> ${esc(text)}</p>`;
+  const orderNote = blocked
+    ? (r && r.status === "pending" ? warnBox(SUPPORT_CONSENT_PENDING_BEFORE_ORDER_TEXT)
+      : r && r.status === "signed" && !isOrderConsent(r) ? warnBox(SUPPORT_CONSENT_SIGNED_BEFORE_ORDER_TEXT) : "")
+    : (!r || r.status !== "signed") && typeof ctx.orderByConsent === "function" && ctx.orderByConsent()
     ? `<p style="font-size:12.5px;color:#2F5878;background:#E9EEF5;border-radius:8px;padding:8px 10px;margin:0 0 10px">
         新しい流れでは、承諾書（発注書を兼ねます）は見積もりの承諾のときにいただきます（対応記録タブの見積もりの「承諾書を印刷」）。
         ここからの署名依頼は、承諾書なしで受注確定になっている案件のためのものです。</p>`
@@ -157,6 +171,9 @@ function render() {
           <a class="btn btn-secondary" href="${esc(url)}" data-tip="発注の承諾書（署名済み）を新しいタブで開きます。印刷もできます。データは変わりません。" target="_blank" rel="noopener"><i class="ti ti-external-link" aria-hidden="true"></i> 承諾書を開く</a>
         </div>
       </div>`;
+  } else if (!r && blocked) {
+    bodyHtml = `
+      <p style="font-size:13px;color:#2F5878;background:#E9EEF5;border-radius:8px;padding:10px 12px;margin:0">${esc(SUPPORT_CONSENT_BEFORE_ORDER_TEXT)}</p>`;
   } else if (!r) {
     bodyHtml = `
       <p style="font-size:13px;color:var(--color-ink-muted);margin:0 0 12px">
@@ -204,7 +221,7 @@ function render() {
       <div class="card-header" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <span style="font-weight:600;font-size:14px">伴走支援承諾書</span>
         ${statusBadge(r)}
-        <span style="margin-left:auto;font-size:11.5px;color:var(--color-ink-muted)">署名をいただいてから伴走支援を始めます</span>
+        <span style="margin-left:auto;font-size:11.5px;color:var(--color-ink-muted)">${blocked ? "受注前は、見積もりカードの発注の承諾書で署名をいただきます" : "署名をいただいてから伴走支援を始めます"}</span>
       </div>
       <div class="card-body">${pendingNotice
         ? `<div role="status" style="font-size:12.5px;color:var(--color-warning,#B45309);background:#FBF3E4;border-radius:8px;padding:8px 10px;margin-bottom:10px">${esc(pendingNotice)}${pendingTlRetry ? ` <button class="btn btn-secondary btn-sm" id="consentTlRetryBtn" data-tip="メールは送らずに、対応記録だけをもう一度保存します。" style="margin-left:6px"><i class="ti ti-refresh" aria-hidden="true"></i> 記録だけやり直す</button>` : ""}</div>`
@@ -244,6 +261,7 @@ function wire(r, url) {
 async function issue() {
   const btn = document.getElementById("consentIssueBtn");
   if (btn?.disabled) return;
+  if (beforeOrderBlocked()) { alert(SUPPORT_CONSENT_BLOCKED_ALERT); return; }
   if (btn) btn.disabled = true;
   try {
   const c = ctx.getCase();
@@ -269,6 +287,7 @@ async function issue() {
 async function recordPaper() {
   const btn = document.getElementById("consentPaperBtn");
   if (btn?.disabled) return;
+  if (beforeOrderBlocked()) { alert(SUPPORT_CONSENT_BLOCKED_ALERT); return; }
   const c = ctx.getCase();
   const name = prompt("紙の承諾書に署名した確認者のお名前を入力してください", c.contactName || "");
   if (!name || !name.trim()) return;
