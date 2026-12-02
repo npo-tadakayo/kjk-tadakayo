@@ -23,7 +23,7 @@ import { buildContactUpdate, contactChangeActivity, quoteNeedsEmailFix } from "/
 import { initSupportChecklist } from "/js/support-checklist.js";
 import { dateDefault, resolveTab, activityRefLink, sessionAnchorId } from "/js/onsite-record.js";
 import { trackUnsaved, unsavedSpanHtml, discardUnsaved } from "/js/save-mode.js";
-import { initConsentCard } from "/js/consent-admin.js";
+import { initConsentCard, refreshConsentCard } from "/js/consent-admin.js";
 import { initPreGuideCard } from "/js/pre-guide.js";
 import { shouldAskSupportDone, supportDoneAskText, SUPPORT_DONE_STATUS } from "/js/record-gaps-case.js";
 import { sendResultOf, caseMailActivityOf, freeMailRecordRetryText } from "/js/record-gaps-case.js"; // メール送信の返事（2026-11-12）
@@ -2347,6 +2347,7 @@ onAuthStateChanged(auth, async (user) => {
     applyStatusGuard(currentCase);
     renderLostReason(currentCase);
     renderNextStep(); // 次の一手を即座に更新
+    refreshConsentCard(); // 事前確認タブの承諾書カード（受注前かどうかで出すボタンが変わる・2026-12-02）
     showToast(`ステータスを「${STATUS_LABELS[e.target.value]}」に変更しました`);
   });
 

@@ -42,7 +42,11 @@ t("結線: カードは受注前に署名ボタンを出さず、発行・紙の
   const src = readFileSync(root + "admin/js/consent-admin.js", "utf8");
   assert.match(src, /supportConsentBlocked\(/);
   assert.match(src, /} else if \(!r && blocked\) {/);
-  const guards = src.match(/if \(beforeOrderBlocked\(\)\) { alert\(SUPPORT_CONSENT_BLOCKED_ALERT\); return; }/g) || [];
-  assert.equal(guards.length, 2, "issue と recordPaper の両方に止めが要る");
+  const guards = src.match(/if \(beforeOrderBlocked\(\)\) { (e\.preventDefault\(\); )?alert\(SUPPORT_CONSENT_BLOCKED_ALERT\); return; }/g) || [];
+  assert.equal(guards.length, 5, "発行・紙の記録・メール・二次元バーコード・署名ページの5つに止めが要る");
+  assert.match(src, /} else if \(r\.status === "pending" && blocked\) {/, "受注前の署名待ちは取り消しだけ");
+  assert.match(src, /export function refreshConsentCard\(\)/);
+  const cd = readFileSync(root + "admin/js/case-detail.js", "utf8");
+  assert.match(cd, /refreshConsentCard\(\); \/\/ 事前確認タブの承諾書カード/, "手で状態を変えたらカードを描き直す");
 });
 console.log(`OK ${n} 件`);

@@ -77,13 +77,13 @@ async function reload() {
   render();
 }
 
-// この案件の未署名の依頼ID（記録待ちの書き込み先の照合に使う。署名済み・取り消し済みは入れない）
 // 受注前の案件では、ここから伴走支援だけの承諾書を出さない（署名は発注の承諾書の1回だけ・2026-12-02）
 function beforeOrderBlocked() {
   const on = typeof ctx?.orderByConsent === "function" && ctx.orderByConsent();
   return supportConsentBlocked({ orderByConsent: on, caseData: ctx?.getCase?.() });
 }
 
+// この案件の未署名の依頼ID（記録待ちの書き込み先の照合に使う。署名済み・取り消し済みは入れない）
 function pendingReqIds() {
   return requests.filter((x) => x.status === "pending").map((x) => x._id);
 }
@@ -183,6 +183,12 @@ function render() {
         <button class="btn btn-primary" id="consentIssueBtn" data-tip="署名ページのアドレスを発行します。発行しただけでは事業所へ届きません（メール・二次元バーコード・署名ページで渡します）。"><i class="ti ti-signature" aria-hidden="true"></i> 署名を依頼する</button>
         <button class="btn btn-secondary" id="consentPaperBtn" data-tip="紙で署名をもらったことを記録します。確認者のお名前と署名日を聞かれます。"><i class="ti ti-file-text" aria-hidden="true"></i> 紙で取得済みを記録</button>
       </div>`;
+  } else if (r.status === "pending" && blocked) {
+    // 受注前は、署名待ちの伴走支援だけの承諾書を事業所へ渡す手段（メール・二次元バーコード・署名ページ・URL）を出さない。取り消しだけ
+    bodyHtml = `
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-secondary" id="consentCancelBtn" data-tip="この署名依頼を取り消します。送ったアドレスは開けなくなり、元に戻せません。押すと確認が出ます。" style="color:var(--color-danger)">依頼を取り消す</button>
+      </div>`;
   } else if (r.status === "pending") {
     bodyHtml = `
       <div style="display:flex;flex-direction:column;gap:10px">
@@ -246,9 +252,12 @@ function wire(r, url) {
     try { await navigator.clipboard.writeText(url); ctx.toast("署名ページのURLをコピーしました"); }
     catch { const box = document.getElementById("consentUrlBox"); if (box) { box.select(); document.execCommand("copy"); ctx.toast("URLをコピーしました"); } }
   });
-  on("consentQrBtn", () => { openedQrToken = openedQrToken === r._id ? null : r._id; render(); if (openedQrToken) markHandout(r, "qr"); });
-  on("consentOpenLink", () => markHandout(r, "link"));
-  on("consentMailBtn", () => openMailModal(r, url));
+  on("consentQrBtn", () => { if (beforeOrderBlocked()) { alert(SUPPORT_CONSENT_BLOCKED_ALERT); return; } openedQrToken = openedQrToken === r._id ? null : r._id; render(); if (openedQrToken) markHandout(r, "qr"); });
+  on("consentOpenLink", (e) => {
+    if (beforeOrderBlocked()) { e.preventDefault(); alert(SUPPORT_CONSENT_BLOCKED_ALERT); return; }
+    markHandout(r, "link");
+  });
+  on("consentMailBtn", () => { if (beforeOrderBlocked()) { alert(SUPPORT_CONSENT_BLOCKED_ALERT); return; } openMailModal(r, url); });
   on("consentCancelBtn", async () => {
     if (!confirm("この署名依頼を取り消します。送付済みのURLは開けなくなります。よろしいですか？")) return;
     await updateDoc(doc(ctx.db, "consentRequests", r._id), { status: "canceled", canceledAt: serverTimestamp(), canceledBy: ctx.userName });
@@ -392,6 +401,11 @@ function openMailModal(r, url) {
 }
 
 // ---- 初期化（case-detail.js から呼ぶ）----
+/** 案件の状態が画面の中で変わったとき（手で状態を変えたとき）に、カードを描き直す（2026-12-02） */
+export function refreshConsentCard() {
+  if (ctx && document.getElementById("consentCard")) render();
+}
+
 export async function initConsentCard(options) {
   ctx = options;
   const pre = document.getElementById("tab-pre");
