@@ -60,6 +60,30 @@ export function blockedStatusOptions({ from, orderByConsent, isAdmin, caseData }
   return isBeforeOrder(from, caseData) ? [...ORDER_GATED_TO] : [];
 }
 
+// ===== 事前確認タブの「伴走支援だけの承諾書」（2026-12-02）=====
+// 新しい流れでは、署名は発注の承諾書（伴走支援および機器購入・発注書を兼ねる）の1回だけ。
+// 受注前の案件で伴走支援だけの承諾書に署名をもらっても受注にはならず、発注の承諾書をもう一度もらうことになる
+// （#556 で起きた取り違え）。受注前の案件では、事前確認タブから伴走支援だけの承諾書を出せなくする。
+// 承諾書なしで受注確定になっている移行中の案件（3 以上）は今までどおり出せる。
+export const SUPPORT_CONSENT_BEFORE_ORDER_TEXT =
+  "この案件はまだ受注前です。承諾書は、見積もりの承諾（発注）のときに「発注の承諾書」で1回だけいただきます"
+  + "（伴走支援の承諾も兼ねます）。対応記録タブの見積もりカードの「承諾書を印刷」か、事業所に見積もりページの"
+  + "「この内容で発注へ進む」から署名してもらってください。";
+export const SUPPORT_CONSENT_PENDING_BEFORE_ORDER_TEXT =
+  "この署名依頼は伴走支援だけの承諾書で、署名をもらっても受注にはなりません。"
+  + "依頼を取り消して、見積もりカードの「承諾書を印刷」（発注の承諾書）に切り替えてください。";
+export const SUPPORT_CONSENT_SIGNED_BEFORE_ORDER_TEXT =
+  "署名済みですが、これは伴走支援だけの承諾書なので受注にはなりません。"
+  + "見積もりカードの「承諾書を印刷」で発注の承諾書をいただくと、受注確定になります。";
+export const SUPPORT_CONSENT_BLOCKED_ALERT =
+  "受注前の案件では、ここから承諾書を出せません。見積もりカードの「承諾書を印刷」（発注の承諾書）を使ってください。";
+
+/** 事前確認タブから伴走支援だけの承諾書を出せなくするか（スイッチがオンで、受注前の案件のとき） */
+export function supportConsentBlocked({ orderByConsent, caseData } = {}) {
+  if (!orderByConsent || !caseData) return false;
+  return isBeforeOrder(caseData.status, caseData);
+}
+
 /** 管理者の例外のとき、対応記録に足す1行 */
 export function manualStatusNote(reason) {
   return `手動で状態を変更（理由: ${String(reason || "").trim()}）`;
