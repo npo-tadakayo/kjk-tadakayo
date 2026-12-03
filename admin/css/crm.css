@@ -1298,3 +1298,24 @@ th.sortable .sort-ind { font-size: 10px; color: var(--color-primary); }
 .cp-dot.cp-lost { background: #9a9a9a; border-color: #8c8c8c; }
 .cp-days { font-size: 11px; font-weight: 600; border-radius: 8px; padding: 0 6px; }
 .cp-mini-lost { font-size: 11px; color: #4b4b4b; }
+
+/* ===== 伺える地域（都道府県の複数選択・2026-12-03）。育成コースの本人カードとユーザー管理のモーダルで共通（admin/js/service-areas.js） ===== */
+.sa-groups { display: flex; flex-direction: column; gap: 10px; }
+.sa-group { border: 1px solid var(--color-line); border-radius: var(--radius-md); padding: 8px 12px 10px; margin: 0; min-width: 0; }
+.sa-group legend { font-size: 13px; font-weight: 700; padding: 0 4px; display: flex; align-items: center; gap: 8px; }
+.sa-all { font-size: 12px; min-height: 32px; padding: 2px 10px; border: 1px solid var(--color-line); border-radius: 999px; background: #fff; color: var(--color-ink); cursor: pointer; }
+.sa-all:focus-visible { outline: 3px solid #B02626; outline-offset: 2px; }
+.sa-prefs { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.sa-pref-label { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 10px; border: 1px solid var(--color-line); border-radius: var(--radius-md); font-size: 13.5px; cursor: pointer; background: #fff; }
+.sa-pref-label input { width: 18px; height: 18px; margin: 0; }
+.sa-pref-label:has(input:checked) { background: var(--color-success-soft); border-color: var(--color-success); }
+.sa-card { background: #fff; border: 1px solid var(--color-line); border-radius: var(--radius-lg); padding: 14px 16px; margin: 0 0 16px; }
+.sa-card.is-missing { border: 2px solid var(--color-warning); background: var(--color-warning-soft); }
+.sa-card h2 { font-size: 16px; margin: 0 0 6px; display: flex; align-items: center; gap: 6px; }
+.sa-card .sa-status { font-size: 14px; line-height: 1.7; margin: 0 0 6px; overflow-wrap: anywhere; }
+.sa-card .sa-missing { color: #7a4a00; font-weight: 700; }
+.sa-card .sa-help { font-size: 12.5px; color: var(--color-ink-muted); line-height: 1.7; margin: 0 0 10px; }
+.sa-card .sa-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 10px 0 0; }
+.sa-card .sa-row .btn { min-height: 44px; }
+.sa-cell { font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.sa-cell.sa-none { color: var(--color-ink-muted); }

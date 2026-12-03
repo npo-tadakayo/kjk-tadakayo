@@ -211,6 +211,47 @@ await check(G, "trainee は自分の onboardingDismissedAt を書ける（従来
 await check(G, "trainee は自分の role を書き換えられない", false, () =>
   updateDoc(doc(prod(TRAINEE), "users", TRAINEE), { role: "staff" }));
 
+// 伺える地域（2026-12-03）: 本人は serviceAreas・serviceAreasUpdatedAt だけ書ける（47都道府県名だけ・47件まで・サーバー時刻）
+{
+  const PREFS = ["北海道", "青森県", "岩手県", "宮城県", "秋田県", "山形県", "福島県", "茨城県", "栃木県", "群馬県", "埼玉県", "千葉県",
+    "東京都", "神奈川県", "新潟県", "富山県", "石川県", "福井県", "山梨県", "長野県", "岐阜県", "静岡県", "愛知県", "三重県", "滋賀県",
+    "京都府", "大阪府", "兵庫県", "奈良県", "和歌山県", "鳥取県", "島根県", "岡山県", "広島県", "山口県", "徳島県", "香川県", "愛媛県",
+    "高知県", "福岡県", "佐賀県", "長崎県", "熊本県", "大分県", "宮崎県", "鹿児島県", "沖縄県"];
+  const sa = (areas) => ({ serviceAreas: areas, serviceAreasUpdatedAt: serverTimestamp() });
+  await check(G, "trainee は自分の serviceAreas を書ける（伺える地域）", true, () =>
+    updateDoc(doc(prod(TRAINEE), "users", TRAINEE), sa(["東京都", "千葉県"])));
+  await check(G, "staff は自分の serviceAreas を書ける（setDoc merge）", true, () =>
+    setDoc(doc(prod(STAFF), "users", STAFF), sa(["北海道"]), { merge: true }));
+  await check(G, "staff は自分の serviceAreas を0件で保存できる（伺える地域なし）", true, () =>
+    updateDoc(doc(prod(STAFF), "users", STAFF), sa([])));
+  await check(G, "staff は47都道府県すべてを保存できる", true, () =>
+    updateDoc(doc(prod(STAFF), "users", STAFF), sa(PREFS)));
+  await check(G, "staff は他人の serviceAreas を書けない", false, () =>
+    updateDoc(doc(prod(STAFF), "users", TRAINEE), sa(["東京都"])));
+  await check(G, "trainee は他人の serviceAreas を書けない", false, () =>
+    updateDoc(doc(prod(TRAINEE), "users", STAFF), sa(["東京都"])));
+  await check(G, "本人でも serviceAreas と一緒に role は書けない", false, () =>
+    updateDoc(doc(prod(TRAINEE), "users", TRAINEE), { ...sa(["東京都"]), role: "staff" }));
+  await check(G, "本人でも serviceAreas と一緒に別の項目（address）は書けない", false, () =>
+    updateDoc(doc(prod(STAFF), "users", STAFF), { ...sa(["東京都"]), address: "東京都千代田区" }));
+  await check(G, "本人でも知らない県名（東京）は書けない", false, () =>
+    updateDoc(doc(prod(STAFF), "users", STAFF), sa(["東京"])));
+  await check(G, "本人でも48件は書けない", false, () =>
+    updateDoc(doc(prod(STAFF), "users", STAFF), sa([...PREFS, "東京都"])));
+  await check(G, "本人でも同じ県名の重複は書けない（2026-12-03 レビュー指摘3）", false, () =>
+    updateDoc(doc(prod(STAFF), "users", STAFF), sa(["東京都", "東京都"])));
+  await check(G, "本人でも serviceAreas が配列でなければ書けない", false, () =>
+    updateDoc(doc(prod(STAFF), "users", STAFF), sa("東京都")));
+  await check(G, "本人でも時刻がサーバー時刻でなければ書けない", false, () =>
+    updateDoc(doc(prod(STAFF), "users", STAFF), { serviceAreas: ["東京都"], serviceAreasUpdatedAt: 1 }));
+  await check(G, "@tadakayo.jp でない本人の users には書けない", false, () =>
+    setDoc(doc(prod(OUTSIDER), "users", OUTSIDER), sa(["東京都"]), { merge: true }));
+  await check(G, "admin は他人の serviceAreas を書ける（代わりに編集）", true, () =>
+    updateDoc(doc(prod(ADMIN), "users", TRAINEE), sa(["沖縄県"])));
+  await check(G, "onboarding の道は従来どおり（serviceAreas を足したあとも）", true, () =>
+    updateDoc(doc(prod(STAFF), "users", STAFF), { onboardingDismissedAt: serverTimestamp() }));
+}
+
 // 未認証でも通る既存の例外はそのまま（練習生だからといって狭めない）
 await check(G, "未認証でも consentRequests を get できる（従来どおり）", true, () => getDoc(doc(prod(null), "consentRequests/tok1")));
 await check(G, "未認証でも leadTokens を get できる（従来どおり）", true, () => getDoc(doc(prod(null), "leadTokens/lt1")));

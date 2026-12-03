@@ -17,6 +17,7 @@ import { STEPS, PRACTICE_TASKS, READY_STEPS, findStep } from "./learning-catalog
 import { findVideo } from "./video-catalog.js";
 import { STATUS_ORDER, LOST } from "./constants.js";
 import { courseDone, courseWatched, courseQuizPassed, trainerIds, assignmentOf, assignmentStale } from "./trainer-rules.js";
+import { areasText } from "./service-areas.js"; // 伺える地域（2026-12-03）
 
 export const VIDEO_DONE_RATIO = 0.9; // 再生した最大位置が長さの9割以上で「見た」
 export const DEFAULT_PASS_RATIO = 0.8;
@@ -533,6 +534,7 @@ export function earliestBadges(badges) {
  * input: { users:[{_id,name,role,active}], progresses:{ [メール]: 文書 }, badges:[supportBadges], rosterIds,
  *          courses:{ [メール]: 文書 }, checklists:{ [caseId]: supportChecklists }, cases:[{_id,status,assignedUserId}],
  *          assignments:{ [メール]: appConfig/trainerProgram/assignments の文書 } }
+ *   row.serviceAreas: 都道府県名の配列か null（未入力。2026-12-03 伺える地域）
  *   row.assignment: { trainerId, trainerName, at, byName, note, stale } か null（stale＝担当が名簿にいない・動けない）
  */
 export function memberRows(input, quizzes = {}) {
@@ -565,6 +567,9 @@ export function memberRows(input, quizzes = {}) {
       name: (u && u.name) || (p && p.name) || id,
       role: u ? (u.role || "") : "",
       roleLabel: u ? (ROLE_LABEL[u.role] || u.role || "—") : "（ユーザー管理にいない）",
+      // 伺える地域（users.serviceAreas・2026-12-03）。配列でなければ null＝未入力（空の配列は「伺える地域なし」）
+      serviceAreas: u && Array.isArray(u.serviceAreas) ? u.serviceAreas : null,
+      noUser: !u, // ユーザー管理にいない＝本人が入力できない。地域は「—」・「未入力の人」には数えない（2026-12-03 レビュー指摘6）
       training,
       badge: b ? { at: toMs(b.grantedDate) ?? toMs(b.createdAt), by: b.grantedByName || "",
         basis: b.basis === "discretion" ? "特別裁量" : "評価シート" } : null,
@@ -616,6 +621,7 @@ export const MEMBER_CSV_COLUMNS = [
   ["名前", (r) => r.name],
   ["メールアドレス", (r) => r.email],
   ["ロール", (r) => r.roleLabel],
+  ["伺える地域", (r) => (r.noUser ? "" : areasText(r.serviceAreas))], // 2026-12-03 県名を「・」でつなぐ／未入力／伺える地域なし
   ["育成", (r) => r.training.label],
   ["育成完了日", (r) => fmtDate(r.training.at)],
   ["育成_管理者の操作で済み", (r) => (r.training.manual ? "はい" : "")],

@@ -1209,3 +1209,15 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 **テスト**: `test-webhook-route.mjs`（order の回し先・停止でも回す・見出しの表・スレッドのキーと URL・各関数の結線・自分担当の判定が投稿より前・設定画面の行）・`test-notify-text.mjs`（`isSelfAssign`・見出し）・`test-functions-wiring.mjs`（受注確定の見出し）・`test-supply-wiring.mjs`（経理の表示の分岐と、3画面が同じ判定を使うこと）・エミュレータ `test-order-consent-emu.mjs`・`test-order-consent-web-emu.mjs`（見出し・`thread.threadKey`・URL の `messageReplyOption`）
 
 **本番反映の前に要ること**: ①Chat に新スペース「TM_介護情報基盤_業務通知」を作り、Webhook を設定画面の「受注後の業務通知」に登録（入れるまでは今までどおり受付通知に流れる＝入れる前にデプロイしても通知は止まらない）②プレビューで設定画面の7行・出荷の画面の経理の表示を確認。Functions は `webhookLpInquiry`・`webhookMitsumori`・`acceptQuote`・`staffAcceptQuote`・`onCaseAssigned`・`onConsentSigned`・`testChatNotify` を名指しで（`notifyChat`/`postChatCard` を共有する他の関数は threadKey を渡さないので挙動は変わらないが、同じ index.js なので一緒に出してよい）
+
+## §C25 スタッフの伺える地域（都道府県の複数選択）（2026-12-03・ブランチ `feat/staff-service-areas`）
+
+**決定（次田さん 2026-12-03）**: スタッフ本人が育成コースの画面で「伺える地域」を選ぶ。都道府県の複数選択（市町村・住所は持たない）。Google フォームは使わない。
+
+- **データ**: `users/{email}.serviceAreas`（都道府県名の配列・PREFECTURES の順＝北海道→沖縄県）・`serviceAreasUpdatedAt`（サーバー時刻）。**フィールドが無い＝「未入力」、空の配列 `[]` ＝「伺える地域なし」として保存済み**（未入力とは分ける。本人のカードが0件保存のあとも「まだ選ばれていません」と出続けないため）
+- **判定・表示**: `admin/js/service-areas.js`（都道府県名は `area.js` の `PREFECTURES`、地方は `REGIONS`＝8地方区分。`normalizeAreas`・`areasText`・`matchesAreaFilter`・`areaCheckboxesHtml`・`areasPatch` ほか）。テスト `scripts/test-service-areas.mjs`
+- **本人の画面**（`learning.html`・`learning.js` の `renderAreaCard`・`saveMyAreas`）: 育成のステップより上に「伺える地域」のカード。地方ごとの fieldset のチェックボックス（地方ごとに「すべて」ボタン）・保存ボタン・保存済みの表示（県名と保存日時）。未入力なら注意色の枠（`.sa-card.is-missing`）と「まだ選ばれていません」。入力済みならチェックボックスは「変える」で開く。練習生を含む全ロール・練習モード中でも本番DB（`prod`）に `setDoc(..., { merge: true })`。保存ボタンは `data-viewer-ok`（閲覧のみの人も自分の地域は保存できる。ルールが許しているため）
+- **一覧**（トレーナー・管理者）: 名前の右に「伺える地域」の列（県名を「・」でつないで折り返す・未入力は「未入力」）。セレクト `memberAreaFilter`（すべて／未入力の人／47都道府県）で絞り込み、ボタンの絞り込みと併用（ボタンの件数も都道府県で絞った後の数）。CSV に「伺える地域」の列（ロールの右・`learning-core.js` の `MEMBER_CSV_COLUMNS`）。都道府県で絞っているときは CSV のファイル名に県名を足す。行の値は `memberRows` の `row.serviceAreas`
+- **管理者**（`users.html`・`users.js`）: 一覧に「伺える地域」の列。編集モーダルで地方ごとのチェックボックスを出し、**変えたときだけ** `serviceAreas`・`serviceAreasUpdatedAt` を書く（未入力の人を、何も選ばずに保存して「伺える地域なし」にしないため。管理者が未入力の人を「なし」にする操作は無い）
+- **ルール**（`firestore.rules` の `match /users/{email}`）: 既存の onboarding の道とは**別の OR**で、本人（`emailIsTadakayo()`・本人のメール）が `affectedKeys().hasOnly(["serviceAreas","serviceAreasUpdatedAt"])`・`serviceAreas is list`・`size() <= 47`・`hasOnly([47都道府県名])`・`serviceAreasUpdatedAt == request.time` のときだけ書ける。管理者は今までどおり `isAdmin()`。エミュレータ `scripts/test-rules.mjs` に15件（本人OK・0件OK・47件OK・他人NG・role/address 同時NG・知らない県名NG・48件NG・配列でないNG・時刻NG・@tadakayo.jp 以外NG・管理者OK・onboarding の道は従来どおり）
+- **本番反映**: Hosting（admin）と Firestore ルールだけ。Functions の変更なし

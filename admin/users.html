@@ -27,7 +27,7 @@
       <div id="main" style="display:none">
         <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 12px">ここに登録された @tadakayo.jp ユーザーのみログインできます。未登録のユーザーはアクセスできません。</p>
         <div class="card"><div class="table-wrap">
-          <table><thead><tr><th>氏名</th><th>メール</th><th>ロール</th><th>状態</th><th>Chat通知</th><th></th></tr></thead>
+          <table><thead><tr><th>氏名</th><th>メール</th><th>ロール</th><th>伺える地域</th><th>状態</th><th>Chat通知</th><th></th></tr></thead>
           <tbody id="usersBody"></tbody></table>
           <div id="usersEmpty" class="empty-state" style="display:none"><i class="ti ti-users" aria-hidden="true"></i><p>ユーザーがいません</p></div>
         </div></div>
@@ -63,6 +63,13 @@
           <label class="form-label">扱える保管場所</label>
           <div id="uLocations" style="display:flex;flex-direction:column;gap:6px"></div>
           <div style="font-size:12px;color:var(--color-ink-muted);margin-top:4px">倉庫の人は、ここで選んだ保管場所の出荷依頼・在庫だけを見られます（1つ以上選んでください）。</div>
+        </div>
+        <!-- 伺える地域（users.serviceAreas・2026-12-03）。ふだんは本人が育成コースの画面で選ぶ。管理者はここで代わりに直せる -->
+        <div class="form-group" id="uAreasWrap">
+          <span class="form-label" id="uAreasLabel">伺える地域（都道府県・いくつでも）</span>
+          <div style="font-size:12px;color:var(--color-ink-muted);margin:0 0 6px" id="uAreasNow" aria-live="polite"></div>
+          <div class="sa-groups" id="uAreas" role="group" aria-labelledby="uAreasLabel"></div>
+          <div style="font-size:12px;color:var(--color-ink-muted);margin-top:4px">ふだんは本人が育成コースの画面で選びます。ここで変えると、本人の画面にもそのまま出ます。未入力の方は、何も選ばなければ未入力のままです。</div>
         </div>
         <div class="form-group"><label class="form-label" for="uChatId">Google Chat のユーザーID（数字）</label>
           <input class="form-control" id="uChatId" type="text" inputmode="numeric" placeholder="例: 123456789012345678901">

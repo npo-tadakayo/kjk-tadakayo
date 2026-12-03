@@ -91,10 +91,14 @@
     .ls-mini li i{margin-top:3px;flex:0 0 auto;}
     .ls-mini li span{flex:1 1 0;min-width:0;overflow-wrap:anywhere;word-break:break-word;}
     .ls-tbl-wrap{overflow-x:auto;border-radius:12px;}
-    .ls-tbl-wrap .ls-tbl{min-width:1280px;}
+    .ls-tbl-wrap .ls-tbl{min-width:1440px;}
     .ls-tbl-wrap .who{min-width:170px;}
     .ls-tbl-wrap .who small{overflow-wrap:normal;word-break:break-all;}
     .ls-tbl td{vertical-align:top;}
+    /* 伺える地域（2026-12-03） */
+    .ls-tbl-wrap .ls-areas{min-width:160px;max-width:240px;}
+    .ls-area-filter{display:inline-flex;align-items:center;gap:6px;font-size:13px;}
+    .ls-area-filter select{min-height:44px;font-size:13px;padding:0 8px;border:1px solid var(--color-line);border-radius:8px;background:#fff;max-width:100%;}
     /* 担当トレーナー（2026-11-22） */
     .ls-mytrainer{margin-top:6px;font-size:14px;font-weight:600;color:#2f6420;}
     .ls-tbl-wrap .ls-asg{min-width:190px;}
@@ -163,6 +167,20 @@
             <div class="d">フォルダの中の「介護情報基盤_伴走支援_研修動画_全編_2026-11」が全編です。育成コース・ガイドブック・CRMの使い方を1本にまとめました。移動の時間などに、速度を上げて見ても大丈夫です（運転中や歩きながらは見ないでください）。</div></div>
         </a>
         <p class="drivelinks"><a href="https://drive.google.com/drive/folders/1Z8qlXObkGdJKDm2KaFowzWF6ALLJKd-N" target="_blank" rel="noopener"><i class="ti ti-brand-google-drive" aria-hidden="true"></i> 育成コースの動画（新人の方・見る順に番号つき）</a></p>
+        <!-- 伺える地域（2026-12-03 次田さん決定）: 本人が都道府県を選んで保存（users.serviceAreas・本番DB）。未入力なら注意色の枠。描画は learning.js の renderAreaCard -->
+        <section class="sa-card" id="areaCard" hidden aria-labelledby="areaTitle">
+          <h2 id="areaTitle"><i class="ti ti-map-pin" aria-hidden="true"></i>伺える地域</h2>
+          <p class="sa-status" id="areaStatus" role="status" aria-live="polite"></p>
+          <p class="sa-help">伴走支援で伺える都道府県を選んで保存してください（いくつでも選べます。市町村や住所は聞きません）。案件の担当を決めるときの参考にします。あとから何度でも変えられます。</p>
+          <button type="button" class="btn btn-secondary" id="areaEditBtn" aria-expanded="false" aria-controls="areaForm" data-viewer-ok hidden><i class="ti ti-pencil" aria-hidden="true"></i>変える</button>
+          <div id="areaForm">
+            <div class="sa-groups" id="areaChecks"></div>
+            <div class="sa-row">
+              <button type="button" class="btn btn-primary" id="areaSaveBtn" data-viewer-ok><i class="ti ti-check" aria-hidden="true"></i>伺える地域を保存する</button>
+              <span id="areaMsg" role="alert" style="font-size:13px;color:var(--color-danger)"></span>
+            </div>
+          </div>
+        </section>
         <div id="solo" class="ls-solo" hidden></div>
         <div class="ls-next" role="status" aria-live="polite">
           <i class="ti ti-flag-3" aria-hidden="true"></i>
@@ -176,9 +194,10 @@
         <section class="ls-trainer" id="trainerSec" hidden aria-labelledby="trainerTitle">
           <h2 id="trainerTitle">伴走支援者の一覧（トレーナー・管理者）</h2>
           <p class="drivelinks" style="margin:0 0 10px"><a href="/trainer-course.html"><i class="ti ti-certificate" aria-hidden="true"></i> トレーナーコース（新人の見守り方の動画と確認テスト。トレーナー合格の前提）は別の画面です</a></p>
-          <p style="font-size:13px;color:var(--color-ink-muted);line-height:1.7;margin:0 0 10px">一人ずつ「育成（STEP1〜5）→ 独り立ち → トレーナー → トレーナーコース」の状況を並べています。「OJT待ち」の方から、OJT（支援先での評価シート）の割当てを組んでください。担当トレーナーは「引き受ける」（トレーナー）か「割り当てる」（管理者）で決めます。担当が決まると、その方の育成コースの画面に名前が出ます（Chat などでの連絡は自動では送られません）。「OJT待ち・担当なし」で、まだ担当が決まっていない方を絞り込めます。行の「見る」で、その方のステップごとの状態を開けます。CSV は、いま選んでいる絞り込みの方だけを書き出します。</p>
+          <p style="font-size:13px;color:var(--color-ink-muted);line-height:1.7;margin:0 0 10px">一人ずつ「育成（STEP1〜5）→ 独り立ち → トレーナー → トレーナーコース」の状況を並べています。「OJT待ち」の方から、OJT（支援先での評価シート）の割当てを組んでください。担当トレーナーは「引き受ける」（トレーナー）か「割り当てる」（管理者）で決めます。担当が決まると、その方の育成コースの画面に名前が出ます（Chat などでの連絡は自動では送られません）。「OJT待ち・担当なし」で、まだ担当が決まっていない方を絞り込めます。行の「見る」で、その方のステップごとの状態を開けます。CSV は、いま選んでいる絞り込みの方だけを書き出します。「伺える地域」は本人が育成コースの画面で選んだ都道府県です（未入力の方は「未入力」）。都道府県の絞り込みは、上のボタンの絞り込みと一緒に使えます。</p>
           <div class="ls-filters" id="memberFilters" role="group" aria-label="一覧の絞り込み"></div>
           <div class="ls-tools"><p class="ls-hint" id="memberHint" aria-live="polite"></p>
+            <label class="ls-area-filter">都道府県で絞り込む <select id="memberAreaFilter" aria-label="伺える地域（都道府県）で絞り込む"></select></label>
             <button type="button" class="btn btn-secondary" id="memberCsvBtn" disabled><i class="ti ti-download" aria-hidden="true"></i>CSV を書き出す</button></div>
           <div id="trainerBody"></div>
         </section>
