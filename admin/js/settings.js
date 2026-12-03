@@ -246,7 +246,8 @@ function renderWebhookRows(){
 function hookState(h){
   const url = $(h.url).value.trim(), on = $(h.en).checked;
   if (url && on) return { t:"有効", c:"var(--color-success)" };
-  if (!url && h.kind==="crm") return { t:"未設定（予備の投稿先を使います）", c:"var(--color-ink-muted)" };
+  // crm の空欄は Secret（予備の投稿先）へ。ただし停止なら Functions もどこにも送らない（2026-12-03 レビュー指摘2）
+  if (!url && h.kind==="crm") return on ? { t:"未設定（予備の投稿先を使います）", c:"var(--color-ink-muted)" } : { t:"停止", c:"var(--color-danger)", stop:true };
   // 回し先へ流すのは: 空欄で有効のとき／fallbackWhenOff の行は空欄でも停止でも
   const passOn = !!h.fallback && (h.fallbackWhenOff || (on && !url));
   if (passOn){
@@ -287,7 +288,8 @@ function loadWebhooks(s){
   document.querySelectorAll("[data-test]").forEach(btn=>btn.addEventListener("click", async ()=>{
     const kind = btn.dataset.test, out = $("test_"+kind);
     out.style.color="var(--color-ink-muted)"; out.innerHTML='<i class="ti ti-loader-2 ti-spin"></i> 送信中...';
-    try{ await testFn({ kind }); out.style.color="var(--color-success)"; out.textContent="送信しました（保存済みのURLへ）"; }
+    try{ const r = await testFn({ kind }); out.style.color="var(--color-success)";
+      out.textContent = r?.data?.routed ? "送信しました（この投稿先は停止中か未設定のため、回し先のスペースへ届いています）" : "送信しました（保存済みのURLへ）"; }
     catch(e){ out.style.color="var(--color-danger)"; out.textContent=`失敗: ${e.message}`; }
   }));
   updateWebhookStatus();

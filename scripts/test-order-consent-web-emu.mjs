@@ -266,7 +266,7 @@ check("対応記録: 承諾書にオンラインで同意・承諾書の番号",
 check("Chat: ご発注（承諾書への同意）・承諾書の番号・署名者名は載せない", posted.length === 2 && posted[1].text.startsWith("【受注】ご発注（承諾書への同意）を受け付けました")
   && posted[1].text.includes(recC.displayNo) && !posted[1].text.includes("同意 一郎"), JSON.stringify(posted).slice(0, 300));
 check("受注確認のメールの知らせとご発注は同じ案件のスレッド", posted[0].thread?.threadKey === "case-wB" && posted[1].thread?.threadKey === "case-wB", JSON.stringify(posted.map((p) => p.thread)));
-check("宛先が無いので、受注確認のメールを送っていないことを Chat に（案件番号と見積番号だけ・事業所名なし）", posted[0].text.startsWith("【受注】⚠️ ") && /宛先のメールアドレスが無い/.test(posted[0].text)
+check("宛先が無いので、受注確認のメールを送っていないことを Chat に（案件番号と見積番号だけ・事業所名なし）", posted[0].text.startsWith("【受注・要対応】⚠️ ") && /宛先のメールアドレスが無い/.test(posted[0].text)
   && posted[0].text.includes("案件 #711（EST-W-wqB）") && !posted[0].text.includes("事業所wqB"), JSON.stringify(posted[0]));
 // 二重送信
 r = await http("acceptQuote", webBody("wqB", { consent: { agreed: true, version: "1.2" } }));

@@ -259,4 +259,25 @@ t("練習用データ: 新しい投稿先は写さない項目に入っている
   }
 });
 
+t("ownWebhook: 回し先をたどらない（テスト送信の見分け・2026-12-03）", () => {
+  assert.equal(W.ownWebhook("order", { orderChatWebhookUrl: OD }), OD);
+  assert.equal(W.ownWebhook("order", { orderChatWebhookUrl: OD, orderChatWebhookEnabled: false }), "");
+  assert.equal(W.ownWebhook("order", { receptionChatWebhookUrl: RC }), "");
+  assert.equal(W.resolveWebhook("order", { receptionChatWebhookUrl: RC, orderChatWebhookEnabled: false }, ""), RC);
+  assert.equal(W.ownWebhook("nope", {}), "");
+});
+t("testChatNotify: 回し先に届いたら routed を返し本文に書く", () => {
+  const body = idx.slice(idx.indexOf("exports.testChatNotify"), idx.indexOf("exports.testChatNotify") + 1500);
+  assert.ok(/ownWebhook\(kind/.test(body)); assert.ok(/return \{ ok: true, routed \}/.test(body));
+  assert.ok(/r\?\.data\?\.routed/.test(settingsJs));
+});
+t("設定画面: CRM通知が空欄で停止なら「停止」（予備の投稿先とは出さない）", () => {
+  assert.ok(/h\.kind==="crm"\) return on \? \{ t:"未設定（予備の投稿先を使います）"[^}]*\} : \{ t:"停止"[^}]*stop:true \}/.test(settingsJs));
+});
+t("受注の確認メールが出せなかった知らせは【受注・要対応】", () => {
+  assert.equal(W.NOTIFY_HEADS.orderAlert, "【受注・要対応】");
+  assert.ok(idx.includes("NOTIFY_HEADS.orderAlert}${Flow.orderConsentMailProblemText("));
+  assert.ok(!idx.includes("NOTIFY_HEADS.order}${Flow.orderConsentMailProblemText("));
+});
+
 console.log(`test-webhook-route: ${n} 件 OK`);

@@ -74,7 +74,7 @@ async function getSettings() {
 }
 // 投稿先の解決（2026-10-19 Webhook設定メニュー／2026-11-22 受付通知 reception・今日の対応 daily を追加）。
 // 判定は functions/webhook-route.js（停止スイッチ・空欄のときの回し先・crm だけ Secret CHAT_WEBHOOK_URL へフォールバック）。
-const { resolveWebhook, KINDS_USING_CRM_SECRET, NOTIFY_HEADS, lpNewHeadKey, caseThreadKey, threadKeyFor, chatRequest } = require("./webhook-route");
+const { resolveWebhook, ownWebhook, KINDS_USING_CRM_SECRET, NOTIFY_HEADS, lpNewHeadKey, caseThreadKey, threadKeyFor, chatRequest } = require("./webhook-route");
 async function getWebhook(kind) {
   const s = await getSettings();
   return resolveWebhook(kind, s, KINDS_USING_CRM_SECRET.includes(kind) ? CHAT_WEBHOOK_URL.value() : "");
@@ -1830,7 +1830,7 @@ async function acceptQuoteByConsent(req, res, body) {
   // 受注確認のメール（承諾書 v1.2 §6 の「受注確認のご連絡」）が出せなかったら知らせる（2026-11-12 レビュー 気づき-1）。
   // 事業所名・個人名は書かず、案件番号と見積番号だけ。スイッチがオフの道では知らせない（今のまま）
   if (mailProblem) {
-    await notifyChat(chatWebhook, `${NOTIFY_HEADS.order}${Flow.orderConsentMailProblemText(mailProblem, outs.map((o) => ({ caseNumber: o.q.caseNumber, estNo: o.q.estNo })))}`, orderThread);
+    await notifyChat(chatWebhook, `${NOTIFY_HEADS.orderAlert}${Flow.orderConsentMailProblemText(mailProblem, outs.map((o) => ({ caseNumber: o.q.caseNumber, estNo: o.q.estNo })))}`, orderThread);
   }
   const regions = await Promise.all(outs.map((o) => officeRegionLabel({ officeId: o.q.officeId })));
   const consentLine = `承諾書: ${r.displayNo}（条文の版 ${ORDER_CONSENT_DOCUMENT.version}・見積もりページでオンラインで同意）`;
@@ -2766,8 +2766,12 @@ exports.testChatNotify = onCall({ region: "asia-northeast1", secrets: [CHAT_WEBH
   _settingsCache = null; // 最新設定で送る
   const url = await getWebhook(kind);
   if (!url) throw new HttpsError("failed-precondition", `${WEBHOOK_KIND_LABELS[kind]}の投稿先は未設定、または停止中です`);
-  await notifyChat(url, `✅ タダカヨCRM 設定テスト通知（${WEBHOOK_KIND_LABELS[kind]}の投稿先・送信者: ${email}）`);
-  return { ok: true };
+  // 自分の投稿先が停止・空欄で回し先に届くときは、本文と戻り値でそう伝える（業務通知を止めても受付通知に届くため・2026-12-03 レビュー指摘1）
+  // crm の空欄→Secret は従来どおり「CRM通知の投稿先」として扱う
+  const routed = kind !== "crm" && !ownWebhook(kind, await getSettings());
+  const note = routed ? `（${WEBHOOK_KIND_LABELS[kind]}は停止中か未設定のため、回し先のスペースに届いています）` : "";
+  await notifyChat(url, `✅ タダカヨCRM 設定テスト通知（${WEBHOOK_KIND_LABELS[kind]}の投稿先・送信者: ${email}）${note}`);
+  return { ok: true, routed };
 });
 
 // ===== Phase 6: アフターフォロー自動化（日次・Chat通知）=====

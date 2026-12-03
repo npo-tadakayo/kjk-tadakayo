@@ -43,6 +43,15 @@ function resolveWebhook(kind, s, secretValue) {
   return kind === "crm" ? (secretValue || "") : "";
 }
 
+// その kind 自身の投稿先（回し先をたどらない）。停止・空欄なら ''。テスト送信で「回し先に届いた」ことを見分けるのに使う（2026-12-03 レビュー指摘1）
+function ownWebhook(kind, s) {
+  const f = WEBHOOK_FIELDS[kind];
+  if (!f) return "";
+  const st = s || {};
+  if (st[f.enabled] === false) return "";
+  return String(st[f.url] || "").trim();
+}
+
 // ===== 通知の種類ごとの見出しと送り先（2026-11-30 次田さん決定・境目は「受注確定」）=====
 // 本文の1行目は必ずこの見出しで始める（絵文字は付けない＝種類が見出しだけで分かるように）。
 const NOTIFY_HEADS = {
@@ -52,6 +61,7 @@ const NOTIFY_HEADS = {
   quote: "【見積】",             // 見積もり作成（設定 notifyQuoteChat が true のときだけ・既定は送らない）
   assign: "【担当】",            // 他の人が担当を割り当てたとき（自分で自分を担当にしたときは送らない）
   order: "【受注】",             // ご発注（承諾書への同意）・お申し込み（見積もりページ）
+  orderAlert: "【受注・要対応】", // 受注の確認メールが出せなかったなど、受注のあとに人の対応が要る知らせ（2026-12-03 レビュー指摘3）
   consentSigned: "【署名】",     // 伴走支援の承諾書にオンラインで署名
   orderConfirmed: "【受注確定】", // 署名済みの承諾書を受け取り受注確定／電話・メール等のお申し込みを受注確定
   ship: "【出荷】",
@@ -111,7 +121,7 @@ function chatRequest(webhookUrl, body, threadKey) {
 }
 
 module.exports = {
-  WEBHOOK_FIELDS, WEBHOOK_FALLBACK, FALLBACK_WHEN_DISABLED, KINDS_USING_CRM_SECRET, resolveWebhook,
+  WEBHOOK_FIELDS, WEBHOOK_FALLBACK, FALLBACK_WHEN_DISABLED, KINDS_USING_CRM_SECRET, resolveWebhook, ownWebhook,
   NOTIFY_HEADS, NOTIFY_ROUTE, lpNewHeadKey,
   THREAD_REPLY_OPTION, caseThreadKey, groupThreadKey, threadKeyFor, chatRequest,
 };
