@@ -304,6 +304,28 @@ export function accountingReportDestOf(st) {
   const webhook = st.accountingChatWebhookEnabled === false ? "" : (st.accountingChatWebhookUrl || "").trim();
   return { contactName, acctEmail, webhook, ready: !!(webhook || acctEmail) };
 }
+/**
+ * 経理への報告先が無いとき（2026-11-26 次田さんの指示で請求書ごとの報告を停止・accountingEmail 空＋accountingChatWebhookEnabled=false）の
+ * 言い方。出荷の画面・印刷画面の「請求済にした」ときに出す（「設定してください」とは言わない・2026-11-30 次田さん決定）。
+ */
+export const ACCOUNTING_MONTHLY_NOTE = "経理へは月次の一覧で報告します（請求書ごとの報告はしません）";
+/**
+ * 出荷の一覧（請求済・入金済の行）に出す経理への報告の表示。
+ * 報告済み → 「経理へ報告済み MM-DD」（報告先の有無に関係なく残す）／報告先あり・未報告 → 「経理へ未報告」／報告先なし・未報告 → null（出さない）
+ * @param {object} s  出荷
+ * @param {{ready:boolean}} dest  accountingReportDestOf(設定)
+ * @returns {{kind:"done"|"pending", text:string}|null}
+ */
+export function accountingReportLineOf(s, dest) {
+  const at = s && s.accountingReportedAt;
+  if (at) return { kind: "done", text: `経理へ報告済み ${String(at).slice(5)}` };
+  if (dest && dest.ready) return { kind: "pending", text: "経理へ未報告" };
+  return null;
+}
+/** 「経理へ報告する」（後追いの報告）ボタンを出すか。報告先があって未報告のときだけ */
+export function showAccountingReportButton(s, dest) {
+  return !!(dest && dest.ready) && !(s && s.accountingReportedAt);
+}
 
 // 同じ入金か（画面を開いた時点の記録と、最新の記録を突き合わせる）
 function samePayment(a, b) {

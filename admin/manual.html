@@ -132,7 +132,7 @@
           <li><strong>料金・送料</strong>: 認定事業者への卸価格・レターパック/ゆうパック送料の設定</li>
           <li><strong>伴走支援者バッジ</strong>: 伴走支援のトレーニング評価とバッジの管理</li>
           <li><strong>動画マニュアル</strong>: 育成コース・伴走支援の手順・CRMの使い方の動画（CRMは単元ごと 3〜9分・字幕付き）</li>
-          <li><strong>設定</strong>: <strong>Google Chat の投稿先（4つ）</strong>・メール送信元・<strong>助成金の申請期限</strong>・振込先・<strong>紹介元の種類</strong>などの変更</li>
+          <li><strong>設定</strong>: <strong>Google Chat の投稿先（7つ）</strong>・メール送信元・<strong>助成金の申請期限</strong>・振込先・<strong>紹介元の種類</strong>などの変更</li>
         </ul>
 </div>
 </div></section>
@@ -703,6 +703,7 @@
 
 </div>
 <div class="sec" id="s-invoice-report" data-toc="請求書を発行したら経理へ報告する"><h3>請求書を発行したら経理へ報告する</h3>
+        <div class="callout tip"><strong>2026-11-26 から、請求書ごとの経理への報告は止めています</strong>（次田さんの指示）。経理へは<strong>月次の一覧</strong>で報告します。いまは「請求済にする」を押しても経理へは何も送られず、確認画面と「請求済にしました」の知らせに「<strong>経理へは月次の一覧で報告します（請求書ごとの報告はしません）</strong>」と出ます。出荷の一覧の「経理へ未報告」の表示と「経理へ報告する」のボタンも出ません（止める前に報告した出荷の「経理へ報告済み MM-DD」は残ります）。下の手順は、設定画面で報告先を入れ直したときの動きです。</div>
         <p><button data-video="U4"></button></p>
         <div class="step"><span class="n">1</span><div>出荷タブで、発送済の行の「<strong>請求済にする</strong>」を押す（確認画面が開きます）</div></div>
         <div class="step"><span class="n">2</span><div>請求書番号・請求先・請求金額・<strong>発行日</strong>・支払期限を確認する。「<strong>経理へ報告する</strong>」にチェックが入っていることを確認（初めての発行なら自動で入っています）</div></div>
@@ -712,7 +713,7 @@
           <li><strong>請求する前に全額の入金がすでに記録されている出荷</strong>（入金明細の取り込みで、発送済のうちに入金を記録した場合など）は、「請求済にする」を押すと、そのまま「<strong>入金済</strong>」になります（10/21〜）。経理への報告・請求書の発行はいつもどおり行われます。一部だけ入金されているときは、今までどおり「請求済」です</li>
           <li><strong>再発行のときはチェックを外してください。</strong> 報告は送らず、請求済にするだけになります（すでに報告済みの出荷では、チェックは自動で外れた状態で開きます）。動きだけ試したいときもこれで安全に確認できます</li>
           <li>Chatには「<strong>田中さんにもメールを送信しました</strong>」と出るので、二重に連絡する必要はありません</li>
-          <li>一覧に「経理へ報告済み 08/11」または「<strong>経理へ未報告</strong>」と表示されます。報告し忘れ・送信失敗のときは、請求済の行の「<strong>経理へ報告する</strong>」ボタンで後から報告できます（請求済の状態は変わりません）</li>
+          <li>一覧に「経理へ報告済み 08/11」または「<strong>経理へ未報告</strong>」と表示されます。報告し忘れ・送信失敗のときは、請求済の行の「<strong>経理へ報告する</strong>」ボタンで後から報告できます（請求済の状態は変わりません）。<strong>報告先が設定されていないとき（いまの状態）は、「経理へ未報告」もボタンも出ません</strong></li>
           <li>Chatの投稿先・経理担当のメールアドレス・呼び名・メールの定型文は、すべて「<strong>設定</strong>」画面の「経理への請求書発行報告」で変更できます</li>
           <li>Google Chatの仕様でチャットに<strong>ファイルそのものを添付することはできない</strong>ため、PDF本体はメールに添付し、ChatにはPDFを開くリンクを載せています</li>
         </ul>
@@ -801,21 +802,23 @@
 <div class="sec" id="s-admin" data-toc="設定・ユーザー管理"><h3>設定・ユーザー管理（管理者のみ）</h3>
         <p><button data-video="U6"></button></p>
         <ul>
-          <li><strong>設定</strong>: <strong>Google Chat の投稿先（4つ）</strong>・メール送信元・<strong>助成金の申請期限</strong>・振込先・<strong>紹介元の種類</strong>・経理への報告先を変えられます（Chat の投稿先は<a href="#s-chat">下のとおり</a>）</li>
+          <li><strong>設定</strong>: <strong>Google Chat の投稿先（7つ）</strong>・メール送信元・<strong>助成金の申請期限</strong>・振込先・<strong>紹介元の種類</strong>・経理への報告先を変えられます（Chat の投稿先は<a href="#s-chat">下のとおり</a>）</li>
           <li><strong>設定を変えられるのは管理者だけです</strong>（2026-10-21〜）。管理者以外は、画面を開けても保存できません（以前は、管理者以外でもデータ上は書き換えられる状態でしたが、塞ぎました）</li>
           <li><strong>ユーザー管理</strong>: 職員の追加、権限（管理者／スタッフ／閲覧のみ）の変更、退職した方の停止を行います。<strong>「Google Chat のユーザーID（数字）」</strong>は、担当が決まったときの通知と日次まとめで<strong>その人に呼びかける（メンション）</strong>ために使います（空欄なら通知は届きません。一覧の「Chat通知」に「設定済／未設定」が出ます）</li>
           <li><strong>日次まとめのプレビュー</strong>: 設定画面の「日次まとめのプレビュー（投稿しない）」で、毎朝の投稿内容を<strong>投稿せずに</strong>確認できます（<a href="#s-daily">くわしく</a>）</li>
           <li><strong>料金・送料</strong>: 認定事業者への卸価格、レターパック・ゆうパックの送料表を設定します</li>
         </ul>
 </div>
-<div class="sec" id="s-chat" data-toc="Google Chat の投稿先（4つ・管理者のみ）"><h3>Google Chat の投稿先（4つ・管理者のみ） <span class="chip new">10/19 追加</span></h3>
+<div class="sec" id="s-chat" data-toc="Google Chat の投稿先（7つ・管理者のみ）"><h3>Google Chat の投稿先（7つ・管理者のみ） <span class="chip new">11/30 更新</span></h3>
 
-<p>設定画面の「<strong>Google Chat の投稿先</strong>」で、用途ごとに<strong>6つの投稿先</strong>を持てます。設定を変えられるのは管理者だけです。</p>
+<p>設定画面の「<strong>Google Chat の投稿先</strong>」で、用途ごとに<strong>7つの投稿先</strong>を持てます。設定を変えられるのは管理者だけです。</p>
+<p><strong>境目は「受注確定」</strong>です（2026-11-30〜）。受注の前（問い合わせ・担当）は<strong>受付通知</strong>、受注の後（ご発注・署名・受注確定）は<strong>受注後の業務通知</strong>に届きます。どの通知も1行目が【新規】【追記】【担当】【受注】【署名】【受注確定】のような見出しで始まり、<strong>同じ案件の続報はその案件のスレッドへの返信</strong>になります。<strong>自分で自分を担当にしたときは通知しません</strong>（ほかの人が割り当てたときだけ、担当の人にメンションします）。</p>
 <div class="table-wrap"><table class="flow">
   <thead><tr><th>投稿先</th><th>何が投稿されるか</th></tr></thead>
   <tbody>
     <tr><td><strong>CRM通知</strong></td><td>予備の投稿先。受付通知・今日の対応が空欄のときはここへ送ります。PM が空欄のときの点検・送信数の上限の警報もここへ（2026-11-22 までは、すべての CRM 通知がここに流れていました）</td></tr>
-    <tr><td><strong>受付通知</strong></td><td>LP問い合わせ・見積（設定したときだけ）・お申し込み・ご発注・受注確定・担当が決まった・承諾書のオンライン署名（TM介護情報基盤_受付通知）</td></tr>
+    <tr><td><strong>受付通知</strong>（受注前）</td><td>【新規】LP問い合わせ（ご希望が「正式に申込みたい」なら【新規・ご発注】）・【追記】既存の案件への問い合わせ・【担当】ほかの人が担当を割り当てたとき・【見積】見積（設定したときだけ）（TM_介護情報基盤_受付通知）</td></tr>
+    <tr><td><strong>受注後の業務通知</strong></td><td>【受注】ご発注（承諾書への同意）・お申し込み・【署名】承諾書のオンライン署名・【受注確定】署名済みの承諾書の受け取りや電話・メールでのお申し込み（TM_介護情報基盤_業務通知）。<strong>空欄または停止のときは受付通知へ送ります</strong>（取りこぼさないため）</td></tr>
     <tr><td><strong>今日の対応</strong></td><td>毎朝9時のまとめ（全体と担当者ごとのメンション）（TM介護情報基盤_今日の対応）</td></tr>
     <tr><td><strong>PM</strong></td><td>ログインの点検・見積書メールの送信数の上限の警報</td></tr>
     <tr><td><strong>出荷指示</strong></td><td>「出荷を依頼する」を押したときの出荷の指示（宛名の印刷リンクつき）。<strong>初めは空欄</strong></td></tr>
@@ -827,7 +830,7 @@
 <div class="step"><span class="n">3</span><div><kbd>保存</kbd> を押す（<strong>最大60秒</strong>で反映）</div></div>
 <div class="step"><span class="n">4</span><div>各行の <kbd>テスト送信</kbd> で、届くか確かめる（<strong>保存済みの URL</strong> へ送ります。URL を直したら、先に保存してから押す）</div></div>
 <div class="callout tip">出荷指示の投稿先は<strong>CRM通知とは別のスペース</strong>です。出荷の担当の人が入っているスペースの URL を入れてください。</div>
-<figure class="shot"><img src="/images/manual/settings-chat-spaces.png" alt="設定画面の「Google Chat の投稿先」（4つの行と、有効のチェック・テスト送信）" loading="lazy" onerror="this.closest('figure').hidden=true"><figcaption>設定画面の「Google Chat の投稿先」（4つの行と、有効のチェック・テスト送信）</figcaption></figure>
+<figure class="shot"><img src="/images/manual/settings-chat-spaces.png" alt="設定画面の「Google Chat の投稿先」（有効のチェック・テスト送信）" loading="lazy" onerror="this.closest('figure').hidden=true"><figcaption>設定画面の「Google Chat の投稿先」（有効のチェック・テスト送信。画像は投稿先が4つだったころのもの）</figcaption></figure>
 
 </div>
 <div class="sec" id="s-region" data-toc="通知に地域（都道府県・市区町村）が付く"><h3>通知に地域（都道府県・市区町村）が付く <span class="chip new">10/19 追加</span></h3>
@@ -870,7 +873,7 @@
 <details class="faq"><summary>メールはどのアドレスから送られますか？</summary><div><p>「タダカヨ事務局 &lt;kjk-staff@tadakayo.jp&gt;」から送信されます。設定画面で変更できます。</p></div></details>
 <details class="faq"><summary>「紹介元」と「流入元」は何が違うの？</summary><div><p><strong>流入元</strong>は、その案件が<strong>どの入口から入ってきたか</strong>（LP問い合わせ／見積もり作成／手動登録）です。システムが自動で付け、ダッシュボードやレポートの集計に使っています。<strong>紹介元</strong>は、その案件が<strong>誰の紹介で来たか</strong>（タダカヨ／直接（飛び込み）など）で、案件詳細で人が選んで記録します。案件一覧では隣り合って並ぶのでご注意ください。</p></div></details>
 <details class="faq"><summary>どの案件も担当営業が「未割当」のままなのはなぜ？</summary><div><p>2026-08-26 まで、担当営業を割り当てる操作そのものがありませんでした。今は案件詳細の上部（ステータスの隣）で選べます。これまでの案件は、開いて担当営業を選び直してください。</p></div></details>
-<details class="faq"><summary>通知先のChatを変えたい</summary><div><p>設定画面の「<strong>Google Chat の投稿先</strong>」で変えられます（管理者のみ・最大60秒で反映）。投稿先は<strong>CRM通知・受付通知・今日の対応・PM・出荷指示・経理</strong>の6つで、それぞれに「有効」のチェックと「テスト送信」があります。→ <a href="#s-chat">くわしく</a></p></div></details>
+<details class="faq"><summary>通知先のChatを変えたい</summary><div><p>設定画面の「<strong>Google Chat の投稿先</strong>」で変えられます（管理者のみ・最大60秒で反映）。投稿先は<strong>CRM通知・受付通知・受注後の業務通知・今日の対応・PM・出荷指示・経理</strong>の7つで、それぞれに「有効」のチェックと「テスト送信」があります。→ <a href="#s-chat">くわしく</a></p></div></details>
 <details class="faq"><summary>AIの文章はそのまま送って大丈夫？</summary><div><p>必ず内容を確認・修正してから送ってください。AIは下書きの補助です。</p></div></details>
 <details class="faq"><summary>「認定事業所」と「認定事業者」は違うものですか？</summary><div><p>同じものです。2026-09-06 に呼び名を「<strong>認定事業者</strong>」に統一しました（愛称「タダトモ」・認定番号 TDT-001 形式）。介護事業所と紛らわしかったためで、画面に出る言葉だけを変えており、登録済みのデータはそのままです。</p></div></details>
 <details class="faq"><summary>出荷を間違えて登録した。削除とキャンセル、どちらを使えばいい？</summary><div><p><strong>下書きなら「この出荷を削除」</strong>、<strong>発送済・請求済まで進んでいたら「キャンセルにする」</strong>を使ってください。入金済は返金の記録から取り消します。</p></div></details>

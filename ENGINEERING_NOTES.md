@@ -631,7 +631,7 @@ stateDiagram-v2
 
 **firestore.rules（2026-10-21）**: ①`appConfig` を `allow read: isRegistered()`・`allow write: isAdmin()` に（以前は catch-all の `isEditor()` で staff も書けた）②`_notifyLog` は read=管理者・write=誰も（Functions のみ）③catch-all の除外に `appConfig`・`_notifyLog` を追加し、**`_notifyLog` は catch-all の read からも除外**（個別 match の「管理者だけ」を素通りさせない）④`bankTxns`・`bankConfig` は職員が書くので除外しない。
 
-**デプロイ前の確認（トリガー）**: ①`region` を Firestore DB のロケーションに合わせる（`gcloud firestore databases describe --project kjk-tadakayo` の `locationId`。コードは `asia-northeast1`）②実行 SA（`SA_BATCH`＝fn-batch-sa）に `roles/eventarc.eventReceiver`、初回は Eventarc／Pub/Sub のサービスエージェント権限 ③`requireStaff` を呼ぶ関数の SA に Firestore 読み取り権限（`fn-ai-sa` は `aiplatform.user` のみだったので追加が必要）。**PM の投稿先**（`pmChatWebhookUrl`）は、点検（`dailyAuthDomainCheck`）と見積書メールの送信数上限の警報が使う（空なら CRM 通知）。**2026-11-22 投稿先に `reception`（受付通知・`receptionChatWebhookUrl`）と `daily`（今日の対応・`dailyChatWebhookUrl`）を追加**（判定 `functions/webhook-route.js`。空欄なら crm へ回す・停止なら投稿しない）。受付系の通知（LP問い合わせ・申込・発注・受注確定・担当決定・承諾書署名）は reception、`dailyFollowup` は daily。
+**デプロイ前の確認（トリガー）**: ①`region` を Firestore DB のロケーションに合わせる（`gcloud firestore databases describe --project kjk-tadakayo` の `locationId`。コードは `asia-northeast1`）②実行 SA（`SA_BATCH`＝fn-batch-sa）に `roles/eventarc.eventReceiver`、初回は Eventarc／Pub/Sub のサービスエージェント権限 ③`requireStaff` を呼ぶ関数の SA に Firestore 読み取り権限（`fn-ai-sa` は `aiplatform.user` のみだったので追加が必要）。**PM の投稿先**（`pmChatWebhookUrl`）は、点検（`dailyAuthDomainCheck`）と見積書メールの送信数上限の警報が使う（空なら CRM 通知）。**2026-11-22 投稿先に `reception`（受付通知・`receptionChatWebhookUrl`）と `daily`（今日の対応・`dailyChatWebhookUrl`）を追加**（判定 `functions/webhook-route.js`。空欄なら crm へ回す・停止なら投稿しない）。受付系の通知（LP問い合わせ・申込・発注・受注確定・担当決定・承諾書署名）は reception、`dailyFollowup` は daily。**2026-11-30 受注後（ご発注・受注確定・承諾書署名）は新設の `order`（受注後の業務通知）へ移した → §C24。**
 
 **レビュー指摘の修正（2026-10-21 夕・Functions 側）**
 - ① **Web 申込で既存の出荷を使い直すとき**、新規作成と同じ「申込の項目」を書き直す: 届け先（`company`・`officeName`・`postal`・`address`・`contactName`・`phone`）・`items`・`subsidyCategory`・`subsidyQty`・`preferredDate`・`payMethod`・`orderNote`・`quoteId`・`estNo`・`caseNumber`。組み立ては `Flow.shipmentFieldsFromAccept`（新規作成も同じ関数）。**状態・`soNumber`・出荷元（`shipType`・partner・`shippingMethod` 等）・`shipDate`・`createdAt/By` は書き換えない**（スタッフが進めた段取りを申込で巻き戻さない）。使い直した出荷が requested なら Chat に「センターへ連絡」を注記（従来どおり）。
@@ -1171,3 +1171,41 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - テスト: `scripts/test-own-reader.mjs` 28件（正本なし・古い正本・実例の保存値・上限の一文を出さない場合・まとめ見積書・署名の枠の CSS を追加）。回帰の fixture は承諾書の印刷に同じ置き換えだけを当てた。請求書の回帰は支払期限が実行日で変わっていたので、出荷に `invoicedAt: "2026-11-28"` を入れて固定した
 
 **デプロイ順**: Functions（`staffCreateQuote`・`reviseQuote`・`setQuoteDiscount`・`staffAcceptQuote`・`acceptQuote`・`warehouseList`）→ Hosting admin（画面が新しい引数 `ownReader` を送るため。逆だと古い Functions が0台を「1台以上にしてください」で拒否するだけで、壊れはしない）→ Hosting 公開サイト（`js/estimate-pricing.js` は関数を足しただけ・見え方は変わらない）
+
+## §C24 Chat 通知を受注前・受注後で分ける／見出しの統一／案件ごとのスレッド／経理の表示（2026-11-30・ブランチ `feat/notify-split`）
+
+**発端**: 「TM_介護情報基盤_受付通知」に 11/22〜30 の9日で172件（担当決定74件〔うち72件が「ご自身で設定」〕・承諾書のオンライン署名34・新規LP問い合わせ33〔絵文字が 🛒/📥/📝 とご希望で変わる〕・ご発注21・受注確定5・銀行CSV取込完了4）。LP からの申込は「新規LP問い合わせ」と「ご発注」が同じ案件で数分おきに2通。2026-11-30 次田さん決定: **境目は「受注確定」**。
+
+**送り先**（判定 `functions/webhook-route.js`・テスト `scripts/test-webhook-route.mjs`）
+
+| 通知 | 出している関数 | 見出し | 送り先（kind） |
+|---|---|---|---|
+| LP問い合わせ（新規の案件） | `webhookLpInquiry` | 【新規】（ご希望が申込なら【新規・ご発注】）。ご希望は本文に | reception |
+| LP問い合わせ（既存の案件に追記） | `webhookLpInquiry` | 【追記】 | reception |
+| 見積もり作成（設定 `notifyQuoteChat` のときだけ・既定は送らない） | `webhookMitsumori` | 【見積】 | reception |
+| 担当が決まった（**他の人が割り当てたときだけ**） | `onCaseAssigned` | 【担当】 | reception |
+| ご発注（承諾書への同意）・受注確認メールが出せなかった知らせ | `acceptQuote` → `acceptQuoteByConsent` | 【受注】 | **order** |
+| お申し込み（スイッチ orderByConsent がオフの道） | `acceptQuote` | 【受注】 | **order** |
+| 署名済みの承諾書の受け取り→受注確定／電話・メール等の受注確定 | `staffAcceptQuote`（見出しは `accept-flow.js` の `orderConsentChatHead`・`staffAcceptChatHead`） | 【受注確定】 | **order** |
+| 伴走支援の承諾書にオンラインで署名 | `onConsentSigned` | 【署名】 | **order** |
+| 出荷指示・倉庫の受付・発送完了・出荷できない | `notifyShipment`・`ship-steps.js`・`warehouseReject` | 変えていない | shipping（OP_出荷依頼・従来どおり） |
+| 毎朝のまとめ | `dailyFollowup` | 変えていない | daily |
+| 点検・送信数の上限の警報 | `dailyAuthDomainCheck`・送信数の警報 | 変えていない | pm（空なら crm） |
+| 銀行CSV取込完了 | **CRM のコードには無い**（入金のスプレッドシートの Apps Script と見ている） | — | 未対応（CRM 外） |
+
+- **新設 `order`**（`orderChatWebhookUrl`・`orderChatWebhookEnabled`・設定画面の行「受注後の業務通知（TM_介護情報基盤_業務通知）」・テスト送信あり）。**空欄でも停止でも受付通知へ回す**（`FALLBACK_WHEN_DISABLED`。取りこぼさない）。受付通知も届かない設定なら投稿しない。`KINDS_USING_CRM_SECRET` に order を足した（回し先の先が crm になりうるため。使う関数は既に `secrets: [CHAT_WEBHOOK_URL]` を宣言済み）
+- **自分で自分を担当にしたときは送らない**: `notify-text.mjs` の `isSelfAssign(assignee, assignedBy)`（メールを大文字小文字・前後の空白を無視して比べる）。設定した人が分からない（`assignedBy` が無い）ときは送る。送らなかったら `_notifyLog/assign_<eventId>.status = "self"`
+- **見出し**: 本文の1行目は `NOTIFY_HEADS` の【…】で始める。絵文字は付けない（ご希望ごとの `INQUIRY_INTENT_EMOJI`・受付方法ごとの `CHANNEL_EMOJI` は削除）。【出荷】【訪問】【入金】は表に持つが、今回つないだ通知は無い（出荷は shipping のまま・訪問の Chat 通知は CRM に無い・入金の通知は CRM 外）
+- **LP で相談と同時に申込が来た場合**: 受付通知には【新規・ご発注】の1通、業務通知に【受注】の1通。業務通知が未設定のあいだは受付通知に2通目が出るが、**同じ案件のスレッドへの返信**になる
+
+**スレッド**: `chatRequest(url, body, threadKey)` が URL に `messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD` を足し（key・token は残す）、本文に `thread: { threadKey }` を入れる。キーは `case-<caseId>`（使えない文字は落とす）、複数事業所のまとめは `group-<groupId>`（`threadKeyFor`）。キーはスペースごとに別物なので、受付通知と業務通知では別スレッド。`notifyChat`・`postChatCard`・`postChatText` に `{ threadKey }` を足した（省略時は今までと同じ URL・本文）。shipping・daily・pm・accounting はスレッドにしていない
+
+**経理の表示**（`admin/js/supply-rules.js`）: 請求書ごとの経理への報告は 2026-11-26 に停止（`accountingEmail` 空・`accountingChatWebhookEnabled=false`）。報告先が無い（`accountingReportDestOf(st).ready === false`）ときは
+- 出荷の一覧: 「経理へ未報告」を出さない（`accountingReportLineOf`）・「経理へ報告する」ボタンを出さない（`showAccountingReportButton`）。「経理へ報告済み MM-DD」は残す。一覧は `appSettings`（画面を開いたときに読んだ設定）で判定
+- 「請求済にする」の確認画面: 「報告先が未設定です…」→ `ACCOUNTING_MONTHLY_NOTE`「経理へは月次の一覧で報告します（請求書ごとの報告はしません）」（灰色）。チェックボックスは隠す
+- 印刷画面（`supply-print.js`）の請求済にした後の alert も同じ文言
+- 練習の代役 `reportInvoiceToAccounting` も、練習DBの設定に報告先が無ければ同じ文言で断る（練習DBには報告先を写さないので、画面にはボタン自体が出ない）
+
+**テスト**: `test-webhook-route.mjs`（order の回し先・停止でも回す・見出しの表・スレッドのキーと URL・各関数の結線・自分担当の判定が投稿より前・設定画面の行）・`test-notify-text.mjs`（`isSelfAssign`・見出し）・`test-functions-wiring.mjs`（受注確定の見出し）・`test-supply-wiring.mjs`（経理の表示の分岐と、3画面が同じ判定を使うこと）・エミュレータ `test-order-consent-emu.mjs`・`test-order-consent-web-emu.mjs`（見出し・`thread.threadKey`・URL の `messageReplyOption`）
+
+**本番反映の前に要ること**: ①Chat に新スペース「TM_介護情報基盤_業務通知」を作り、Webhook を設定画面の「受注後の業務通知」に登録（入れるまでは今までどおり受付通知に流れる＝入れる前にデプロイしても通知は止まらない）②プレビューで設定画面の7行・出荷の画面の経理の表示を確認。Functions は `webhookLpInquiry`・`webhookMitsumori`・`acceptQuote`・`staffAcceptQuote`・`onCaseAssigned`・`onConsentSigned`・`testChatNotify` を名指しで（`notifyChat`/`postChatCard` を共有する他の関数は threadKey を渡さないので挙動は変わらないが、同じ index.js なので一緒に出してよい）

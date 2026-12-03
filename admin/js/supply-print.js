@@ -9,7 +9,7 @@ import { renderPOHtml } from "/js/po-doc.js";
 import { renderInvoiceHtml, invoiceNoOf, invoiceTotals, priceIsTaxIncluded, issuerContactHtml, buildOnePagePdf, payerCodeOf,
   fillInvoiceReportText, billToForReportOf, DEFAULT_INVOICE_MAIL_SUBJECT, DEFAULT_INVOICE_MAIL_BODY } from "/js/invoice-doc.js";
 // 請求書をメールで送ったあとの「請求済にする」（2026-11-10）。出荷の画面の「請求済にする」と同じ規則・同じ書き込み
-import { askInvoicedAfterMail, mailedInvoiceDatesOf, accountingReportDestOf, printInvoiceShipOf } from "/js/supply-rules.js";
+import { askInvoicedAfterMail, mailedInvoiceDatesOf, accountingReportDestOf, printInvoiceShipOf, ACCOUNTING_MONTHLY_NOTE } from "/js/supply-rules.js";
 import { markInvoiced } from "/js/invoice-mark.js";
 import { canceledOrderInvoiceConfirmText } from "/js/order-ship-rules.js"; // 受注がキャンセル済みのまま発送した出荷の確認（2026-11-15）
 import { invoiceFeeConfirmText, invoiceFeeNoticeText } from "/js/ship-fee-rules.js"; // 事業所向けは送料を請求しない（2026-11-12）
@@ -878,8 +878,9 @@ async function afterInvoiceMailed(d, st, dates, { pdfBase64, filename }){
     + "\n※ 同じ請求先に過入金がある場合の充当は、出荷の画面で行ってください";
   // 経理への報告: 出荷の画面と同じく、送り先が設定されていて未報告なら報告する（確認してから）
   const dest = accountingReportDestOf(st);
+  // 報告先が無い＝請求書ごとの報告は停止中（2026-11-26〜）。「設定してください」とは言わない（2026-11-30 次田さん決定）
   if(!dest.ready){
-    alert(`${doneMsg}\n\n経理への報告先が未設定のため、経理へは報告していません（「設定」画面の「経理への請求書発行報告」で登録してください）`);
+    alert(`${doneMsg}\n\n${ACCOUNTING_MONTHLY_NOTE}`);
     return;
   }
   if(d.accountingReportedAt){ alert(`${doneMsg}\n\nこの出荷は ${d.accountingReportedAt} に経理へ報告済みのため、報告はしていません`); return; }

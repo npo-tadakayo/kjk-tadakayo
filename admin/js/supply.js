@@ -49,6 +49,8 @@ import { ISSUE_REASONS, defaultLocationIdOf, canPickup, validatePickup } from "/
 import { findDuplicateDrafts, stockAdvice } from "/js/ship-dup.js";
 import { dupView, filterDupOnly, othersToCancel, stockAdviceShown, paymentRemovalOf, VIEWER_LOCK_SELECTOR,
   dueDateOf, invoiceDueOf, accountingReportDestOf, invoiceIssueDefaultOf, NOT_SHIPPED_MSG, shipDestLabelOf } from "/js/supply-rules.js";
+// 経理への報告先が無いとき（請求書ごとの報告は停止中）の表示（2026-11-30）
+import { ACCOUNTING_MONTHLY_NOTE, accountingReportLineOf, showAccountingReportButton } from "/js/supply-rules.js";
 import { initBankImport } from "/js/bank-import.js";
 // 発送の5段（依頼 → 受付 → 確認 → 発送準備 → 発送完了・2026-11-12 藤田さんの要望）。判定は ship-steps-rules.js が正本
 import { stepOf, stepCounts, STEP_LABEL, STEP_LISTS, STEP_BADGE, finalConfirmOn, requestMissing, requestMissingText,
@@ -3171,10 +3173,11 @@ function renderShipments(ships, dv){
         ? `<div style="font-size:12px;color:var(--color-danger)">未集金 ${yen(remain)}${netPaid(s)>0?`（入金済 ${yen(netPaid(s))}）`:""}</div>${dueTxt?`<div style="font-size:12px;color:var(--color-ink-muted)">${dueTxt}</div>`:""}`
         : `<div style="font-size:12px;color:var(--color-success)">入金済 ${yen(netPaid(s))}${s.paidAt?`（${esc(s.paidAt)}）`:""}</div>`)
         + payCount + refTxt + creditTxt + balTxt + usedTxt
-        // 経理への請求書発行報告（未報告なら気づけるように出す）
-        + (s.accountingReportedAt
-            ? `<div style="font-size:12px;color:var(--color-ink-muted)">経理へ報告済み ${esc(String(s.accountingReportedAt).slice(5))}</div>`
-            : `<div style="font-size:12px;color:var(--color-warn,#c87a1f)">経理へ未報告</div>`);
+        // 経理への請求書発行報告（未報告なら気づけるように出す）。報告先が無い（請求書ごとの報告を停止中・2026-11-26〜）ときは
+        // 「経理へ未報告」を出さない（報告済みの表示は残す）。判定は supply-rules.js の accountingReportLineOf（2026-11-30）
+        + ((acctLine)=> acctLine
+            ? `<div style="font-size:12px;color:${acctLine.kind==="done"?"var(--color-ink-muted)":"var(--color-warn,#c87a1f)"}">${esc(acctLine.text)}</div>`
+            : "")(accountingReportLineOf(s, accountingReportDestOf(appSettings)));
     }
     // 請求前に記録した入金（発送済のうちに銀行明細から入金を記録したなど）。表示だけ（2026-11-10 点検12。入金・消込の処理は変えない）
     const pre = prepaidNoteOf(s);
@@ -3269,8 +3272,8 @@ function renderShipments(ships, dv){
         // 支払期限を過ぎたときの催促は急ぐ操作なので外に出す（2026-11-08）
         + (od>0?`<button class="btn btn-secondary dun-ship" data-id="${s._id}" style="font-size:12px;padding:4px 8px"><i class="ti ti-mail-forward"></i>催促メールを送る${s.dunningSentAt?`（${esc(String(s.dunningSentAt).slice(5))}送信済）`:""}</button>`:"")
         + moreBtns(
-          // 報告が失敗した／後から報告するとき用（請求済のステータスは変えない）
-          (s.accountingReportedAt?"":`<button class="btn btn-secondary report-acct" data-id="${s._id}" style="font-size:12px;padding:4px 8px"><i class="ti ti-file-invoice"></i>経理へ報告する</button>`)
+          // 報告が失敗した／後から報告するとき用（請求済のステータスは変えない）。報告先が無いときは出さない（2026-11-30）
+          (!showAccountingReportButton(s, accountingReportDestOf(appSettings))?"":`<button class="btn btn-secondary report-acct" data-id="${s._id}" style="font-size:12px;padding:4px 8px"><i class="ti ti-file-invoice"></i>経理へ報告する</button>`)
           + docRefund + docLetterpack + docShipnote + trackBtn + notifyBtn
           + editBtn + typeBtn + cancelBtn);
     } else if(st==="paid"){
@@ -3916,17 +3919,18 @@ async function openInvoiceReport(s, opts){
   if(webhook) destParts.push("経理スペースへChat投稿"); else destParts.push("Chat未設定（投稿しません）");
   if(acctEmail) destParts.push(`${acctEmail} へPDF添付メール${contactName?`（${contactName}さん）`:""}`);
   else destParts.push("経理メール未設定（送信しません）");
+  // 報告先が無い＝請求書ごとの報告は停止中（2026-11-26〜）。「設定してください」とは言わない（2026-11-30 次田さん決定）
   document.getElementById("invReportDest").innerHTML = ready
     ? esc(destParts.join(" ／ "))
-    : `<span style="color:var(--color-danger)">報告先が未設定です。「設定」画面の「経理への請求書発行報告」で登録してください</span>`;
+    : `<span style="color:var(--color-ink-muted)">${esc(ACCOUNTING_MONTHLY_NOTE)}</span>`;
 
   const cb = document.getElementById("invReportSend");
   // 再発行（すでに報告済み）と報告先未設定のときは既定OFF。それ以外はON
   // 後追い報告は「報告する」以外の用がないので常にON・チェックボックス自体を隠す
   cb.checked = ready && (invReportOnly || !s.accountingReportedAt);
   cb.disabled = !ready;
-  // 報告先が未設定のときは後追い報告でも表示する（理由がわからないと直せないため）
-  cb.closest("label").style.display = (invReportOnly && ready) ? "none" : "flex";
+  // 報告先が無いときはチェックボックスごと隠す（月次の一覧で報告する旨は上の表示で伝える・2026-11-30）
+  cb.closest("label").style.display = (invReportOnly || !ready) ? "none" : "flex";
   document.getElementById("invReportSubject").value = fill(st.invoiceMailSubject || DEFAULT_INVOICE_MAIL_SUBJECT);
   document.getElementById("invReportBody").value = fill(st.invoiceMailBody || DEFAULT_INVOICE_MAIL_BODY);
   invReportFill.lastSubject = document.getElementById("invReportSubject").value;
@@ -3987,7 +3991,7 @@ async function doInvoiceReport(){
   const body = document.getElementById("invReportBody").value;
   const err = document.getElementById("invReportError"); err.style.display="none";
   if(send && (!subject || !body.trim())){ err.textContent="件名・本文は必須です"; err.style.display="block"; return; }
-  if(invReportOnly && !send){ err.textContent="報告先が未設定です。「設定」画面で登録してください"; err.style.display="block"; return; }
+  if(invReportOnly && !send){ err.textContent=ACCOUNTING_MONTHLY_NOTE; err.style.display="block"; return; }
   // 受注がキャンセル済みのまま倉庫が発送した出荷なら確かめる（受注のいまの状態を読み直す・止めはしない・2026-11-15）
   if(!invReportOnly && s.partnerOrderId && s.partnerOrderNote){
     let po=orderOfShip(s);

@@ -34,7 +34,8 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, opts) => {
   const u = String(url);
   if (u.includes("127.0.0.1") || u.includes("localhost")) return realFetch(url, opts);
-  if (u === HOOK) { posted.push(JSON.parse(opts.body)); return new Response("{}", { status: 200 }); }
+  // 2026-11-30 案件ごとのスレッド: URL に ?messageReplyOption=… が付く（Webhook の本体は同じ）
+  if (u.split("?")[0] === HOOK) { posted.push({ ...JSON.parse(opts.body), _url: u }); return new Response("{}", { status: 200 }); }
   return new Response("blocked in test", { status: 503 });
 };
 
@@ -148,7 +149,10 @@ check("出荷は3件・番号は3つ進む", (await shipsOf("wA")).length + (awa
 const actA = await actsOf("wA");
 check("対応記録は従来の件名（お申し込みを受け付けました）", actA.length === 1 && actA[0].subject.startsWith("お申し込みを受け付けました"), JSON.stringify(actA.map((a) => a.subject)));
 const chatA = posted.map((p) => p.text || "");
-check("Chat は従来の見出し", chatA.length === 2 && chatA[0].startsWith("🎉 お申し込みを受け付けました") && chatA[1].startsWith("🛒 お申し込み（2事業所"), JSON.stringify(chatA).slice(0, 300));
+check("Chat の見出しは【受注】（2026-11-30 見出しの統一）", chatA.length === 2 && chatA[0].startsWith("【受注】お申し込みを受け付けました") && chatA[1].startsWith("【受注】お申し込み（2事業所"), JSON.stringify(chatA).slice(0, 300));
+check("Chat: 1件は案件のスレッド・まとめは groupId のスレッド（返信できなければ新しいスレッド）",
+  posted[0].thread?.threadKey === "case-wA" && /[?&]messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD/.test(posted[0]._url)
+  && /^group-/.test(posted[1].thread?.threadKey || ""), JSON.stringify(posted.map((p) => [p.thread, p._url])));
 // 二重送信は already（従来どおり）
 r = await http("acceptQuote", webBody("wqA"));
 check("同じ見積もりの再送は already", r.status === 200 && r.body.status === "already", JSON.stringify(r));
@@ -259,9 +263,10 @@ check("出荷の下書きが1件・番号が1つ進む", (await shipsOf("wB")).l
 const actB = await actsOf("wB");
 check("対応記録: 承諾書にオンラインで同意・承諾書の番号", actB.length === 1 && actB[0].subject.startsWith("承諾書にオンラインで同意いただき、受注確定にしました")
   && actB[0].body.includes(recC.displayNo) && actB[0].body.includes("条文の版 1.2"), JSON.stringify(actB).slice(0, 300));
-check("Chat: ご発注（承諾書への同意）・承諾書の番号・署名者名は載せない", posted.length === 2 && posted[1].text.startsWith("🎉 ご発注（承諾書への同意）を受け付けました")
+check("Chat: ご発注（承諾書への同意）・承諾書の番号・署名者名は載せない", posted.length === 2 && posted[1].text.startsWith("【受注】ご発注（承諾書への同意）を受け付けました")
   && posted[1].text.includes(recC.displayNo) && !posted[1].text.includes("同意 一郎"), JSON.stringify(posted).slice(0, 300));
-check("宛先が無いので、受注確認のメールを送っていないことを Chat に（案件番号と見積番号だけ・事業所名なし）", /宛先のメールアドレスが無い/.test(posted[0].text)
+check("受注確認のメールの知らせとご発注は同じ案件のスレッド", posted[0].thread?.threadKey === "case-wB" && posted[1].thread?.threadKey === "case-wB", JSON.stringify(posted.map((p) => p.thread)));
+check("宛先が無いので、受注確認のメールを送っていないことを Chat に（案件番号と見積番号だけ・事業所名なし）", posted[0].text.startsWith("【受注・要対応】⚠️ ") && /宛先のメールアドレスが無い/.test(posted[0].text)
   && posted[0].text.includes("案件 #711（EST-W-wqB）") && !posted[0].text.includes("事業所wqB"), JSON.stringify(posted[0]));
 // 二重送信
 r = await http("acceptQuote", webBody("wqB", { consent: { agreed: true, version: "1.2" } }));
@@ -289,7 +294,7 @@ check("2件とも accepted・同じ consentToken", (await get(qd("wqD1"))).conse
   && (await get(qd("wqD2"))).acceptedVia === "consent_web");
 check("2件とも案件は 3・同じ orderConsentToken", (await get(cd("wD1"))).status === 3 && (await get(cd("wD2"))).orderConsentToken === tokD);
 check("出荷は2件・番号は2つ進む・お届け先は1か所", (await shipsOf("wD1")).length === 1 && (await shipsOf("wD2")).length === 1 && (await counter()) === cD0 + 2);
-check("Chat はまとめの1通＋受注確認のメールを送っていない知らせ1通", posted.length === 2 && posted[1].text.startsWith("🛒 ご発注（承諾書への同意・2事業所")
+check("Chat はまとめの1通＋受注確認のメールを送っていない知らせ1通", posted.length === 2 && posted[1].text.startsWith("【受注】ご発注（承諾書への同意・2事業所") && posted[1].thread?.threadKey === "group-GRP-D"
   && posted[0].text.includes("案件 #721") && posted[0].text.includes("案件 #722"), JSON.stringify(posted).slice(0, 300));
 check("オフの道（A）では受注確認のメールの知らせを出さない", chatA.every((t) => !/受注確認のメール/.test(t)));
 

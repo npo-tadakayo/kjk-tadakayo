@@ -204,15 +204,18 @@ async function runDailyPreview(){
   }
 }
 
-// ===== Google Chat の投稿先（6つ・各「有効／停止」とテスト送信）=====
+// ===== Google Chat の投稿先（7つ・各「有効／停止」とテスト送信）=====
 // 受付通知・今日の対応（2026-11-22）は空欄なら CRM通知の投稿先へ回る（functions/webhook-route.js の WEBHOOK_FALLBACK と同じ）
+// 受注後の業務通知（2026-11-30）は空欄でも停止でも受付通知の投稿先へ回る（fallbackWhenOff・FALLBACK_WHEN_DISABLED と同じ）
 // 未定義の <kind>Enabled は「有効」扱い（functions の resolveWebhook と同じ）
 const WEBHOOK_PREFIX = "https://chat.googleapis.com/";
 const HOOKS = [
   { kind:"crm",        label:"CRM通知の投稿先",  url:"chatWebhookUrl",           en:"chatWebhookEnabled",
     note:"予備の投稿先。受付通知・今日の対応が空欄のときはここへ送ります。PMが空欄のときの点検・送信数の上限の警報もここへ送ります（以前はすべての CRM 通知がここに流れていました）。停止すると、ここへ回る通知も止まります。" },
   { kind:"reception",  label:"受付通知の投稿先", url:"receptionChatWebhookUrl",  en:"receptionChatWebhookEnabled", fallback:"crm",
-    note:"LP問い合わせ・お申し込み・発注・受注確定・担当が決まった・承諾書の署名の通知先（TM介護情報基盤_受付通知）。空欄なら CRM通知の投稿先へ送ります。" },
+    note:"受注前の通知先（TM_介護情報基盤_受付通知）。【新規】LP問い合わせ・【追記】既存の案件への問い合わせ・【担当】ほかの人が担当を割り当てたとき（自分で自分を担当にしたときは送りません）。空欄なら CRM通知の投稿先へ送ります。" },
+  { kind:"order",      label:"受注後の業務通知（TM_介護情報基盤_業務通知）", url:"orderChatWebhookUrl", en:"orderChatWebhookEnabled", fallback:"reception", fallbackWhenOff:true,
+    note:"受注後の通知先。【受注】ご発注（承諾書への同意）・【署名】承諾書のオンライン署名・【受注確定】署名済みの承諾書の受け取りなど。同じ案件の続報はスレッドにまとめます。空欄または停止のときは、取りこぼさないよう受付通知の投稿先へ送ります。" },
   { kind:"daily",      label:"今日の対応の投稿先", url:"dailyChatWebhookUrl",    en:"dailyChatWebhookEnabled", fallback:"crm",
     note:"毎朝9時の日次フォローアップ（担当者ごとのメンション）の投稿先（TM介護情報基盤_今日の対応）。空欄なら CRM通知の投稿先へ送ります。" },
   { kind:"pm",         label:"PMの投稿先",       url:"pmChatWebhookUrl",         en:"pmChatWebhookEnabled",
@@ -239,19 +242,23 @@ function renderWebhookRows(){
       <p id="note_${h.kind}" style="font-size:11px;color:var(--color-warn,#c87a1f);margin:4px 0 0;display:none"></p>
     </div>`).join("");
 }
+// 回し先をたどって、実際にどこへ届くかを表示する（stop:true＝どこにも届かない）
 function hookState(h){
   const url = $(h.url).value.trim(), on = $(h.en).checked;
-  if (!url){
-    if (h.kind==="crm") return { t:"未設定（予備の投稿先を使います）", c:"var(--color-ink-muted)" };
-    if (h.fallback && !on) return { t:"停止", c:"var(--color-danger)" };
-    if (h.fallback){
-      const to = HOOKS.find(x=>x.kind===h.fallback);
-      if (to && !$(to.en).checked) return { t:"停止（回し先のCRM通知の投稿先が停止中）", c:"var(--color-danger)" };
-      return { t:"未設定（CRM通知の投稿先へ送ります）", c:"var(--color-ink-muted)" };
-    }
-    return { t:"未設定", c:"var(--color-ink-muted)" };
+  if (url && on) return { t:"有効", c:"var(--color-success)" };
+  // crm の空欄は Secret（予備の投稿先）へ。ただし停止なら Functions もどこにも送らない（2026-12-03 レビュー指摘2）
+  if (!url && h.kind==="crm") return on ? { t:"未設定（予備の投稿先を使います）", c:"var(--color-ink-muted)" } : { t:"停止", c:"var(--color-danger)", stop:true };
+  // 回し先へ流すのは: 空欄で有効のとき／fallbackWhenOff の行は空欄でも停止でも
+  const passOn = !!h.fallback && (h.fallbackWhenOff || (on && !url));
+  if (passOn){
+    const to = HOOKS.find(x=>x.kind===h.fallback);
+    const head = (url || !on) ? "停止" : "未設定";
+    const st = to ? hookState(to) : { stop:true };
+    if (st.stop) return { t:`${head}（回し先の${to ? to.label : ""}も届かない設定です）`, c:"var(--color-danger)", stop:true };
+    return { t:`${head}（${to.label}へ送ります）`, c:"var(--color-ink-muted)" };
   }
-  return on ? { t:"有効", c:"var(--color-success)" } : { t:"停止", c:"var(--color-danger)" };
+  if (!on) return { t:"停止", c:"var(--color-danger)", stop:true };
+  return { t:"未設定", c:"var(--color-ink-muted)", stop:true };
 }
 function updateWebhookStatus(){
   $("webhookStatus").innerHTML = HOOKS.map(h=>{ const st=hookState(h);
@@ -281,7 +288,8 @@ function loadWebhooks(s){
   document.querySelectorAll("[data-test]").forEach(btn=>btn.addEventListener("click", async ()=>{
     const kind = btn.dataset.test, out = $("test_"+kind);
     out.style.color="var(--color-ink-muted)"; out.innerHTML='<i class="ti ti-loader-2 ti-spin"></i> 送信中...';
-    try{ await testFn({ kind }); out.style.color="var(--color-success)"; out.textContent="送信しました（保存済みのURLへ）"; }
+    try{ const r = await testFn({ kind }); out.style.color="var(--color-success)";
+      out.textContent = r?.data?.routed ? "送信しました（この投稿先は停止中か未設定のため、回し先のスペースへ届いています）" : "送信しました（保存済みのURLへ）"; }
     catch(e){ out.style.color="var(--color-danger)"; out.textContent=`失敗: ${e.message}`; }
   }));
   updateWebhookStatus();

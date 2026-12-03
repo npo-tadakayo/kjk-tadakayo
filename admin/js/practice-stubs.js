@@ -26,6 +26,7 @@ import * as PM from "/js/pm-discount.js";
 import { supportFeeItemName, SUPPORT_FEE_LABEL } from "/js/support-fee-names.js"; // 伴走支援費の行の品名（本番と同じ・2026-11-15）
 import { orderOnWarehouseDone } from "/js/order-ship-rules.js"; // 倉庫の発送完了での受注の扱い（本物の warehouseComplete と同じ・2026-11-15）
 import { getProdFirestore } from "/js/fs.js";
+import { accountingReportDestOf, ACCOUNTING_MONTHLY_NOTE } from "/js/supply-rules.js"; // 経理への報告先の判定（出荷の画面と同じ・2026-11-30）
 
 function db() { return getFirestore(getApp()); } // 練習モード中なので練習DB
 function me() {
@@ -624,8 +625,12 @@ export const PRACTICE_STUBS = {
   },
 
   // 経理への請求書発行の報告（メール＋Chat）。請求書PDFは保存しない
+  // 本物と同じく、報告先（練習DBの設定）が無ければ断る。練習DBには報告先を写さないので、画面にはボタン自体が出ない（2026-11-30）
   async reportInvoiceToAccounting({ shipmentId, invNo, amountText }) {
     if (!shipmentId) throw fail("shipmentId は必須です");
+    let st = {};
+    try { const ss = await getDoc(doc(db(), "appConfig", "settings")); st = ss.exists() ? ss.data() : {}; } catch (_) { /* 読めなければ報告先なし */ }
+    if (!accountingReportDestOf(st).ready) throw fail(ACCOUNTING_MONTHLY_NOTE);
     const day = todayJst();
     const email = me().email;
     await updateDoc(doc(db(), "shipments", shipmentId), {

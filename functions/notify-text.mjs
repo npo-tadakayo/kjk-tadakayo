@@ -240,7 +240,17 @@ export function buildAssigneeDigest(user, bucket, { regionOf, deadlineDays } = {
 }
 
 /**
- * N1 担当が決まったときの本人への通知。
+ * 自分で自分を担当にしたか（設定した人のメール＝担当のメール）。true なら Chat に送らない（2026-11-30 次田さん決定）。
+ * 設定した人が分からない（assignedBy が無い・メールが無い）ときは false（＝送る。誰が割り当てたか分からないので知らせる）
+ */
+export function isSelfAssign(assignee, assignedBy) {
+  const by = typeof assignedBy === "string" ? null : (assignedBy || null);
+  return !!(by && assignee && emailKey(by.email) && emailKey(by.email) === emailKey(assignee.email));
+}
+
+/**
+ * N1 担当が決まったときの本人への通知。見出しは【担当】（2026-11-30 見出しの統一）。
+ * 自分で自分を担当にしたときは index.js が isSelfAssign で送らない（文面は念のため残す）。
  * @param {{kase:object, assignee?:object, assignedBy?:object|string, regionLabel?:string, caseId?:string}} p
  *   assignee   … users/{担当のメール}（無ければ {email}）
  *   assignedBy … 設定した人（users のドキュメントか表示名）。担当本人と同じなら「自分で設定」としてメンションしない
@@ -248,8 +258,8 @@ export function buildAssigneeDigest(user, bucket, { regionOf, deadlineDays } = {
 export function assigneeNoticeText({ kase, assignee, assignedBy, regionLabel, caseId } = {}) {
   const c = kase || {};
   const by = typeof assignedBy === "string" ? { displayName: assignedBy } : (assignedBy || null);
-  const self = !!(by && assignee && by.email && emailKey(by.email) === emailKey(assignee.email));
-  const head = `👤 担当営業が決まりました [案件 #${cleanText(c.caseNumber) || "?"}]`;
+  const self = isSelfAssign(assignee, by);
+  const head = `【担当】担当営業が決まりました [案件 #${cleanText(c.caseNumber) || "?"}]`;
   const who = self
     ? `${nameOf(assignee) || "担当者"}さんが担当になりました（ご自身で設定）`
     : `${calleeOf(assignee || {})}、担当をお願いします${by && nameOf(by) ? `（設定: ${nameOf(by)}）` : ""}`;
@@ -257,14 +267,14 @@ export function assigneeNoticeText({ kase, assignee, assignedBy, regionLabel, ca
 }
 
 /**
- * N4 承諾書にオンラインで署名されたときの通知。確認者名（署名した人の名前）は載せない。
+ * N4 承諾書にオンラインで署名されたときの通知。確認者名（署名した人の名前）は載せない。見出しは【署名】（2026-11-30）。
  * @param {{kase:object, assignee?:object|null, regionLabel?:string, caseId?:string}} p
  */
 export function consentSignedText({ kase, assignee, regionLabel, caseId } = {}) {
   const c = kase || {};
   const who = assignee ? `${calleeOf(assignee)}、内容をご確認ください` : "担当: 未割当（担当を決めてください）";
   return [
-    `✍️ 承諾書にオンラインで署名されました [案件 #${cleanText(c.caseNumber) || "?"}]`,
+    `【署名】承諾書にオンラインで署名されました [案件 #${cleanText(c.caseNumber) || "?"}]`,
     who, officeLine(c, regionLabel), linkLine(caseId ?? c.id ?? c._id),
   ].filter(Boolean).join("\n");
 }

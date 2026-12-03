@@ -120,8 +120,9 @@ t("受注: 文言（件名・createdBy・Chat 見出し）", () => {
   assert.match(F.staffAcceptSubject("email", "EST-1", "SH-1"), /^メールで受けた/);
   assert.match(F.staffAcceptSubject("fax", "EST-1", "SH-1", true), /^FAXで受けた.*既存の下書き/);
   assert.equal(F.staffCreatedBy("phone", "a@tadakayo.jp"), "staff（電話の申込）: a@tadakayo.jp");
-  assert.equal(F.staffAcceptChatHead("phone", "次田"), "📞 電話で受けたお申し込みを受注確定にしました（操作: 次田）");
-  assert.equal(F.staffAcceptChatHead("other", "<b>x</b>"), "📝 その他の方法で受けたお申し込みを受注確定にしました（操作: bx/b）");
+  assert.equal(F.staffAcceptChatHead("phone", "次田"), "【受注確定】電話で受けたお申し込みを受注確定にしました（操作: 次田）");
+  assert.equal(F.staffAcceptChatHead("other", "<b>x</b>"), "【受注確定】その他の方法で受けたお申し込みを受注確定にしました（操作: bx/b）");
+  assert.equal(F.orderConsentChatHead("次田"), "【受注確定】署名済みの承諾書を受け取り、受注確定にしました（操作: 次田）");
 });
 
 t("受注: グループの事前確認", () => {

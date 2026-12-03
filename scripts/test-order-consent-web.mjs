@@ -263,7 +263,8 @@ t("受注確認のメールを出せなかったときの Chat の文（案件�
   assert.match(F.orderConsentMailProblemText("no_address", [{ caseNumber: 1, estNo: "E" }]), /宛先のメールアドレスが無い/);
   const src = read("functions/index.js");
   const b = src.slice(src.indexOf("async function acceptQuoteByConsent("), src.indexOf("exports.acceptQuote = onRequest("));
-  assert.match(b, /if \(mailProblem\) \{\n\s+await notifyChat\(chatWebhook, Flow\.orderConsentMailProblemText\(/);
+  // 2026-11-30: 見出し【受注・要対応】を付け（2026-12-03 レビュー指摘3）、受注後の業務通知の案件のスレッドへ
+  assert.match(b, /if \(mailProblem\) \{\n\s+await notifyChat\(chatWebhook, `\$\{NOTIFY_HEADS\.orderAlert\}\$\{Flow\.orderConsentMailProblemText\(/);
 });
 const CP = await import("../admin/js/case-progress.js");
 t("進み具合の2項目: Functions の statusChangePatch は画面（case-progress.js）と同じ。状態が変わるときだけ書く", () => {
