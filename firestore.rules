@@ -57,6 +57,7 @@ service cloud.firestore {
     // ユーザー（ロール）管理: 本人は自分の登録を読める／管理は管理者のみ
     // 例外: 本人は自分の onboardingDismissedAt だけ書ける（ホームの「はじめての方へ」カードを
     // 閉じた記録・2026-09-14追加）。role/active等それ以外のフィールドは引き続き管理者のみ。
+    // 例外2: 本人は自分の serviceAreas・serviceAreasUpdatedAt（伺える地域）だけ書ける（2026-12-03 追加）。
     match /users/{email} {
       allow read: if isAuthenticated() && (request.auth.token.email == email || isAdmin());
       allow write: if isAdmin()
@@ -64,6 +65,27 @@ service cloud.firestore {
           emailIsTadakayo() && request.auth.token.email == email
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["onboardingDismissedAt"])
           && request.resource.data.onboardingDismissedAt == request.time
+        )
+        // 2026-12-03 伺える地域（次田さん決定）: 本人は serviceAreas（都道府県名の配列）と serviceAreasUpdatedAt だけ書ける。
+        // 練習生・倉庫を含む全ロールの本人（育成コースの画面から保存）。値は47都道府県名だけ・47件まで・時刻はサーバー時刻。
+        // 住所・市町村は持たない。role/active 等は引き続き管理者だけ（上の onboarding の道とは別の OR）
+        || (
+          emailIsTadakayo() && request.auth.token.email == email
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["serviceAreas", "serviceAreasUpdatedAt"])
+          && request.resource.data.serviceAreas is list
+          && request.resource.data.serviceAreas.size() <= 47
+          && request.resource.data.serviceAreas.toSet().size() == request.resource.data.serviceAreas.size() // 同じ県名の重複は不可（2026-12-03 レビュー指摘3）
+          && request.resource.data.serviceAreas.hasOnly([
+            "北海道",
+            "青森県", "岩手県", "宮城県", "秋田県", "山形県", "福島県",
+            "茨城県", "栃木県", "群馬県", "埼玉県", "千葉県", "東京都", "神奈川県",
+            "新潟県", "富山県", "石川県", "福井県", "山梨県", "長野県", "岐阜県", "静岡県", "愛知県",
+            "三重県", "滋賀県", "京都府", "大阪府", "兵庫県", "奈良県", "和歌山県",
+            "鳥取県", "島根県", "岡山県", "広島県", "山口県",
+            "徳島県", "香川県", "愛媛県", "高知県",
+            "福岡県", "佐賀県", "長崎県", "熊本県", "大分県", "宮崎県", "鹿児島県", "沖縄県"
+          ])
+          && request.resource.data.serviceAreasUpdatedAt == request.time
         );
     }
 

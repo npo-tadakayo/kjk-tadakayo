@@ -3,6 +3,8 @@ import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/fi
 import { getProdFirestore, collection, doc, query, onSnapshot, setDoc, deleteDoc, serverTimestamp }
   from "/js/fs.js";
 import { gateRole } from "/js/role.js";
+// 伺える地域（2026-12-03 次田さん決定）: 一覧に表示し、編集モーダルで管理者が代わりに選んで保存できる。判定と表示は service-areas.js
+import * as SA from "/js/service-areas.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -17,6 +19,8 @@ const ROLE_LABEL={admin:"管理者",staff:"スタッフ",viewer:"閲覧のみ",t
 const ROLE_BADGE={admin:9,staff:2,viewer:4,trainee:6,warehouse:5};
 
 let usersCache=[], myEmail="", editing=null, locationsCache=[];
+let editingAreas=null; // 編集中の人の伺える地域（モーダルを開いたときの値。null＝未入力）
+function fmtAt(v){ const ms = v && typeof v.toMillis==="function" ? v.toMillis() : (typeof v==="number"?v:null); return ms==null?"":new Date(ms).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",year:"numeric",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}); }
 const locName=(id)=>(locationsCache.find(l=>l._id===id)||{}).name||id;
 
 function render(list){
@@ -27,6 +31,7 @@ function render(list){
       <td><strong>${esc(u.name||"")}</strong>${u._id===myEmail?' <span style="font-size:12px;color:var(--color-primary)">(あなた)</span>':""}</td>
       <td style="font-size:12px">${esc(u._id)}</td>
       <td><span class="badge badge-${ROLE_BADGE[u.role]||2}">${ROLE_LABEL[u.role]||u.role||"—"}</span>${u.role==="warehouse"?`<div style="font-size:12px;color:var(--color-ink-muted)">${(u.locationIds&&u.locationIds.length)?esc(u.locationIds.map(locName).join("・")):'<span style="color:var(--color-danger)">保管場所が未選択</span>'}</div>`:""}</td>
+      <td class="sa-cell${SA.hasEnteredAreas(u.serviceAreas)&&u.serviceAreas.length?"":" sa-none"}" style="max-width:260px">${esc(SA.areasText(u.serviceAreas))}</td>
       <td>${u.active!==false?'<span class="badge badge-3">有効</span>':'<span class="badge badge-4">停止</span>'}</td>
       <td>${u.chatUserId?'<span class="badge badge-3">設定済</span>':'<span class="badge badge-4">未設定</span>'}</td>
       <td style="white-space:nowrap">
@@ -63,6 +68,11 @@ function openModal(u){
   $("uChatId").value=u.chatUserId||"";
   renderLocationChecks(u.locationIds||[]);
   syncLocationsWrap();
+  editingAreas = SA.hasEnteredAreas(u.serviceAreas) ? SA.normalizeAreas(u.serviceAreas) : null;
+  $("uAreas").innerHTML = SA.areaCheckboxesHtml(editingAreas||[], { cls:"u-area", idPrefix:"u-area" });
+  $("uAreasNow").textContent = editingAreas
+    ? `いまの登録：${SA.areasText(editingAreas)}${u.serviceAreasUpdatedAt?`（${fmtAt(u.serviceAreasUpdatedAt)} 更新）`:""}`
+    : "いまの登録：未入力";
   $("uError").style.display="none";
   $("userModal").classList.add("open");
 }
@@ -88,6 +98,10 @@ async function save(){
   }
   const data={ email, name, role, active, chatUserId, locationIds, updatedAt:serverTimestamp() };
   if(!editing){ data.createdAt=serverTimestamp(); }
+  // 伺える地域: 変えたときだけ書く（未入力の人を、何も選ばずに保存して「伺える地域なし」にしないため）
+  const areas=SA.readCheckedAreas($("uAreas"),"u-area");
+  const changed = editingAreas ? areas.join(",")!==editingAreas.join(",") : areas.length>0;
+  if(changed) Object.assign(data, SA.areasPatch(areas, serverTimestamp));
   await setDoc(doc(db,"users",email), data, {merge:true});
   $("userModal").classList.remove("open");
   toast(`${name} を保存しました`);
@@ -106,6 +120,7 @@ onAuthStateChanged(auth, async (user)=>{
   $("cancelUserBtn").addEventListener("click",()=>$("userModal").classList.remove("open"));
   $("saveUserBtn").addEventListener("click",save);
   $("uRole").addEventListener("change",syncLocationsWrap);
+  $("uAreas").addEventListener("click",(e)=>{ const b=e.target.closest("[data-area-region]"); if(b) SA.toggleRegion($("uAreas"),b); });
   onSnapshot(query(collection(db,"locations")),(snap)=>{
     locationsCache=snap.docs.map(d=>({_id:d.id,...d.data()})).sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"ja"));
     render(usersCache); // 一覧の保管場所の名前を引き直す

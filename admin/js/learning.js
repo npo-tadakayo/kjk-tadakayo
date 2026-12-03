@@ -10,6 +10,9 @@
 //   - 判定・採点・更新値の組み立ては learning-core.js（scripts/test-learning-core.mjs）
 //   - 担当トレーナー（2026-11-22）: 一覧で割り当てる／引き受ける／外す（Callable trainerAssign・判定は trainer-rules.js の buildAssign）。
 //     本人の画面には、OJTに入れる段階で担当の名前（未定なら「調整中」）を出す（Callable trainerMyAssignment。練習生は appConfig を読めないため）
+//   - 伺える地域（2026-12-03 次田さん決定）: 上のカードで本人が都道府県を選んで保存（users/{メール}.serviceAreas・serviceAreasUpdatedAt）。
+//     練習生を含む全ロール・練習モード中でも本番DB（prod）に書く（firestore.rules の users の本人用の道）。判定と表示は service-areas.js。
+//     一覧には「伺える地域」の列・都道府県の絞り込み（ボタンの絞り込みと併用）・CSV の列を足した
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, getProdFirestore, isPracticeMode, doc, getDoc, getDocs, setDoc, runTransaction, collection, query, where, serverTimestamp }
@@ -24,6 +27,7 @@ import { ITEMS } from "/js/support-evaluation.js";
 import * as L from "/js/learning-core.js";
 import * as T from "/js/trainer-rules.js";
 import { getFunctions, httpsCallable } from "/js/fn.js";
+import * as SA from "/js/service-areas.js";
 // 自分の担当を読むだけの Callable は、練習モード中でも本物を呼ぶ（書き込みが無く、本人の画面は本番の進み具合を出しているため。settings.js と同じ前例）
 import { httpsCallable as realCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
@@ -48,6 +52,66 @@ let saved = null;        // サーバーに書けたと確かめた進み具合�
 let playSeq = 0;         // 動画の読み込みの通し番号（古い読み込みを捨てるため）
 let playing = null;       // { stepId, videoId, video, last: { maxPos, at } }
 let myTrainer = { loaded: false, a: null }; // 自分の担当トレーナー（trainerMyAssignment。読めなければ loaded のまま false＝何も出さない）
+let myAreas = { loaded: false, areas: null, at: null }; // 自分の伺える地域（users.serviceAreas。areas が null＝未入力）
+let areaFormOpen = false;  // 入力済みの人が「変える」で開いているか
+
+// ---------- 伺える地域（2026-12-03） ----------
+function renderAreaCard() {
+  const card = $("areaCard");
+  if (!myAreas.loaded) { card.hidden = true; return; }
+  card.hidden = false;
+  const entered = SA.hasEnteredAreas(myAreas.areas);
+  card.classList.toggle("is-missing", !entered);
+  const at = myAreas.at ? L.fmtDateTime(myAreas.at) : "";
+  $("areaStatus").innerHTML = entered
+    ? `保存済み：<strong>${esc(SA.areasText(myAreas.areas))}</strong>${at ? `<br><small style="color:var(--color-ink-muted)">（${esc(at)} に保存）</small>` : ""}`
+    : '<span class="sa-missing"><i class="ti ti-alert-triangle" aria-hidden="true"></i> まだ選ばれていません。</span>伺える都道府県を選んで「伺える地域を保存する」を押してください（どこにも伺えない場合は、何も選ばずに保存してください）。';
+  const open = !entered || areaFormOpen;
+  const edit = $("areaEditBtn");
+  edit.hidden = !entered;
+  edit.setAttribute("aria-expanded", String(open));
+  edit.innerHTML = open ? '<i class="ti ti-chevron-up" aria-hidden="true"></i>閉じる' : '<i class="ti ti-pencil" aria-hidden="true"></i>変える';
+  $("areaForm").hidden = !open;
+  if (open && !$("areaChecks").childElementCount) $("areaChecks").innerHTML = SA.areaCheckboxesHtml(myAreas.areas || [], { cls: "sa-pref", idPrefix: "my-area" });
+}
+async function saveMyAreas(btn) {
+  const list = SA.readCheckedAreas($("areaChecks"));
+  const msg = $("areaMsg"); msg.textContent = "";
+  if (!list.length && !confirm("どの都道府県も選ばれていません。\n「伺える地域なし」として保存します。よろしいですか？")) return;
+  btn.disabled = true;
+  try {
+    // 練習モード中でも本番DB（prod）に書く。ルールで serviceAreas と serviceAreasUpdatedAt だけ・都道府県名だけを許している
+    await setDoc(doc(prod, "users", me.email), SA.areasPatch(list, serverTimestamp), { merge: true });
+    myAreas = { loaded: true, areas: list, at: Date.now() };
+    areaFormOpen = false;
+    $("areaChecks").innerHTML = "";
+    renderAreaCard();
+    toast(list.length ? `伺える地域を保存しました（${list.length}都道府県）` : "「伺える地域なし」として保存しました");
+    // 一覧を出している人は、自分の行も直す
+    const row = rows.find((r) => lowMail(r.email) === lowMail(me.email));
+    if (row) { row.serviceAreas = list; if (!$("trainerSec").hidden) renderTrainer(); }
+    const u = users.find((x) => lowMail(x._id) === lowMail(me.email)); if (u) u.serviceAreas = list;
+    if (!$("areaEditBtn").hidden) $("areaEditBtn").focus(); // 描き直しで保存ボタンが隠れるので、フォーカスを「変える」へ
+  } catch (e) {
+    console.warn("[learning] serviceAreas", e);
+    msg.textContent = e && e.code === "permission-denied"
+      ? "保存できませんでした（この画面から保存する権限がありません）。管理者にお問い合わせください。"
+      : "保存できませんでした。通信状態をご確認のうえ、もう一度お試しください。";
+  } finally { btn.disabled = false; }
+}
+$("areaCard").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.areaRegion != null) { SA.toggleRegion($("areaChecks"), b); return; }
+  if (b.id === "areaEditBtn") {
+    areaFormOpen = b.getAttribute("aria-expanded") !== "true";
+    if (!areaFormOpen) $("areaChecks").innerHTML = ""; // 閉じたら選びかけを捨てる（開き直すと保存済みの状態から）
+    renderAreaCard();
+    if (areaFormOpen) { const f = $("areaChecks").querySelector("input"); if (f) f.focus(); }
+    return;
+  }
+  if (b.id === "areaSaveBtn") saveMyAreas(b);
+});
 
 // ---------- 保存（本番DB・変わったところだけ merge） ----------
 async function save(r) {
@@ -446,6 +510,8 @@ let rows = [];
 let progressOf = new Map();   // 小文字のメール → learningProgress（「見る」の中身に使う）
 let badgeOf = new Map();      // 小文字のメール → supportBadges（同上）
 let filterKey = "all";
+let areaKey = SA.AREA_FILTER_ALL;  // 都道府県の絞り込み（"" ＝すべて・"__none__" ＝未入力の人・都道府県名）
+const areaRows = () => rows.filter((r) => (r.noUser ? !areaKey : SA.matchesAreaFilter(r.serviceAreas, areaKey)));
 const lowMail = (s) => String(s || "").toLowerCase();
 function detailHtml(row) {
   // 育成（STEP1〜5）が済んでいない人は、独り立ち済でも STEP7 を済にしない（表の「次にやること」とそろえる）
@@ -569,23 +635,32 @@ function focusAfterAssign(email) {
 function renderFilters() {
   const box = $("memberFilters");
   box.innerHTML = L.MEMBER_FILTERS.map((f) => {
-    const n = L.filterMembers(rows, f.key).length;
+    const n = L.filterMembers(areaRows(), f.key).length; // 都道府県の絞り込みと併用（件数も絞り込んだ後の数）
     return `<button type="button" class="ls-filter" data-filter="${esc(f.key)}" aria-pressed="${f.key === filterKey}"${f.hint ? ` title="${esc(f.hint)}"` : ""}>${esc(f.label)} <b>${n}</b></button>`;
   }).join("");
   const f = L.MEMBER_FILTERS.find((x) => x.key === filterKey);
   $("memberHint").textContent = f && f.hint ? `「${f.label}」＝${f.hint}` : "";
+  const sel = $("memberAreaFilter");
+  if (!sel.options.length) sel.innerHTML = SA.areaFilterOptions().map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("");
+  sel.value = areaKey;
+}
+function areaCell(r) {
+  if (r.noUser) return `<span class="sa-cell sa-none">—</span>`; // ユーザー管理にいない（本人が入力できない）
+  const entered = SA.hasEnteredAreas(r.serviceAreas);
+  return `<span class="sa-cell${entered && r.serviceAreas.length ? "" : " sa-none"}">${esc(SA.areasText(r.serviceAreas))}</span>`;
 }
 function renderTrainer() {
   renderFilters();
   const body = $("trainerBody");
-  const list = L.filterMembers(rows, filterKey);
+  const list = L.filterMembers(areaRows(), filterKey);
   $("memberCsvBtn").disabled = !list.length;
   if (!rows.length) { body.innerHTML = `<p class="ls-note">まだ対象の方はいません。</p>`; return; }
   if (!list.length) { body.innerHTML = `<p class="ls-note">この絞り込みに当てはまる方はいません。</p>`; return; }
   const practiceNote = isPracticeMode() ? '<p class="ls-note">いまは練習モードです。担当トレーナーの割り当ては、本番に戻すとできます（一覧は本番の記録です）。</p>' : "";
-  body.innerHTML = `${practiceNote}<div class="ls-tbl-wrap"><table class="ls-tbl"><thead><tr><th scope="col">名前</th><th scope="col">ロール</th><th scope="col">育成（STEP1〜5）</th><th scope="col">独り立ち</th><th scope="col">担当トレーナー</th><th scope="col">トレーナー</th><th scope="col">トレーナーコース</th><th scope="col">伴走支援の実施記録</th><th scope="col">最後に進んだ日</th><th scope="col">次にやること</th><th scope="col"><span class="ls-sr">進み具合</span></th></tr></thead><tbody>
+  body.innerHTML = `${practiceNote}<div class="ls-tbl-wrap"><table class="ls-tbl"><thead><tr><th scope="col">名前</th><th scope="col">伺える地域</th><th scope="col">ロール</th><th scope="col">育成（STEP1〜5）</th><th scope="col">独り立ち</th><th scope="col">担当トレーナー</th><th scope="col">トレーナー</th><th scope="col">トレーナーコース</th><th scope="col">伴走支援の実施記録</th><th scope="col">最後に進んだ日</th><th scope="col">次にやること</th><th scope="col"><span class="ls-sr">進み具合</span></th></tr></thead><tbody>
     ${list.map((r, i) => `<tr>
       <td class="who"><strong>${esc(r.name)}</strong><small>${esc(r.email)}</small></td>
+      <td data-k="伺える地域" class="ls-areas">${areaCell(r)}</td>
       <td data-k="ロール">${esc(r.roleLabel)}</td>
       <td data-k="育成">${trainingCell(r.training)}</td>
       <td data-k="独り立ち">${badgeCell(r.badge)}</td>
@@ -597,13 +672,15 @@ function renderTrainer() {
       <td data-k="次にやること" class="ls-next-cell">${esc(r.next)}</td>
       <td><button type="button" class="btn btn-secondary" data-who="${i}" aria-expanded="false" aria-controls="detail-${i}" aria-label="${esc(r.name)}さんの進み具合を見る"><i class="ti ti-chevron-down" aria-hidden="true"></i>見る</button></td>
     </tr>
-    <tr class="ls-detail" id="detail-${i}" hidden><td colspan="11">${detailHtml(r)}</td></tr>`).join("")}
+    <tr class="ls-detail" id="detail-${i}" hidden><td colspan="12">${detailHtml(r)}</td></tr>`).join("")}
     </tbody></table></div>`;
 }
 function downloadCsv() {
-  const list = L.filterMembers(rows, filterKey);
+  const list = L.filterMembers(areaRows(), filterKey);
   if (!list.length) return;
-  const f = L.MEMBER_FILTERS.find((x) => x.key === filterKey) || L.MEMBER_FILTERS[0];
+  const f0 = L.MEMBER_FILTERS.find((x) => x.key === filterKey) || L.MEMBER_FILTERS[0];
+  // 都道府県でも絞っているときは、ファイル名と案内にその県（未入力）を足す
+  const f = areaKey ? { ...f0, label: `${f0.label}_${areaKey === SA.AREA_FILTER_NONE ? "伺える地域未入力" : areaKey}` } : f0;
   const ymd = L.fmtDate(Date.now()).split("/").map((x) => x.padStart(2, "0")).join("");
   const url = URL.createObjectURL(new Blob([L.memberCsv(list)], { type: "text/csv;charset=utf-8" }));
   const a = document.createElement("a");
@@ -642,6 +719,7 @@ $("memberFilters").addEventListener("click", (e) => {
   const again = $("memberFilters").querySelector(`[data-filter="${filterKey}"]`); if (again) again.focus();
 });
 $("memberCsvBtn").addEventListener("click", downloadCsv);
+$("memberAreaFilter").addEventListener("change", (e) => { areaKey = e.target.value; renderTrainer(); });
 
 // ---------- はじまり ----------
 onAuthStateChanged(auth, async (user) => {
@@ -663,11 +741,19 @@ onAuthStateChanged(auth, async (user) => {
   try { const s = await getDocs(collection(prod, "supportBadges")); grants = s.docs.map((d) => ({ _id: d.id, ...d.data() })); } catch (_) {}
   badge = grants.find((g) => g.userId === me.email) || null;
 
+  // 自分の伺える地域（本人は自分の users を読める＝練習生も読める）。読めなければカードを出さない
+  try {
+    const s = await getDoc(doc(prod, "users", me.email));
+    const d = s.exists() ? s.data() : {};
+    myAreas = { loaded: true, areas: Array.isArray(d.serviceAreas) ? SA.normalizeAreas(d.serviceAreas) : null, at: d.serviceAreasUpdatedAt || null };
+  } catch (e) { console.warn("[learning] my serviceAreas", e.message); }
+
   const cur = states().find((s) => s.state === "current");
   if (cur) open.add(cur.step.id);
   $("gate").style.display = "none";
   $("doc").style.display = "block";
   renderTop();
+  renderAreaCard();
   buildSteps();
   // 自分の担当トレーナー（独り立ち前の人だけ。読めなければ何も出さない）
   if (!badge) {
