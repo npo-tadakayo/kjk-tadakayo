@@ -387,6 +387,8 @@ erDiagram
   shipments ||--|| receipts : "領収書の発行記録"
   cases ||--o{ consentRequests : "伴走支援承諾書の署名依頼／発注の承諾書(kind order・orderConsentToken)"
   quotes }o--o{ consentRequests : "発注の承諾書に焼き込み(quotes[]・quotes.consentToken)"
+  consentRequests ||--o{ consentSignedFiles : "署名済みの承諾書のファイル(consentToken・追加だけ・§C28)"
+  cases ||--o{ consentSignedFiles : "保存した案件(caseId)"
   cases ||--o{ quotes : "見積もり（版で積む）"
   cases ||--o{ leadTokens : "問い合わせ→見積もり→申込の継続トークン"
   quotes ||--o| shipments : "Web申込で出荷下書きを自動作成(quoteId)"
@@ -464,6 +466,7 @@ erDiagram
 | `leadTokens` | 継続トークン（128bit 乱数・30日）。LP問い合わせの応答で発行し `mitsumori.html?t=` で事業所情報を引き継ぐ。`get` のみ公開・`list` はスタッフ・書き込みは Functions のみ |
 | `locations` | 保管場所マスタ（2026-09-12）。`products.stockByLocation` と `shipments.originLocationId` が参照 |
 | `consentRequests` | 伴走支援承諾書のオンライン署名依頼（v1.1 条文・署名者情報・メールは保存しない）。`mailedAt/mailedTo` は依頼メールを送った印。送信と記録は別に扱い、送信後に記録だけ失敗したら「記録だけやり直す」（メールは再送しない・2026-11-10 点検4）。結線は `admin/js/mail-send-guard.js`、判定は `admin/js/record-gaps-case.js`。送信エラーの code が internal／deadline-exceeded／unavailable／unknown なら「送れたか不明」（次の送信の前に確認）。記録待ちは sessionStorage `kjk.mailRecordPending.{consent\|preGuide}.{caseId}`（宛先・送信日時ISO・承諾書は照合用の印 `reqKey`＝依頼IDの SHA-256 の16進の先頭16文字。依頼IDそのものは入れない。開いたとき未署名の依頼から印を計算して書き込み先を決め、無ければ記録待ちを消す。`crypto.subtle` が無ければ承諾書は sessionStorage に書かない。生の `reqId` 入りの古い形式は読んだ時点で捨てる）。照合は `mail-send-guard.js` の `reconcilePending` に1本化し、モーダルを開いたときと承諾書カードの読み込みの両方で呼ぶ（一致が無ければ記録待ちを消し、カードに1行出す）。「送れたか不明」の印は sessionStorage `kjk.mailUnknown.{kind}.{caseId}`＝"1"（値はこれだけ）。`beforeunload` は送信開始〜記録完了の間。`mailedAt` は送信成功時点の時刻（Date。やり直しでも同じ値）＝`sendCaseEmail` の返事の `sentAt`（サーバー時刻・2026-11-12〜）、無ければ（古い Functions）端末時刻。事前準備のご案内の `cases.preGuideMailedAt/To` も同じ（送付日は同じ時刻の JST 日付）。返事に `recordError` があれば対応記録を画面から足す（記録待ちの `tl`・§C8 ⑩） |
+| `consentSignedFiles` | **署名済みの承諾書のファイル（PDF・画像）の記録（2026-12-04・§C28）**。`{consentToken, caseId, path, name, contentType, size, uploadedBy(メール), uploadedByName?, uploadedAt(サーバー時刻)}`。実体は Storage `consents/{consentToken}/signed/{ミリ秒}_{ファイルID}.{拡張子}`。**追加だけ**（rules で update・delete はだれも不可・その他すべての書き込みからも除外）。読むのは登録スタッフ（練習生・倉庫を除く）。URL（download token）は保存しない。`consentRequests` には書かない（だれでも get できるため） |
 | `appConfig/settings` | Webhook URL・送信元・振込先・印影などの設定。**2026-10-21〜 読めるのは登録スタッフ・書けるのは管理者だけ**（`match /appConfig/{docId}`）。`settings.js`・`pricing.js`・`simulator.js` はいずれも管理者画面 |
 | `bankTxns/{hash}` | 入金明細の取込記録（2026-10-21）。**記録した行だけ**を最小限（日付・金額・正規化名義・出荷）で残し、同じ行の二重取り込みを防ぐ。CSV 全体は保存しない。職員が書く（catch-all のまま） |
 | `bankConfig/{presets,payerAliases}` | 銀行CSVの列割り当てプリセットと、名義の学習（2026-10-21）。**appConfig に置かない**（staff が書くため）。職員が書く |
@@ -742,6 +745,7 @@ sequenceDiagram
 | `cases/{id}` | `orderConsentToken`・`orderConsentAt`・`orderConsentStale` |
 | `appConfig/settings` | `orderByConsent`・（記録用）`orderByConsentFrom`。**練習DBへ写す許可リストには入れない**（本番のスイッチを練習へ持ち込まない） |
 
+- **署名済みの承諾書の写し（PDF・画像）の保管（2026-12-04）** → §C28（`consentSignedFiles`・Storage `consents/{token}/signed/`）
 - **ルールは変えていない**: 発注の承諾書はサーバー（Admin SDK）だけが作る。公開の署名ページは従来どおり `get` で読める（署名後の画面を同じアドレスで開ける）。署名ページで発注の内容（焼き込んだ見積もり）を表示するのは第2段（`admin/js/consent-sign.js`）
 - **§7 の変更（2026-11-12 司令塔判断・次田さんへ朝に報告）**: v1.2 だけ、§7 の「書面でご署名いただいた場合、原本は事業所へお渡しし、伴走支援担当者は持ち帰りません。」を「書面でご署名いただいた場合は、署名済みの書面またはその写しを当法人が受け取り、本書の記録として保管します。控えは事業所にて保管してください。」に替えた（紙の発注では署名済みの紙を当法人が受け取るため）。v1.1 は不変
 - **条文の正本**: `functions/consent-document.js`（CommonJS。`CONSENT_V1_1`・`CONSENT_V1_2`）。画面の写し `admin/js/consent-document.js` は `CONSENT_DOCUMENT`＝v1.2、`CONSENT_ARCHIVE`＝[1.1, 1.0]、`SUPPORT_CONSENT_DOCUMENT`＝1.1。一字一句の一致は `test-order-consent.mjs`。**伴走支援だけの承諾書（事前確認タブの署名依頼・紙で取得済みを記録）は v1.1 のまま**（v1.2 は「本書に表示する見積書」を前提にした文面なので、見積もりの無い承諾書には使わない）
@@ -1267,3 +1271,34 @@ sequenceDiagram
 - 読み方: `users` を `serviceAreas array-contains <県>` で引く（単一項目なので複合インデックス不要）。読めなかったら空文字で、通知そのものは送る
 - 対象外（変えていない）: 既存案件への追記【追記】・見積もり作成の通知（既定オフ）・担当決定【担当】・受注後の通知（業務通知）・今日の対応
 - コード: `functions/notify-text.mjs` の `canTakeArea`・`areaMentionLine`／`functions/index.js` の `areaMentionFor`（webhookLpInquiry の新規案件の通知だけ）。テスト `scripts/test-notify-text.mjs`
+
+## §C28 署名済みの承諾書のファイル（PDF・画像）を CRM に保管（2026-12-04・ブランチ `feat/consent-signed-pdf`）
+
+- 発端: 承諾書 v1.2 §7「署名済みの書面またはその写しを当法人が受け取り、本書の記録として保管（当法人が管理する記録システム）」。紙・スキャンで受け取った承諾書の写しを置く場所が CRM に無かった
+- **置き場所**: Storage `consents/{承諾書のトークン}/signed/{ミリ秒}_{ファイルID}.{拡張子}`（ファイルID＝Firestore の自動ID）。記録は Firestore `consentSignedFiles/{ファイルID}`
+- **`consentRequests` に追記しない理由**: `consentRequests` は `allow get: if true`（トークンを知っていればだれでも読める＝お客様に渡すアドレスで読める）。職員のメール・ファイル名をそこに書くとお客様側から見える。また編集者は `consentRequests` を自由に update できるので「追加だけ」をルールで保証できない。→ 職員だけが読める別のコレクションにし、ルールで追加だけにした（Cloud Functions は使わない＝ルールだけで条件を全部書けるため。サーバーの経路を増やさない）
+- **storage.rules**（`match /consents/{token}/signed/{fileName}`）
+  - read（get・list）: `isRegisteredStaff()`＝@tadakayo.jp・users に登録・`active == true`・role が trainee／warehouse でない（Firestore の `isRegistered()` と同じ。独立レビュー 中-1 で `isStaff()` から絞った＝未登録・無効の @tadakayo.jp は読めない）
+  - create: 担当・管理者（上に加えて role が viewer でない。role が無い登録者も不可＝Firestore の `isEditor()` と同じ）／`resource == null`（**Storage ではファイルの上書きも create として届くため、`allow update: if false` だけでは止まらない**。エミュレータで確認）／token `[A-Za-z0-9_-]{16,128}`／ファイル名 `[0-9]{10,16}_[A-Za-z0-9]{10,40}[.][a-z0-9]{1,5}`／`application/pdf` か `image/*`（`image/svg*` は大文字小文字を問わず除く＝`lower()`）／10MB 未満／**先に作った記録 `consentSignedFiles/{fileName.split('[_.]')[1]}` があり、記録の `path` がこの場所・`consentToken` がこの token・`uploadedBy` が本人・`contentType` と `size` が届いたファイルと同じ**（独立レビュー 中-2）
+  - 承諾書が発注の承諾書（`kind == 'order'`）であることは Firestore の記録の作成ルールで確かめる。記録は直す・消すができないので、Storage は記録との一致を見れば足りる（Storage から Firestore を読むのを users と記録の2文書に抑えるため、consentRequests は Storage では読まない）
+  - update（メタデータの書き換え）・delete: false
+- **firestore.rules**（`match /consentSignedFiles/{fileId}`・その他すべての書き込みの除外一覧にも追加）
+  - read: `isRegistered()`
+  - create: `isEditor()`／項目は決まったものだけ／`cases/{caseId}.orderConsentToken == consentToken`／`consentRequests/{consentToken}.kind == 'order'`／`path` が `consents/{consentToken}/signed/{数字}_{fileId}.{拡張子}`／contentType（SVG は `lower()` で判定）・size（10MB 未満・0より大）は Storage と同じ／`uploadedBy == request.auth.token.email`／`uploadedAt == request.time`
+  - update・delete: false（管理者も。誤って置いたものは Firebase コンソール〔Admin 権限〕で扱う）
+- **画面**: `admin/js/quote-admin.js`
+  - 「署名済みの承諾書を受け取った（受注確定にする）」「取り直した承諾書を受け取った」のダイアログに添付欄（任意・複数）。確定の前に形を確かめ（`validateSignedFiles`）、`staffAcceptQuote` の返事の `consentToken` に保存。保存に失敗しても受注確定・承諾書の記録は戻さない（結果の画面に「もう一度追加してください」）
+  - 見積もりカードの「発注の承諾書」の下に「署名済みの承諾書のファイル」: 一覧（ファイル名・追加した人・日時・種類・大きさ）／開く／「ファイルを追加」（閲覧のみの人には出さない＝`ctx.canEdit`）
+  - 一覧は `caseId == この案件` と `consentToken == この案件の承諾書` の2つを読んで合わせる（取り直し前の承諾書のファイル・まとめ見積もりで他の案件から置いたファイルも出る。単一項目の等号なので複合インデックス不要）。各記録の `getMetadata` が `storage/object-not-found` なら「ファイルが保存されていません（もう一度追加してください）」と出し、開こうとしても同じ文を出す
+- **保存の手順**（`admin/js/consent-signed-files.js`・1ファイルずつ）: ①`consentSignedFiles/{ファイルID}` に記録を作る（失敗したら、同じIDの自分の記録がもうあれば成功扱い。`permission-denied` はやり直さない。それ以外は1回だけやり直す）→ ②Storage に置く → ③置けた直後に `activities`（type memo）に「承諾書の署名済みファイルを保存（ファイル名）」を1件（途中で画面を閉じても、置けた分は残る）。②で失敗すると記録だけが残る＝**隠れた孤立ファイルより、一覧に見える欠落を選んだ**（独立レビュー 中-2）。Storage は `st.js` 経由（練習モードでは保存しない）
+- **開くとき**: `getBlob` で読み、決まった種類（PDF・JPEG・PNG・WebP・GIF）だけ新しいタブで表示、それ以外（HEIC など）は保存。Blob の種類は `safeBlobType` で決め直す（中身を実行させない）。`getBlob` が失敗したらエラーを出すだけ（`getDownloadURL` での代わりの開き方はしない・独立レビュー 低-1）
+- **download token について（正確に）**: 画面は `getDownloadURL` を使わず、URL をどこ（Firestore・Chat・メール）にも保存しない。ただし、Web SDK でアップロードした時点で Storage 側のメタデータに download token が付く場合があり、それを止めることはこの改修ではしていない（token を知る経路は、Storage のメタデータを読める Admin 権限だけ）
+- **CORS**: `getBlob` はバケットの CORS が要る。本番バケットは GET/HEAD・origin `kjk-tadakayo-admin.web.app`／`.firebaseapp.com`／`admin.kjk.tadakayo.jp` を許可済み（12/04 確認）。**プレビューチャネルの origin は入っていないので、プレビューでは「開く」が失敗しうる**（保存はできる）
+- 判定・文面: `admin/js/consent-signed-files-rules.js`（純粋関数）
+- 練習モード: 保存しない（Storage は本番のバケットだけ）。一覧は練習DBの `consentSignedFiles`（空）
+- 個人情報: 利用者の欄は作らない。ファイル名は事業所の承諾書の名前を想定（マニュアルで「利用者さんのお名前を入れない」と案内）
+- 対象外: 案件の「完全削除」は `consentSignedFiles`・Storage のファイルを消さない（承諾書の記録と同じく残す。消すのは Admin 権限で）。`purgeExpiredData` も触らない
+- テスト: `scripts/test-consent-signed-files.mjs`（普通・23件）／`scripts/test-rules.mjs` の「署名済みの承諾書のファイル」（エミュレータ・89件: Firestore の追加・直す・消す・読む・一覧・kind、Storage の記録との一致・置く・上書き・メタデータ・消す・読む・一覧・種類〔大文字の SVG〕・10MB）
+- 本番に出すときに要るもの: **storage rules**・**firestore rules**（`scripts/deploy-rules.mjs`）→ **hosting admin**（`admin/js/quote-admin.js`・`admin/js/case-detail.js`・`admin/js/consent-signed-files.js`・`admin/js/consent-signed-files-rules.js`）。Functions は変えていない
+- 出したあとの確認: ①本番の管理画面で「開く」が通るか（CORS）②担当のアカウントで PDF を1件置いて開く ③閲覧のみのアカウントで「ファイルを追加」が出ないこと
+

@@ -65,6 +65,53 @@ service firebase.storage {
         && request.resource.contentType.matches('image/.*')
         && request.resource.size < 20 * 1024 * 1024;
     }
+    // 署名済みの承諾書のファイル（PDF・画像）（2026-12-04・承諾書 v1.2 §7「当法人が管理する記録システムで保管」）。
+    // 記録は Firestore consentSignedFiles/{ファイルID}（firestore.rules）。お客様向けのリンクは出さない（URL はどこにも保存しない）。
+    //   ・読む（get・list）: users に登録あり・active == true・練習生／倉庫でない @tadakayo.jp（Firestore の isRegistered() と同じ）
+    //   ・置く: 担当・管理者（閲覧のみ・練習生・倉庫・users 未登録・active でない人・role 未設定は不可）。
+    //          先に Firestore に記録（consentSignedFiles/{ファイルID}）を作ってから置く（2026-12-04 独立レビュー 中-2）:
+    //          記録があり、記録の path がこの置き場所と同じ・uploadedBy が本人・contentType と size が届いたファイルと同じであること。
+    //          記録は Firestore のルールで「案件の orderConsentToken と一致」「consentRequests/{token}.kind == 'order'」を確かめて作られ、
+    //          直す・消すができないので、記録の一致を見れば承諾書の種類も確かめたことになる
+    //          （Storage から Firestore を読む回数を users と記録の2文書に抑えるため、consentRequests はここでは読まない）。
+    //          ファイル名は {ミリ秒}_{ファイルID}.{拡張子}・PDF か画像（SVG は大文字小文字を問わず除く）・10MB未満
+    //   ・上書き・削除・メタデータの書き換え: だれもできない（create は resource == null のときだけ）
+    // ⚠ firestore.get/exists を使う（Storage から Firestore を読む権限は shipments/tracking で付与済みの想定）。
+    match /consents/{token}/signed/{fileName} {
+      function userDoc() {
+        return firestore.get(/databases/(default)/documents/users/$(request.auth.token.email)).data;
+      }
+      function isRegisteredStaff() {
+        return isStaffMail()
+          && firestore.exists(/databases/(default)/documents/users/$(request.auth.token.email))
+          && userDoc().active == true
+          && !(userDoc().get('role', '') in ['trainee', 'warehouse']);
+      }
+      function isEditorStaff() {
+        // role が無い登録者は Firestore の isEditor() と同じく不可（.role を直接読む＝無ければ評価エラー＝拒否）
+        return isRegisteredStaff() && !(userDoc().role in ['viewer', 'trainee', 'warehouse']);
+      }
+      function fileRec() {
+        return firestore.get(/databases/(default)/documents/consentSignedFiles/$(fileName.split('[_.]')[1])).data;
+      }
+      allow read: if isRegisteredStaff();
+      // resource == null: すでにあるファイルには置けない（Storage ではファイルの中身の上書きも create として届くため、
+      // allow update: if false だけでは上書きを止められない。2026-12-04 エミュレータのテストで確認）
+      allow create: if isEditorStaff()
+        && resource == null
+        && token.matches('[A-Za-z0-9_-]{16,128}')
+        && fileName.matches('[0-9]{10,16}_[A-Za-z0-9]{10,40}[.][a-z0-9]{1,5}')
+        && (request.resource.contentType == 'application/pdf'
+            || (request.resource.contentType.matches('image/.*') && !request.resource.contentType.lower().matches('image/svg.*')))
+        && request.resource.size < 10 * 1024 * 1024
+        && firestore.exists(/databases/(default)/documents/consentSignedFiles/$(fileName.split('[_.]')[1]))
+        && fileRec().path == 'consents/' + token + '/signed/' + fileName
+        && fileRec().consentToken == token
+        && fileRec().uploadedBy == request.auth.token.email
+        && fileRec().contentType == request.resource.contentType
+        && fileRec().size == request.resource.size;
+      allow update, delete: if false;
+    }
     // 見積書PDF（版ごと）。書き込みは Cloud Functions の SA のみ。事業所へは download token 付きURLをメールで渡す
     match /quotes/{caseId}/{fileName} {
       allow read: if isStaff();
