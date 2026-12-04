@@ -44,7 +44,7 @@ import {
   collection,
   serverTimestamp,
 } from "firebase/firestore";
-import { ref, uploadString, getMetadata } from "firebase/storage";
+import { ref, uploadString, uploadBytes, getMetadata, deleteObject, updateMetadata, listAll } from "firebase/storage";
 
 const PROJECT_ID = "demo-kjk";
 const RULES_DIR =
@@ -66,7 +66,7 @@ const WAREHOUSE = "warehouse@tadakayo.jp"; // 2026-10-24 倉庫（role=warehouse
 const INACTIVE = "inactive@tadakayo.jp"; // users に登録はあるが active=false（育成コースの書き込みを拒否するはず）
 
 // ---- 結果の集計 ----
-const results = { 本番DB: [], 練習DB: [], Storage: [] };
+const results = { 本番DB: [], 練習DB: [], Storage: [], 署名済みの承諾書のファイル: [] };
 async function check(group, label, expectOk, fn) {
   try {
     if (expectOk) await assertSucceeds(fn());
@@ -420,6 +420,148 @@ await check(S, "staff も training/ には置けない（従来どおり）", fa
 await check(S, "@tadakayo.jp 以外は訪問写真を読めない", false, () => getMetadata(ref(st(OUTSIDER), files.photo)));
 await check(S, "@tadakayo.jp 以外は training/ を読めない", false, () => getMetadata(ref(st(OUTSIDER), files.training)));
 await check(S, "未認証は請求書PDFを読めない", false, () => getMetadata(ref(st(null), files.invoice)));
+
+// =====================================================================
+// 署名済みの承諾書のファイル（2026-12-04）
+//   Firestore consentSignedFiles/{fileId}（追加だけ）と Storage consents/{token}/signed/{ミリ秒}_{fileId}.{拡張子}（置くだけ）
+// =====================================================================
+const SF = "署名済みの承諾書のファイル";
+const TOK = "0123456789abcdef0123456789abcdef"; // 承諾書のトークン（本番は16バイトの16進＝32文字）
+const TOK_OTHER = "fedcba9876543210fedcba9876543210";
+const TOK_SUPPORT = "aaaaaaaaaaaaaaaabbbbbbbbbbbbbbbb";
+const FID = "AbCdEfGhIj0123456789"; // Firestore の自動IDと同じ形（英数字20文字）
+const sfPath = (fid = FID, ext = "pdf", token = TOK) => `consents/${token}/signed/1733300000000_${fid}.${ext}`;
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, "cases", "cSigned"), { name: "seed", orderConsentToken: TOK });
+  await setDoc(doc(db, "cases", "cOther"), { name: "seed", orderConsentToken: TOK_OTHER });
+  await setDoc(doc(db, "consentRequests", TOK), { kind: "order", status: "signed" });
+  // 伴走支援だけの承諾書（kind が order でない）。この承諾書にはファイルの記録を作れない
+  await setDoc(doc(db, "cases", "cSupport"), { name: "seed", orderConsentToken: TOK_SUPPORT });
+  await setDoc(doc(db, "consentRequests", TOK_SUPPORT), { status: "signed" });
+  await setDoc(doc(db, "consentSignedFiles", "Existing000000000001"), {
+    consentToken: TOK, caseId: "cSigned", path: sfPath("Existing000000000001"), name: "seed.pdf",
+    contentType: "application/pdf", size: 10, uploadedBy: STAFF, uploadedAt: new Date(),
+  });
+});
+const sfRec = (email, over = {}, fid = FID) => ({
+  consentToken: TOK, caseId: "cSigned", path: sfPath(fid), name: "承諾書_署名済み.pdf",
+  contentType: "application/pdf", size: 12345, uploadedBy: email, uploadedByName: "テスト", uploadedAt: serverTimestamp(), ...over,
+});
+let seq = 0;
+const nid = () => `NewFile${String(++seq).padStart(13, "0")}`; // 英数字20文字
+const sfCreate = (email, over = {}, fid = nid()) => setDoc(doc(prod(email), "consentSignedFiles", fid), sfRec(email, over, fid));
+
+// --- Firestore: 追加 ---
+await check(SF, "staff は記録を追加できる（PDF）", true, () => sfCreate(STAFF));
+await check(SF, "admin は記録を追加できる", true, () => sfCreate(ADMIN));
+await check(SF, "staff は画像（image/heic）の記録を追加できる", true, () => { const f = nid(); return setDoc(doc(prod(STAFF), "consentSignedFiles", f), sfRec(STAFF, { contentType: "image/heic", path: sfPath(f, "heic") }, f)); });
+await check(SF, "uploadedByName が無くても追加できる", true, () => { const f = nid(); const r = sfRec(STAFF, {}, f); delete r.uploadedByName; return setDoc(doc(prod(STAFF), "consentSignedFiles", f), r); });
+await check(SF, "viewer は記録を追加できない", false, () => sfCreate(VIEWER));
+await check(SF, "trainee は記録を追加できない", false, () => sfCreate(TRAINEE));
+await check(SF, "warehouse は記録を追加できない", false, () => sfCreate(WAREHOUSE));
+await check(SF, "users の無い @tadakayo.jp は記録を追加できない", false, () => sfCreate(UNREG));
+await check(SF, "未認証は記録を追加できない", false, () => setDoc(doc(prod(null), "consentSignedFiles", nid()), sfRec("x@tadakayo.jp")));
+await check(SF, "保存した人が本人でなければ追加できない", false, () => sfCreate(STAFF, { uploadedBy: ADMIN }));
+await check(SF, "PDF・画像以外（text/plain）は追加できない", false, () => sfCreate(STAFF, { contentType: "text/plain" }));
+await check(SF, "SVG（image/svg+xml）は追加できない", false, () => sfCreate(STAFF, { contentType: "image/svg+xml" }));
+await check(SF, "大文字の SVG（image/SVG+XML）も追加できない", false, () => sfCreate(STAFF, { contentType: "image/SVG+XML" }));
+await check(SF, "発注の承諾書でない承諾書（kind が order でない）には追加できない", false, () => { const f = nid(); return setDoc(doc(prod(STAFF), "consentSignedFiles", f), sfRec(STAFF, { consentToken: TOK_SUPPORT, caseId: "cSupport", path: sfPath(f, "pdf", TOK_SUPPORT) }, f)); });
+await check(SF, "10MB ちょうどは追加できない", false, () => sfCreate(STAFF, { size: 10 * 1024 * 1024 }));
+await check(SF, "10MB 未満（10MB−1バイト）は追加できる", true, () => sfCreate(STAFF, { size: 10 * 1024 * 1024 - 1 }));
+await check(SF, "大きさ0は追加できない", false, () => sfCreate(STAFF, { size: 0 }));
+await check(SF, "案件の承諾書と違うトークンは追加できない", false, () => sfCreate(STAFF, { consentToken: TOK_OTHER }));
+await check(SF, "別の案件（承諾書が違う）を名乗ると追加できない", false, () => sfCreate(STAFF, { caseId: "cOther" }));
+await check(SF, "無い案件では追加できない", false, () => sfCreate(STAFF, { caseId: "nope" }));
+await check(SF, "置き場所の形が違うと追加できない（別のファイルID）", false, () => sfCreate(STAFF, { path: sfPath("ZZZZZZZZZZZZZZZZZZZZ") }));
+await check(SF, "置き場所の形が違うと追加できない（別の承諾書）", false, () => { const f = nid(); return setDoc(doc(prod(STAFF), "consentSignedFiles", f), sfRec(STAFF, { path: sfPath(f, "pdf", TOK_OTHER) }, f)); });
+await check(SF, "時刻がサーバー時刻でなければ追加できない", false, () => sfCreate(STAFF, { uploadedAt: new Date() }));
+await check(SF, "知らない項目を足すと追加できない", false, () => sfCreate(STAFF, { url: "https://example.com/x" }));
+await check(SF, "ファイルIDの形が違うと追加できない", false, () => setDoc(doc(prod(STAFF), "consentSignedFiles", "bad.id"), sfRec(STAFF, { path: sfPath("bad.id") }, "bad.id")));
+// --- Firestore: 直す・消す（だれもできない） ---
+const EX = "consentSignedFiles/Existing000000000001";
+await check(SF, "staff は記録を直せない（上書き）", false, () => setDoc(doc(prod(STAFF), EX), sfRec(STAFF, { path: sfPath("Existing000000000001") }, "Existing000000000001")));
+await check(SF, "staff は記録を直せない（update）", false, () => updateDoc(doc(prod(STAFF), EX), { name: "x.pdf" }));
+await check(SF, "admin も記録を直せない", false, () => updateDoc(doc(prod(ADMIN), EX), { name: "x.pdf" }));
+await check(SF, "staff は記録を消せない", false, () => deleteDoc(doc(prod(STAFF), EX)));
+await check(SF, "admin も記録を消せない", false, () => deleteDoc(doc(prod(ADMIN), EX)));
+// --- Firestore: 読む ---
+await check(SF, "staff は記録を読める", true, () => getDoc(doc(prod(STAFF), EX)));
+await check(SF, "viewer は記録を読める", true, () => getDoc(doc(prod(VIEWER), EX)));
+await check(SF, "staff は記録を一覧できる", true, () => getDocs(collection(prod(STAFF), "consentSignedFiles")));
+await check(SF, "trainee は記録を読めない", false, () => getDoc(doc(prod(TRAINEE), EX)));
+await check(SF, "warehouse は記録を読めない", false, () => getDoc(doc(prod(WAREHOUSE), EX)));
+await check(SF, "未認証は記録を読めない", false, () => getDoc(doc(prod(null), EX)));
+await check(SF, "users の無い @tadakayo.jp は記録を読めない", false, () => getDoc(doc(prod(UNREG), EX)));
+await check(SF, "active でない人は記録を読めない", false, () => getDoc(doc(prod(INACTIVE), EX)));
+await check(SF, "trainee は記録を一覧できない", false, () => getDocs(collection(prod(TRAINEE), "consentSignedFiles")));
+await check(SF, "users の無い @tadakayo.jp は記録を一覧できない", false, () => getDocs(collection(prod(UNREG), "consentSignedFiles")));
+await check(SF, "承諾書の文書（consentRequests）は従来どおり未認証でも get できる（ここに職員の情報を書かない理由）", true, () => getDoc(doc(prod(null), "consentRequests", TOK)));
+
+const put0 = (email, p, meta = { contentType: "application/pdf" }) => uploadString(ref(st(email), p), "x", "raw", meta);
+// --- Storage（先に Firestore の記録があり、記録と一致するファイルだけ置ける・独立レビュー 中-2） ---
+const pdf = { contentType: "application/pdf" };
+// 記録をルールを通さずに置く（画面では担当が先に作る。記録の作成そのもののルールは上で確かめた）
+const seedRec = (fid, over = {}) => env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "consentSignedFiles", fid), {
+  consentToken: TOK, caseId: "cSigned", path: sfPath(fid), name: "x.pdf", contentType: "application/pdf", size: 1,
+  uploadedBy: STAFF, uploadedAt: new Date(), ...over,
+}));
+const EXF = "Existing000000000001";
+await env.withSecurityRulesDisabled(async (ctx) => {
+  await uploadString(ref(ctx.storage(), sfPath(EXF)), "seed", "raw", { contentType: "application/pdf" });
+});
+// 記録を置いてから、その記録どおりにアップロードする（email の本人の記録）
+async function putWithRec(email, { ext = "pdf", contentType = "application/pdf", data = "x", token = TOK, rec = {}, fid = nid(), path } = {}) {
+  const p = path || sfPath(fid, ext, token);
+  const size = typeof data === "string" ? new TextEncoder().encode(data).length : data.byteLength;
+  await seedRec(fid, { uploadedBy: email || "none@tadakayo.jp", contentType, size, path: sfPath(fid, ext, token), consentToken: token, ...rec });
+  const r = ref(st(email), p);
+  return typeof data === "string" ? uploadString(r, data, "raw", { contentType }) : uploadBytes(r, data, { contentType });
+}
+await check(SF, "Storage: staff は記録どおりの PDF を置ける", true, () => putWithRec(STAFF));
+await check(SF, "Storage: staff は JPEG を置ける", true, () => putWithRec(STAFF, { ext: "jpg", contentType: "image/jpeg" }));
+await check(SF, "Storage: staff は HEIC を置ける", true, () => putWithRec(STAFF, { ext: "heic", contentType: "image/heic" }));
+await check(SF, "Storage: admin は PDF を置ける", true, () => putWithRec(ADMIN));
+await check(SF, "Storage: 記録が無いと置けない（孤立ファイルを作らない）", false, () => put0(STAFF, sfPath(nid())));
+await check(SF, "Storage: 他人の記録には置けない（uploadedBy が本人でない）", false, () => putWithRec(STAFF, { rec: { uploadedBy: ADMIN } }));
+await check(SF, "Storage: 記録と種類が違うと置けない", false, () => putWithRec(STAFF, { rec: { contentType: "image/png" } }));
+await check(SF, "Storage: 記録と大きさが違うと置けない", false, () => putWithRec(STAFF, { rec: { size: 999 } }));
+await check(SF, "Storage: 記録と置き場所が違うと置けない（別の拡張子）", false, () => { const f = nid(); return putWithRec(STAFF, { fid: f, path: sfPath(f, "png") }); });
+await check(SF, "Storage: 記録の承諾書と違う承諾書の場所には置けない", false, () => { const f = nid(); return putWithRec(STAFF, { fid: f, rec: { consentToken: TOK_OTHER } }); });
+await check(SF, "Storage: viewer は置けない（記録があっても）", false, () => putWithRec(VIEWER));
+await check(SF, "Storage: trainee は置けない", false, () => putWithRec(TRAINEE));
+await check(SF, "Storage: warehouse は置けない", false, () => putWithRec(WAREHOUSE));
+await check(SF, "Storage: users の無い @tadakayo.jp は置けない", false, () => putWithRec(UNREG));
+await check(SF, "Storage: role 未設定の登録者は置けない（Firestore の isEditor と同じ）", false, () => putWithRec(LEGACY));
+await check(SF, "Storage: active でない人は置けない", false, () => putWithRec(INACTIVE));
+await check(SF, "Storage: @tadakayo.jp 以外は置けない", false, () => putWithRec(OUTSIDER));
+await check(SF, "Storage: 未認証は置けない", false, () => putWithRec(null));
+await check(SF, "Storage: PDF・画像以外（text/plain）は置けない（記録が同じでも）", false, () => putWithRec(STAFF, { ext: "txt", contentType: "text/plain" }));
+await check(SF, "Storage: HTML は置けない", false, () => putWithRec(STAFF, { ext: "html", contentType: "text/html" }));
+await check(SF, "Storage: SVG は置けない", false, () => putWithRec(STAFF, { ext: "svg", contentType: "image/svg+xml" }));
+await check(SF, "Storage: 大文字の SVG（image/SVG+XML）も置けない", false, () => putWithRec(STAFF, { ext: "svg", contentType: "image/SVG+XML" }));
+await check(SF, "Storage: 10MB ちょうどは置けない", false, () => putWithRec(STAFF, { data: new Uint8Array(10 * 1024 * 1024) }));
+await check(SF, "Storage: 10MB 未満（10MB−1バイト）は置ける", true, () => putWithRec(STAFF, { data: new Uint8Array(10 * 1024 * 1024 - 1) }));
+await check(SF, "Storage: ファイル名の形が違うと置けない", false, () => putWithRec(STAFF, { path: `consents/${TOK}/signed/署名済み.pdf` }));
+await check(SF, "Storage: トークンの形が違うと置けない", false, () => putWithRec(STAFF, { token: "tok1" }));
+await check(SF, "Storage: staff も上書きできない", false, () => put0(STAFF, sfPath(EXF)));
+await check(SF, "Storage: admin も上書きできない", false, () => put0(ADMIN, sfPath(EXF)));
+await check(SF, "Storage: staff はメタデータを書き換えられない", false, () => updateMetadata(ref(st(STAFF), sfPath(EXF)), { contentType: "image/svg+xml" }));
+await check(SF, "Storage: admin もメタデータを書き換えられない", false, () => updateMetadata(ref(st(ADMIN), sfPath(EXF)), { customMetadata: { a: "b" } }));
+await check(SF, "Storage: staff も消せない", false, () => deleteObject(ref(st(STAFF), sfPath(EXF))));
+await check(SF, "Storage: admin も消せない", false, () => deleteObject(ref(st(ADMIN), sfPath(EXF))));
+// 読む・一覧（登録あり・active・練習生／倉庫でない人だけ・独立レビュー 中-1）
+const sfDir = `consents/${TOK}/signed`;
+await check(SF, "Storage: staff は読める", true, () => getMetadata(ref(st(STAFF), sfPath(EXF))));
+await check(SF, "Storage: viewer は読める", true, () => getMetadata(ref(st(VIEWER), sfPath(EXF))));
+await check(SF, "Storage: staff は一覧できる", true, () => listAll(ref(st(STAFF), sfDir)));
+for (const [who, label] of [[TRAINEE, "trainee"], [WAREHOUSE, "warehouse"], [UNREG, "users の無い @tadakayo.jp"], [INACTIVE, "active でない人"], [LEGACY, null], [OUTSIDER, "@tadakayo.jp 以外"], [null, "未認証"]]) {
+  if (!label) continue;
+  await check(SF, `Storage: ${label}は読めない`, false, () => getMetadata(ref(st(who), sfPath(EXF))));
+  await check(SF, `Storage: ${label}は一覧できない`, false, () => listAll(ref(st(who), sfDir)));
+}
+// role 未設定の登録者は、Firestore の isRegistered() と同じく読める（置けないのは上で確認）
+await check(SF, "Storage: role 未設定の登録者は読める（Firestore の isRegistered と同じ）", true, () => getMetadata(ref(st(LEGACY), sfPath(EXF))));
 
 // ---- 後始末と結果 ----
 for (const app of practiceApps) await deleteApp(app);

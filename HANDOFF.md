@@ -6,21 +6,36 @@
 ## 📝 2026-12-04 見積もりページは「サービス種別」を選ばせ、助成金の区分は自動（ブランチ `feat/mitsumori-service-type-plan`・ドラフトPR・未マージ・**未デプロイ**）
 
 - 発端: 案件 #539（短期入所生活介護）で、事業所が見積もりページの区分で「居住・入所系」を選んで受注確定 → 区分を直して承諾書の取り直し
-- 中身: 区分の3択をやめ、交付要綱の別添の35種類から「サービスの種類」を選ぶ → 「種別 → 区分（上限・最大台数）」を表示。表の正本は `functions/service-type-plan.js`（写し `js/`）。サーバー（`webhookMitsumori`）も種別から区分を決め直す（表に無い・上限超えは 400、古い画面＝種別なしは従来どおり受けて対応記録に「種別なし」）。`quotes.serviceType/serviceCode`・`cases.serviceType` に残す。同じ事業所名でも別の種別は別の案件。スタッフの「見積もりを作る」は案件の事業種別からプランを自動で選ぶ。詳細 ENGINEERING_NOTES §C27・MANUAL「見積もりページでは「サービス種別」を選ぶ」
+- 中身: 区分の3択をやめ、交付要綱の別添の35種類から「サービスの種類」を選ぶ → 「種別 → 区分（上限・最大台数）」を表示。表の正本は `functions/service-type-plan.js`（写し `js/`）。サーバー（`webhookMitsumori`）も種別から区分を決め直す（表に無い・上限超えは 400、古い画面＝種別なしは従来どおり受けて対応記録に「種別なし」）。`quotes.serviceType/serviceCode`・`cases.serviceType` に残す。同じ事業所名でも別の種別は別の案件。スタッフの「見積もりを作る」は案件の事業種別からプランを自動で選ぶ。詳細 ENGINEERING_NOTES §C29・MANUAL「見積もりページでは「サービス種別」を選ぶ」
 - テスト: `scripts/test-service-type-plan.mjs`・`scripts/test-service-type-plan-emu.mjs`（数はPR本文）
 - 出すとき: Functions `webhookMitsumori` を先に → hosting lp（`mitsumori.html`・`js/service-type-plan.js`・フォントのサブセット）→ hosting admin（`quote-admin.js`）。PR #121（見積書メールのリンクから発注・別の作業で本番反映中）と同じ `mitsumori.html` を触るので、#121 の本番反映が終わってから出す
 - 独立レビューの指摘（中3・低4）を同じPRで直した: 別サービスでも事業所の記録を使い回す・台数は0以上の整数・古い道も最大台数を確かめる・種別なしは **2026-12-21（JST）から 400**（`appConfig/settings.mitsumoriLegacyCloseDate` で変更可）・Chat に「⚠ サービス種別なし」・継続リンクの事業種別違い・「その他」の注意・フォントの欠け（汎・刻・署）と `?v=`
 - 未決: ①本番反映が 12/7 より遅れたら、閉じる日を「反映日＋2週間」に設定で直す ②59 特定入所者介護サービス等は CRM の事業種別に無い（案件の事業種別は空のまま）③#539 の承諾書の取り直しは別途（このPRでは直さない）
 
+## 📝 2026-12-04 署名済みの承諾書のファイル（PDF・画像）を CRM に保管（ブランチ `feat/consent-signed-pdf`・ドラフトPR・未マージ・**未デプロイ**）
+
+- 発端: 承諾書 v1.2 §7「署名済みの書面またはその写しを…記録として保管（当法人が管理する記録システム）」なのに、CRM に置き場所が無かった
+- 中身: 「署名済みの承諾書を受け取った」「取り直した承諾書を受け取った」のダイアログに添付欄（任意・PDF か画像・10MB未満・複数）。見積もりカードの「発注の承諾書」の下に一覧（ファイル名・追加した人・日時）と「ファイルを追加」。保存すると対応記録に1件
+- 置き場所: Storage `consents/{token}/signed/{ミリ秒}_{ファイルID}.{拡張子}`・Firestore `consentSignedFiles/{ファイルID}`（**追加だけ**。上書き・削除はだれもできない）。`consentRequests` には書かない（だれでも get できるため）。詳細 ENGINEERING_NOTES §C28
+- 独立レビュー対応（同日）: 読めるのは登録あり・active の職員だけ（中-1）／**記録を先に作ってから Storage に置く**・Storage のルールが記録との一致を見る（中-2。失敗すると一覧に「ファイルが保存されていません」と出る）／getDownloadURL の代わりの開き方を削除（低-1）／大文字の SVG も拒否（低-2）／記録のやり直しの条件（低-3）／対応記録はファイルごと（低-6）
+- 出すとき: storage rules・firestore rules → hosting admin（Functions は変えていない）
+- **プレビューでは「開く」が失敗しうる**: 本番バケットの CORS は admin の3つの origin（`kjk-tadakayo-admin.web.app`・`.firebaseapp.com`・`admin.kjk.tadakayo.jp`）だけ。プレビューチャネルの origin は入っていない（保存はできる）。確認は本番の管理画面で
+- 未決: 誤って置いたファイルを外す手段は画面に無い（管理者が Firebase コンソールで消す）。必要なら「管理者だけ取り消し（記録は残す）」を別に作る
+
+## 📝 2026-12-04 新規の受付通知に、伺える地域のスタッフを @メンション（ブランチ `feat/area-mention`）
+
+- 次田さん決定（12/04）: LP からの新しい案件の受付通知（【新規】【新規・ご発注】）に、その県を「伺える地域」に選んだスタッフへのメンションを1行足す（練習生・閲覧のみ・倉庫・無効は外す・最大10人・該当者なしなら行を出さない）。詳細 ENGINEERING_NOTES §C27
+- 12/04 時点で地域を入力した人は0人（TM でお願い済み）。入力が増えるまではメンションは付かない
+
 ## 📝 2026-12-04 スタッフが作った見積もりも、メールのリンクから承諾書に同意して発注（ブランチ `feat/quote-mail-online-consent`・ドラフトPR・未マージ・**未デプロイ**）
 
 - 発端: 事業所から「メールに見積書が添付されているだけで、オンラインで承諾する方法が無い」。スイッチ `orderByConsent` はオンだが、CRM で作った見積もりのメール（PDF添付＋「ご返信いただければ承ります」）には同意の道が無かった
-- 中身: 見積書メールに、同意できるときだけ「■ オンラインでのご発注（承諾書への同意）」とアドレス `https://kjk.tadakayo.jp/mitsumori.html#order=<ID>.<鍵>`（鍵は解析のタグより前に取り出してアドレスから消す） を足す（紙の承諾書も可と併記）。開くと入力欄の無い画面に見積もりの内容 → 既存の承諾書のモーダル → 既存の `acceptQuote`（承諾書の道）。新しい読み取り専用の関数 `getQuoteForOrder`。古い版・期限切れ・申込済み・スイッチがオフ・鍵違いは発注できない。まとめは見積もりページから届くまとめのメールだけ1つのアドレス。詳細 ENGINEERING_NOTES §C26・MANUAL「承諾書のサイン＝発注」
+- 中身: 見積書メールに、同意できるときだけ「■ オンラインでのご発注（承諾書への同意）」とアドレス `https://kjk.tadakayo.jp/mitsumori.html#order=<ID>.<鍵>`（鍵は解析のタグより前に取り出してアドレスから消す） を足す（紙の承諾書も可と併記）。開くと入力欄の無い画面に見積もりの内容 → 既存の承諾書のモーダル → 既存の `acceptQuote`（承諾書の道）。新しい読み取り専用の関数 `getQuoteForOrder`。古い版・期限切れ・申込済み・スイッチがオフ・鍵違いは発注できない。まとめは見積もりページから届くまとめのメールだけ1つのアドレス。詳細 ENGINEERING_NOTES §C27・MANUAL「承諾書のサイン＝発注」
 - テスト: `scripts/test-quote-order-link.mjs`（18件）・`scripts/test-quote-order-link-emu.mjs`（40件）。`bash scripts/test-all.sh` 全部合格（数はPR本文）
 - 出すとき: **Functions を先に**（`getQuoteForOrder` 新規・`acceptQuote`・`sendQuotePdf`・`resendQuoteMail`・`saveQuotePdf`・`staffCreateQuote`・`reviseQuote`・`setQuoteDiscount` を列挙）→ hosting lp（`mitsumori.html`・`js/order-consent-page.js?v=20261204a`）→ hosting admin（`manual.html` の説明）。本番で一度、自分宛ての案件で「再送 → アドレスを開く → 発注」を通してから案内する
 - 未決: 承諾書の道で `acceptTxRead` の断りの code が `failed-precondition` → `not_issued`／`expired` になり、見積もりページの断りの文が事業所向けの文に替わる（意図した変更。文言を確認する）
 
-## 📝 2026-12-03 スタッフの「伺える地域」（ブランチ `feat/staff-service-areas`）
+## 📝 2026-12-03 スタッフの「伺える地域」（PR #120・**12/03 本番反映済み**・12/04 TM で入力をお願い済み）
 
 - 次田さん決定（12/03）: スタッフ本人が育成コースの画面で、伺える都道府県を複数選ぶ（`users.serviceAreas`・`serviceAreasUpdatedAt`）。「伺える地域なし」も選べる。管理者はスタッフ管理で見る・直す。育成コースの一覧に列・都道府県の絞り込み・CSV の列
 - ルール: 本人は自分の users 文書の `serviceAreas`／`serviceAreasUpdatedAt` だけ書ける（47都道府県名のみ・重複なし・47件以下・時刻はサーバー時刻）。詳細 ENGINEERING_NOTES §C25

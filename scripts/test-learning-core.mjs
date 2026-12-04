@@ -398,7 +398,8 @@ t("評価シート・バッジ台帳・マニュアル・ルールのつなぎ",
   assert.match(man, /href="\/learning\.html"/);
   const rules = src("../firestore.rules");
   assert.match(rules, /match \/learningProgress\/\{email\}/);
-  assert.match(rules, /"appConfig", "_notifyLog", "_rateLimit", "learningProgress"\]/);
+  // 除外の一覧に learningProgress があること（後ろに足したコレクション〔2026-12-04 consentSignedFiles など〕は問わない）
+  assert.match(rules, /"appConfig", "_notifyLog", "_rateLimit", "learningProgress"(, "[A-Za-z_]+")*\]/);
 });
 
 t("保存は書けてから画面に入れる・古い動画の読み込みを捨てる（Codex 指摘 2026-10-24）", () => {

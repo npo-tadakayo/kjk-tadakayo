@@ -298,3 +298,33 @@ export function holidaysCover(day, holidays = JP_HOLIDAYS) {
   if (!y) return false;
   return (holidays || []).some((h) => Number(String(h).slice(0, 4)) === y);
 }
+
+// ===== 伺える地域のスタッフへのメンション（2026-12-04 次田さん決定）=====
+// 新しい案件の受付通知（【新規】【新規・ご発注】）に、その都道府県を「伺える地域」（users.serviceAreas）に
+// 選んでいるスタッフを @メンションする1行を足す。対象は本番の操作ができる人（有効・管理者／スタッフ／ロール未設定）。
+// 練習生・閲覧のみ・倉庫・無効は外す（accept-flow.js の roleAllows(user,"editor") と同じ考え方）。
+// 該当者がいなければ空文字（今までどおりの投稿）。多いときは先頭 max 人まで出し、残りは「ほか◯名」。
+export const AREA_MENTION_MAX = 10;
+
+/** その都道府県の案件に声をかけてよいスタッフか */
+export function canTakeArea(user, prefecture) {
+  const p = cleanText(prefecture);
+  if (!user || !p || user.active !== true) return false;
+  const role = user.role == null ? "" : String(user.role);
+  if (!(role === "" || role === "staff" || role === "admin")) return false;
+  return Array.isArray(user.serviceAreas) && user.serviceAreas.includes(p);
+}
+
+/**
+ * 「この地域に伺える方: <users/1> <users/2> ほか3名」の1行。該当者がいなければ ""。
+ * @param {object[]} users  users の文書（email を含む）
+ * @param {string} prefecture  案件の都道府県（例 "大阪府"）
+ */
+export function areaMentionLine(users, prefecture, { max = AREA_MENTION_MAX } = {}) {
+  const hits = (users || []).filter((u) => canTakeArea(u, prefecture))
+    .sort((a, b) => String(a.email || "").localeCompare(String(b.email || "")));
+  if (!hits.length) return "";
+  const shown = hits.slice(0, Math.max(1, max)).map((u) => mentionOf(u));
+  const rest = hits.length - shown.length;
+  return `📍 この地域（${cleanText(prefecture)}）に伺える方: ${shown.join(" ")}${rest > 0 ? ` ほか${rest}名` : ""}`;
+}
