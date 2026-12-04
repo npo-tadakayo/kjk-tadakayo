@@ -572,9 +572,11 @@ exports.webhookLpInquiry = onRequest(
       });
 
       const chatWebhook = await getWebhook("reception");
+      // 伺える地域にこの県を選んでいるスタッフへ @メンション（2026-12-04・該当者がいなければ行ごと出さない）
+      const areaLine = await areaMentionFor(prefecture);
       await notifyChat(
         chatWebhook,
-        `${NOTIFY_HEADS[lpNewHeadKey(intent)]}LP問い合わせ [案件 #${caseNumber}]\nご希望: ${INQUIRY_INTENT_LABEL[intent]}\n事業所: ${formatRegion(prefecture, city)}${officeData.officeName}\n担当者: ${body.name || ""}\nTEL: ${body.phone || ""}\nメール: ${body.email || ""}\nメッセージ: ${body.message || ""}`,
+        `${NOTIFY_HEADS[lpNewHeadKey(intent)]}LP問い合わせ [案件 #${caseNumber}]\nご希望: ${INQUIRY_INTENT_LABEL[intent]}\n事業所: ${formatRegion(prefecture, city)}${officeData.officeName}\n担当者: ${body.name || ""}\nTEL: ${body.phone || ""}\nメール: ${body.email || ""}\nメッセージ: ${body.message || ""}${areaLine ? `\n${areaLine}` : ""}`,
         { threadKey: caseThreadKey(caseRef.id) }
       );
       await notifyInquiryMail({
@@ -3674,6 +3676,22 @@ function shipQtySummary(items) {
 const WAREHOUSE_URL = `${CRM_BASE_URL}/warehouse`;
 // 出荷の依頼の Chat の文面は、2026-11-12 から短い形（functions/ship-steps.js の requestChatText・ship-steps-rules の shipStepChatText）。
 // 以前の長い文面（shipmentChatMessage・pickupChatMessage：宛名・電話・番地・品目を全部載せていた）は使わなくなったので外した（送6）。
+// 伺える地域（users.serviceAreas）にその都道府県を選んでいるスタッフへのメンション行（2026-12-04）。
+// array-contains の単一項目の条件なので複合インデックスは要らない。対象の絞り込み（有効・ロール）は notify-text の canTakeArea。
+// 読めなかったときは空文字にして、受付通知そのものは今までどおり送る。
+async function areaMentionFor(prefecture) {
+  const p = String(prefecture || "").trim();
+  if (!p) return "";
+  try {
+    const nt = await loadNotify();
+    const snap = await db.collection("users").where("serviceAreas", "array-contains", p).get();
+    return nt.areaMentionLine(snap.docs.map((d) => ({ ...d.data(), email: d.id })), p);
+  } catch (err) {
+    console.warn("areaMentionFor: users の読み取りに失敗", err.message);
+    return "";
+  }
+}
+
 // 職員へのメンション（users/{email}.chatUserId が数字なら <users/ID>、無ければ「名前さん」）。読めなくても投げない
 async function chatMentionFor(email, fallbackName) {
   const nt = await loadNotify();
