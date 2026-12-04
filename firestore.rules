@@ -143,9 +143,11 @@ service cloud.firestore {
     // 承諾書の文書（consentRequests）には書かない: consentRequests はトークンを知っていればだれでも get できるため、
     //   職員のメール・ファイル名をお客様側に見せないよう、職員だけが読める別のコレクションにする。
     //   ・読む: 登録スタッフ（練習生・倉庫を除く）
-    //   ・追加: 担当・管理者（isEditor）。案件の orderConsentToken がこの承諾書であること、Storage の置き場所の形、
+    //   ・追加: 担当・管理者（isEditor）。案件の orderConsentToken がこの承諾書であること・承諾書が発注の承諾書（kind order）であること、Storage の置き場所の形、
     //          PDF か画像（SVG を除く）・10MB未満、保存した人＝ログイン中の本人、時刻＝サーバー時刻
     //   ・直す・消す: だれもできない（記録として残す。誤って置いたものは管理者が Firebase コンソールで扱う）
+    //   ・画面は「記録を先に作る → Storage に置く」の順（Storage のルールが記録との一致を見る）。置けなかったときは記録だけが残り、
+    //     一覧に「ファイルが保存されていません」と出る（隠れた孤立ファイルより、見える欠落を選ぶ・2026-12-04 独立レビュー 中-2）
     // 末尾の「その他すべて」の書き込みの対象からも外す（外さないと編集者の update・delete が素通りになる）。
     match /consentSignedFiles/{fileId} {
       allow read: if isRegistered();
@@ -160,6 +162,9 @@ service cloud.firestore {
         && request.resource.data.caseId.size() <= 200
         && exists(/databases/$(database)/documents/cases/$(request.resource.data.caseId))
         && get(/databases/$(database)/documents/cases/$(request.resource.data.caseId)).data.get('orderConsentToken', '') == request.resource.data.consentToken
+        // 発注の承諾書であること（Storage のルールは記録との一致を見るので、ここで確かめれば Storage 側でも確かめたことになる）
+        && exists(/databases/$(database)/documents/consentRequests/$(request.resource.data.consentToken))
+        && get(/databases/$(database)/documents/consentRequests/$(request.resource.data.consentToken)).data.get('kind', '') == 'order'
         && request.resource.data.path is string
         && request.resource.data.path.matches('consents/' + request.resource.data.consentToken + '/signed/[0-9]{10,16}_' + fileId + '[.][a-z0-9]{1,5}')
         && request.resource.data.name is string
@@ -168,7 +173,7 @@ service cloud.firestore {
         && request.resource.data.contentType is string
         && (request.resource.data.contentType == 'application/pdf'
             || (request.resource.data.contentType.matches('image/[A-Za-z0-9.+-]+')
-                && !request.resource.data.contentType.matches('image/svg.*')))
+                && !request.resource.data.contentType.lower().matches('image/svg.*')))
         && request.resource.data.size is int
         && request.resource.data.size > 0
         && request.resource.data.size < 10 * 1024 * 1024

@@ -8,7 +8,9 @@
 - 発端: 承諾書 v1.2 §7「署名済みの書面またはその写しを…記録として保管（当法人が管理する記録システム）」なのに、CRM に置き場所が無かった
 - 中身: 「署名済みの承諾書を受け取った」「取り直した承諾書を受け取った」のダイアログに添付欄（任意・PDF か画像・10MB未満・複数）。見積もりカードの「発注の承諾書」の下に一覧（ファイル名・追加した人・日時）と「ファイルを追加」。保存すると対応記録に1件
 - 置き場所: Storage `consents/{token}/signed/{ミリ秒}_{ファイルID}.{拡張子}`・Firestore `consentSignedFiles/{ファイルID}`（**追加だけ**。上書き・削除はだれもできない）。`consentRequests` には書かない（だれでも get できるため）。詳細 ENGINEERING_NOTES §C28
-- 出すとき: storage rules・firestore rules → hosting admin（Functions は変えていない）。出したあと、バケットの CORS で `getBlob` が通るか確かめる（通らなければ getDownloadURL で開く＝動くが、Storage 側にトークンができる）
+- 独立レビュー対応（同日）: 読めるのは登録あり・active の職員だけ（中-1）／**記録を先に作ってから Storage に置く**・Storage のルールが記録との一致を見る（中-2。失敗すると一覧に「ファイルが保存されていません」と出る）／getDownloadURL の代わりの開き方を削除（低-1）／大文字の SVG も拒否（低-2）／記録のやり直しの条件（低-3）／対応記録はファイルごと（低-6）
+- 出すとき: storage rules・firestore rules → hosting admin（Functions は変えていない）
+- **プレビューでは「開く」が失敗しうる**: 本番バケットの CORS は admin の3つの origin（`kjk-tadakayo-admin.web.app`・`.firebaseapp.com`・`admin.kjk.tadakayo.jp`）だけ。プレビューチャネルの origin は入っていない（保存はできる）。確認は本番の管理画面で
 - 未決: 誤って置いたファイルを外す手段は画面に無い（管理者が Firebase コンソールで消す）。必要なら「管理者だけ取り消し（記録は残す）」を別に作る
 
 ## 📝 2026-12-04 新規の受付通知に、伺える地域のスタッフを @メンション（ブランチ `feat/area-mention`）

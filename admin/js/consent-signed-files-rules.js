@@ -7,8 +7,9 @@
 //
 // 置き場所（storage.rules・firestore.rules と同じ形。ルールを変えたらここも直す）
 //   Storage   consents/{承諾書のトークン}/signed/{ミリ秒}_{ファイルID}.{拡張子}
-//             読む＝職員（練習生・倉庫を除く）／置く＝担当・管理者（閲覧のみ・練習生・倉庫は不可）・PDF か画像・10MB未満
+//             読む＝users に登録・active の職員（練習生・倉庫を除く）／置く＝担当・管理者（閲覧のみ・練習生・倉庫は不可）・PDF か画像・10MB未満
 //             上書き・削除はだれもできない（ファイル名にミリ秒とファイルIDを入れて重ならないようにする）
+//             置けるのは、先に作った下の記録と path・保存した人・種類・大きさが一致するファイルだけ
 //   Firestore consentSignedFiles/{ファイルID} = { consentToken, caseId, path, name, contentType, size, uploadedBy, uploadedByName?, uploadedAt }
 //             追加だけ（update・delete はだれもできない）。承諾書の文書（consentRequests）には書かない
 //             （consentRequests はトークンを知っていればだれでも get できる＝職員のメールやファイル名をお客様側に見せないため）
@@ -22,6 +23,8 @@ export const MAX_NAME_LEN = 200;
 export const NO_FILE_NOTE = "署名済みの承諾書のPDF・画像は、あとから見積もりカードの「署名済みの承諾書のファイル」で追加できます。";
 export const FILE_HELP = "PDF か画像（JPEG・PNG・HEIC など）、1ファイル10MB未満、いくつでも（1回に10ファイルまで）。保存したファイルは消したり差し替えたりできません。";
 export const PRACTICE_NOTE = "練習モードでは、ファイルは保存しません（本番では保存されます）。";
+// 記録はあるのに Storage にファイルが無い（記録を作ったあと、アップロードに失敗した）とき
+export const MISSING_FILE_TEXT = "ファイルが保存されていません（もう一度追加してください）";
 
 const EXT_BY_TYPE = {
   "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/heic": "heic", "image/heif": "heif",
@@ -164,6 +167,7 @@ export function signedFileLine(rec) {
     at: jstDateTime(r.uploadedAt) || "保存中",
     kind: r.contentType === "application/pdf" ? "PDF" : /^image\//.test(String(r.contentType || "")) ? "画像" : "ファイル",
     sizeText: Number(r.size) > 0 ? `${Math.max(1, Math.round(Number(r.size) / 1024)).toLocaleString("ja-JP")}KB` : "",
+    missing: r._missing === true,
   };
 }
 

@@ -40,7 +40,7 @@ import { standardFeeOfAmounts, validatePmDiscount, FLOOR, MAX_REASON, PM_DISCOUN
 // カードリーダーは事業所が自分で購入（0台・伴走支援費だけを請求）の見積もり（2026-11-28）。金額はサーバーの calcFromInput が出す
 import { ownReaderNoteText } from "/js/support-fee-names.js";
 // 署名済みの承諾書のファイル（PDF・画像）を保存・一覧・開く（2026-12-04・承諾書 v1.2 §7 の保管）
-import { SIGNED_FILE_ACCEPT, NO_FILE_NOTE, FILE_HELP, PRACTICE_NOTE, validateSignedFiles, signedFileLine } from "/js/consent-signed-files-rules.js";
+import { SIGNED_FILE_ACCEPT, NO_FILE_NOTE, FILE_HELP, PRACTICE_NOTE, MISSING_FILE_TEXT, validateSignedFiles, signedFileLine } from "/js/consent-signed-files-rules.js";
 import { loadSignedFiles, uploadSignedFiles, openSignedFile } from "/js/consent-signed-files.js";
 
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -336,6 +336,7 @@ function signedFilesHtml() {
         <i class="ti ti-file${l.kind === "PDF" ? "-type-pdf" : l.kind === "画像" ? "-type-jpg" : ""}" aria-hidden="true"></i> ${esc(l.name)} を開く
       </button>
       <span style="font-size:12px;color:var(--color-ink-muted)">${esc(l.kind)}${l.sizeText ? `・${esc(l.sizeText)}` : ""}／追加 ${esc(l.by)}／${esc(l.at)}</span>
+      ${l.missing ? `<span role="alert" style="font-size:12px;color:var(--color-primary);font-weight:600"><i class="ti ti-alert-triangle" aria-hidden="true"></i> ${esc(MISSING_FILE_TEXT)}</span>` : ""}
     </li>`;
   }).join("");
   const msg = signedFilesMsg
@@ -366,7 +367,7 @@ async function loadSignedFilesState(tokenOverride) {
   const token = tokenOverride || kase?.orderConsentToken || "";
   signedFilesError = "";
   try {
-    signedFiles = await loadSignedFiles(ctx.db, { caseId: ctx.caseId, token });
+    signedFiles = await loadSignedFiles(ctx.db, { caseId: ctx.caseId, token, storage: ctx.storage });
   } catch (e) {
     signedFiles = [];
     signedFilesError = `保存したファイルの一覧を読めませんでした: ${e.message || e}`;
