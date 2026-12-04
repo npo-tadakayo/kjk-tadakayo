@@ -242,7 +242,7 @@ await seedBatch([
 ]);
 await call("mergeOffices", STAFF, { fromId: "M1", toId: "M2" });
 await db.collection("leadTokens").doc(tok).set({ caseId: "m1", officeId: "M1", email: "mm@ex.jp", prefill: {}, expiresAt: TS.fromDate(new Date(Date.now() + 86400000)), usedFor: [] });
-h = await post("/mitsumori", { token: tok, email: "mm@ex.jp", officeName: "M1", subsidyCategory: "houmon", btSubsidyQty: 1, prefecture: "大阪府", city: "豊中市" });
+h = await post("/mitsumori", { token: tok, email: "mm@ex.jp", officeName: "M1", serviceCode: "11", subsidyCategory: "houmon", btSubsidyQty: 1, prefecture: "大阪府", city: "豊中市" });
 const qid = h.json?.quoteId;
 const qd = qid ? await get(db.collection("quotes").doc(qid)) : null;
 check("quote officeId resolved to M2", h.status === 200 && qd?.officeId === "M2", JSON.stringify({ h, off: qd?.officeId }));

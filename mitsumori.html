@@ -48,7 +48,7 @@
       font-style: normal;
       font-weight: 100 900;
       font-display: swap;
-      src: url('fonts/NotoSansJP-subset.woff2') format('woff2');
+      src: url('fonts/NotoSansJP-subset.woff2?v=20261204') format('woff2');
     }
   </style>
   <link rel="stylesheet" href="fonts/tabler-icons-subset.css">
@@ -374,6 +374,13 @@
     .zip-hint { display: block; font-size: 11px; color: var(--muted); margin-top: 5px; line-height: 1.6; }
     .zip-hint.is-ok { color: #2e7d32; font-weight: 700; }
     .zip-hint.is-error { color: var(--primary); font-weight: 700; }
+    /* サービス種別 → 助成金の区分（2026-12-04・#539 の取り違えの再発防止。区分は事業所に選ばせず、種別から決めて見せる） */
+    .svc-select { width: 100%; }
+    .svc-result { margin-top: 8px; padding: 10px 12px; border-radius: 8px; font-size: 12.5px; line-height: 1.7; border: 2px solid var(--border); background: var(--neutral); color: var(--muted); overflow-wrap: anywhere; }
+    .svc-result.is-set { border-color: var(--primary); background: var(--primary-light); color: var(--text, #222); }
+    .svc-result .svc-name { font-weight: 700; }
+    .svc-result .svc-plan { font-weight: 700; color: var(--primary); }
+    .svc-result .svc-limit { display: inline-block; }
 
     input[type="text"],
     input[type="number"],
@@ -866,20 +873,15 @@
       <!-- 対象サービス完全リスト（折りたたみ・全プラン共通） -->
       <details style="margin-top:10px;font-size:11px;color:var(--muted);">
         <summary style="cursor:pointer;color:var(--primary);font-weight:700;padding:6px 0;">
-          <i class="ti ti-list-details"></i> 対象サービスの完全リストを見る（全35種類・国保中央会 交付要綱別添）
+          <i class="ti ti-list-details"></i> 対象サービスと助成金の区分の一覧を見る（全35種類・国保中央会 交付要綱別添）
         </summary>
         <div style="background:var(--neutral);padding:10px 12px;border-radius:6px;margin-top:6px;line-height:1.8;">
-          <p style="margin-bottom:6px;"><strong style="color:var(--primary);">訪問・通所・短期滞在系（¥64,000・3台）</strong></p>
-          <p style="margin-bottom:10px;">訪問介護／訪問入浴介護／訪問看護／訪問リハビリ／通所介護／通所リハビリ／短期入所生活介護／短期入所療養介護（老健）／短期入所療養介護（病院）／短期入所療養介護（医療院）／<strong>居宅介護支援</strong>／<strong>居宅療養管理指導</strong>／小規模多機能型居宅介護／小規模多機能型居宅介護（短期利用）／夜間対応型訪問介護／認知症対応型通所介護／定期巡回・随時対応型訪問介護看護／看護小規模多機能型居宅介護／看護小規模多機能型居宅介護（短期利用）／<strong>地域密着型通所介護</strong></p>
-
-          <p style="margin-bottom:6px;"><strong style="color:var(--primary);">居住・入所系（¥55,000・2台）</strong></p>
-          <p style="margin-bottom:10px;">介護福祉施設（特養）／介護保健施設（老健）／介護医療院／認知症対応型共同生活介護（グループホーム）／認知症対応型共同生活介護（短期利用）／特定施設入居者生活介護／特定施設入居者生活介護（短期利用）／地域密着型特定施設／地域密着型特定施設（短期利用）／地域密着型介護福祉施設／特定入所者介護サービス等</p>
-
-          <p style="margin-bottom:6px;"><strong style="color:var(--primary);">その他（¥42,000・1台）</strong></p>
-          <p style="margin-bottom:8px;">福祉用具貸与／特定福祉用具販売／住宅改修／市町村特別給付</p>
+          <!-- 中身は js/service-type-plan.js の表から描く（選択肢と同じ表・2026-12-04。表と食い違わないように直書きしない） -->
+          <div id="svcFullList"></div>
 
           <p style="font-size:10px;color:#666;border-top:1px solid #ccc;padding-top:6px;">
-            ⚠️ 介護予防サービスのみを実施している事業所は、対応する介護サービスに読み替えて申請可能です。
+            ⚠️ 介護予防サービスのみを実施している事業所は、対応する介護サービスに読み替えて申請可能です。<br>
+            ⚠️ 介護予防・日常生活支援総合事業は助成の対象外です。
           </p>
         </div>
       </details>
@@ -955,7 +957,7 @@
         <li data-key="contactName">ご担当者名</li>
         <li data-key="contactTel">電話番号</li>
         <li data-key="contactEmail">メールアドレス</li>
-        <li data-key="officesOK">各事業所の情報・カードリーダー構成（1台以上）</li>
+        <li data-key="officesOK">各事業所の情報・サービス種別・カードリーダー構成（1台以上）</li>
         <li data-key="consentCheck">同意（介護事業所関係者である旨）</li>
       </ul>
     </div>
@@ -1083,6 +1085,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-check-compat.js"></script>
 <script src="js/estimate-pricing.js"></script>
+<script src="js/service-type-plan.js?v=20261204a"></script>
 <script src="js/split-city.js"></script>
 <script src="js/order-consent-page.js?v=20261204a"></script>
 <script src="js/vendor/html2pdf.bundle.min.js" defer></script>
@@ -1230,6 +1233,22 @@
   const PREF_OPTIONS_HTML = '<option value="">選択してください</option>'
     + PREFECTURES.map((p) => `<option value="${p}">${p}</option>`).join('');
   const EXTRA_OPTIONS_HTML = Array.from({ length: 11 }, (_, i) => `<option value="${i}"${i === 0 ? ' selected' : ''}>${i}台</option>`).join('');
+  // サービス種別の選択肢（2026-12-04）。表は js/service-type-plan.js（正本 functions/service-type-plan.js・サーバーも同じ表で区分を決め直す）。
+  // 見出しはサービスの形（訪問・通所・短期入所…）で、助成金の区分は出さない（区分は選んだあとに自動で表示する）。
+  const STP = window.ServiceTypePlan;
+  const SERVICE_OPTIONS_HTML = '<option value="">選択してください</option>'
+    + STP.GROUPS.map((g) => {
+      const opts = STP.SERVICE_TYPE_PLANS.filter((t) => t.group === g.key)
+        .map((t) => `<option value="${esc(t.code)}">${esc(STP.labelOf(t))}</option>`).join('');
+      return opts ? `<optgroup label="${esc(g.label)}">${opts}</optgroup>` : '';
+    }).join('');
+  // 選んだ種別と、決まった区分・上限・最大台数の表示（例：短期入所生活介護 → 訪問・通所・短期滞在系（上限¥64,000・最大3台））
+  function serviceResultHtml(entry) {
+    if (!entry) return '<i class="ti ti-info-circle" aria-hidden="true"></i> サービスの種類を選ぶと、助成金の区分・上限額・カードリーダーの最大台数がここに出ます。';
+    const p = PLANS[entry.plan];
+    return `<span class="svc-name">${esc(STP.labelOf(entry))}</span> → <span class="svc-plan">${esc(STP.PLAN_SHORT[entry.plan])}</span>`
+      + `<span class="svc-limit">（助成金の上限 ¥${p.limit.toLocaleString()}・カードリーダー最大${p.maxQty}台）</span>`;
+  }
 
   // ?t=トークン があれば、問い合わせ時の入力を引き継ぐ（Firestore ルールで leadTokens は get のみ公開）。
   // 引き継ぎ先は常に事業所1（seq=0）。LP問い合わせは1事業所分の相談として送られてくるため。
@@ -1310,29 +1329,12 @@
       <input type="url" id="contactWebsite${s}" placeholder="例: https://www.example.jp">
     </div>
 
-    <div class="form-sec-title" style="margin-top:14px;">補助金プラン（事業所種別）<span class="req">*</span></div>
-    <div class="radio-group" id="planGroup${s}">
-      <label class="radio-card on" data-val="houmon">
-        <input type="radio" name="plan${s}" value="houmon" checked>
-        <div>
-          <div class="card-name">訪問・通所・短期滞在系</div>
-          <div class="card-desc">訪問介護・通所介護・<strong>居宅介護支援・居宅療養管理指導・地域密着型通所介護</strong> 等<br>助成金上限 ¥64,000 ／ 最大3台</div>
-        </div>
-      </label>
-      <label class="radio-card" data-val="kyojyu">
-        <input type="radio" name="plan${s}" value="kyojyu">
-        <div>
-          <div class="card-name">居住・入所系</div>
-          <div class="card-desc">グループホーム・特養・特定施設 等<br>助成金上限 ¥55,000 ／ 最大2台</div>
-        </div>
-      </label>
-      <label class="radio-card" data-val="other">
-        <input type="radio" name="plan${s}" value="other">
-        <div>
-          <div class="card-name">その他</div>
-          <div class="card-desc">福祉用具貸与・特定福祉用具販売・住宅改修 等<br>助成金上限 ¥42,000 ／ 最大1台</div>
-        </div>
-      </label>
+    <div class="form-sec-title" style="margin-top:14px;">サービス種別（助成金の区分はここから自動で決まります）<span class="req">*</span></div>
+    <div class="form-group">
+      <label class="form-label" for="serviceType${s}">この事業所のサービスの種類<span class="req">*</span></label>
+      <select id="serviceType${s}" class="svc-select" required aria-describedby="svcResult${s}">${SERVICE_OPTIONS_HTML}</select>
+      <div id="svcResult${s}" class="svc-result" aria-live="polite"></div>
+      <div class="qty-note" style="margin-top:4px;line-height:1.6;">指定通知書に書かれたサービスの種類を選んでください。介護予防サービスだけの事業所は、対応する介護サービスを選んでください（例：介護予防支援 → 居宅介護支援）。同じ事業所で複数のサービスを行う場合は、サービスごとに「同一法人の事業所を追加」で分けてください。</div>
     </div>
 
     <div class="form-sec-title" style="margin-top:14px;">カードリーダー構成（補助対象 合計1台以上 必須）<span class="req">*</span></div>
@@ -1385,10 +1387,31 @@
   </div>`;
   }
 
+  // 対象サービスの完全リスト（区分ごと）。選択肢と同じ表から描く
+  function renderServiceFullList() {
+    const el = document.getElementById('svcFullList');
+    if (!el) return;
+    el.innerHTML = ['houmon', 'kyojyu', 'other'].map((k) => {
+      const p = PLANS[k];
+      return `<p style="margin-bottom:6px;"><strong style="color:var(--primary);">${esc(STP.PLAN_SHORT[k])}（¥${p.limit.toLocaleString()}・${p.maxQty}台）</strong></p>`
+        + `<p style="margin-bottom:10px;">${STP.namesByPlan(k).map(esc).join('／')}</p>`;
+    }).join('');
+  }
+
   /* ──────── 事業所ブロックの初期化・追加・削除 ──────── */
   function wireOfficeBlock(seq) {
     const s = sfx(seq);
-    initRadios(`planGroup${s}`, `plan${s}`, (v) => { syncPlanQty(seq, v); render(); updateLock(); });
+    const svcSel = document.getElementById('serviceType' + s);
+    const svcRes = document.getElementById('svcResult' + s);
+    const onSvc = () => {
+      const entry = STP.findByCode(svcSel.value);
+      svcRes.innerHTML = serviceResultHtml(entry);
+      svcRes.classList.toggle('is-set', !!entry);
+      syncPlanQty(seq, entry ? entry.plan : 'houmon');
+      render(); updateLock();
+    };
+    svcSel.addEventListener('change', onSvc);
+    svcRes.innerHTML = serviceResultHtml(null);
     ['btQty', 'usbQty', 'btExtraQty', 'usbExtraQty'].forEach((id) => {
       document.getElementById(id + s).addEventListener('change', () => { render(); updateLock(); });
     });
@@ -1447,19 +1470,6 @@
     updateLock();
   }
 
-  /* ──────── ラジオ初期化 ──────── */
-  function initRadios(groupId, name, onChange) {
-    document.getElementById(groupId).querySelectorAll('.radio-card').forEach(card => {
-      card.addEventListener('click', () => {
-        document.getElementById(groupId).querySelectorAll('.radio-card').forEach(c => c.classList.remove('on'));
-        card.classList.add('on');
-        const input = card.querySelector('input');
-        input.checked = true;
-        onChange(input.value);
-      });
-    });
-  }
-
   /* ──────── プラン変更時：補助対象セレクトの最大値を反映（事業所ごと） ──────── */
   function syncPlanQty(seq, planKey) {
     const s = sfx(seq);
@@ -1508,14 +1518,16 @@
   /* ──────── 事業所データの取得 ──────── */
   function getOfficeData(seq) {
     const s = sfx(seq);
-    const planKey = document.querySelector(`input[name="plan${s}"]:checked`).value;
+    // 区分は事業所に選ばせず、サービス種別から決める（2026-12-04）。未選択の間は計算用に仮で houmon を使う（見積もりは出さない＝ロックのまま）
+    const service = STP.findByCode(val('serviceType' + s));
+    const planKey = service ? service.plan : 'houmon';
     const bt = parseInt(document.getElementById('btQty' + s).value) || 0;
     const usb = parseInt(document.getElementById('usbQty' + s).value) || 0;
     const btExtra = parseInt(document.getElementById('btExtraQty' + s).value) || 0;
     const usbExtra = parseInt(document.getElementById('usbExtraQty' + s).value) || 0;
     const usbConnector = (document.querySelector(`input[name="usbConnector${s}"]:checked`) || {}).value || '';
     return {
-      seq, s, planKey, bt, usb, btExtra, usbExtra, usbConnector,
+      seq, s, planKey, service, bt, usb, btExtra, usbExtra, usbConnector,
       officeName: val('officeName' + s),
       officePhone: val('officePhone' + s),
       postalCode: val('contactZip' + s),
@@ -1537,6 +1549,7 @@
     document.getElementById('officeBlocksContainer').appendChild(wrap0.firstElementChild);
     wireOfficeBlock(0);
     renumberOfficeLabels();
+    renderServiceFullList();
 
     contactZipAutofill = officeZipAutofills[0];
 
@@ -1589,6 +1602,7 @@
       const readerQtyOK = subsidyTotal >= 1 && subsidyTotal <= plan.maxQty;
       return {
         seq: o.seq, plan, subsidyTotal, extraTotal: o.btExtra + o.usbExtra,
+        serviceType: !!o.service,
         officeName: !!o.officeName,
         officeZip: /^\d{3}-?\d{4}$/.test(o.postalCode),
         officePref: !!o.prefecture,
@@ -1597,7 +1611,7 @@
         readerQty: readerQtyOK,
       };
     });
-    const officeOK = (r) => r.officeName && r.officeZip && r.officePref && r.officeCity && r.officeAddress && r.readerQty;
+    const officeOK = (r) => r.serviceType && r.officeName && r.officeZip && r.officePref && r.officeCity && r.officeAddress && r.readerQty;
     const commonOK = Object.keys(commonReq).every((k) => commonReq[k]);
     const officesOK = officesReq.length > 0 && officesReq.every(officeOK);
     return { commonReq, officesReq, officeOK, unlocked: commonOK && officesOK };
@@ -1634,7 +1648,7 @@
       && officesReq.every(officeOK);
     if (consentBox) {
       consentBox.style.opacity = otherReqOK ? '1' : '0.5';
-      consentBox.title = otherReqOK ? '' : '法人・ご担当者情報と各事業所の情報・カードリーダー構成をすべてご入力ください';
+      consentBox.title = otherReqOK ? '' : '法人・ご担当者情報と各事業所の情報・サービス種別・カードリーダー構成をすべてご入力ください';
     }
 
     document.getElementById('previewLock').hidden = unlocked;
@@ -1717,6 +1731,9 @@
         addressDetail: o.addressDetail,
         website: o.website,
         subsidyPlan: calc.plan.label,
+        // サービス種別（2026-12-04）: サーバーはこの種別から区分を決め直す（subsidyCategory は参考・食い違えばサーバーの判定が正）
+        serviceCode: o.service ? o.service.code : null,
+        serviceType: o.service ? o.service.name : null,
         subsidyCategory: o.planKey,
         btSubsidyQty: o.bt,
         btExtraQty: o.btExtra,
@@ -1747,6 +1764,8 @@
         addressDetail: o.addressDetail,
         phone: o.officePhone || '',
         website: o.website,
+        serviceCode: o.service ? o.service.code : null,
+        serviceType: o.service ? o.service.name : null,
         subsidyCategory: o.planKey,
         btSubsidyQty: o.bt,
         usbSubsidyQty: o.usb,
@@ -2041,6 +2060,7 @@
       const kosei = [nBt ? `Bluetooth ${nBt}台` : null, nUsb ? `USB ${nUsb}台（${connLabel}）` : null].filter(Boolean).join(' ／ ') || '—';
       summaryHtml += `<div style="background:#faf7f2;border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12.5px;line-height:1.9">`
         + `<div><b>お見積書</b>　${esc((officeQuoteInfo[o.seq] || {}).estNo || estNo)}</div>`
+        + `<div><b>サービス種別</b>　${esc(o.service ? STP.labelOf(o.service) : '—')}</div>`
         + `<div><b>プラン</b>　${esc(PLANS[o.planKey].label)}</div>`
         + `<div><b>カードリーダー</b>　${esc(kosei)}</div>`
         + `<div><b>合計（税込）</b>　${yen(c.totalIncl)}　助成金充当 ${yen(c.grantAmt)}　<b>自己負担 ${yen(c.selfPay)}</b></div>`
@@ -2055,7 +2075,7 @@
         const kosei = [nBt ? `BT×${nBt}` : null, nUsb ? `USB×${nUsb}` : null].filter(Boolean).join(' ') || '—';
         return `<div style="padding:4px 0;border-bottom:1px dashed var(--border)">`
           + `<b>${esc(o.officeName || '（事業所名未入力）')}</b>（${esc((officeQuoteInfo[o.seq] || {}).estNo || '')}）　`
-          + `${esc(PLANS[o.planKey].label)}　${esc(kosei)}　${yen(c.totalIncl)}（自己負担 ${yen(c.selfPay)}）</div>`;
+          + `${esc(o.service ? STP.labelOf(o.service) : '')}／${esc(PLANS[o.planKey].label)}　${esc(kosei)}　${yen(c.totalIncl)}（自己負担 ${yen(c.selfPay)}）</div>`;
       }).join('');
       summaryHtml += `<div style="background:#faf7f2;border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12.5px;line-height:1.7">`
         + rows
@@ -2421,6 +2441,7 @@
     offices.forEach((o, i) => {
       const n = offices.length > 1 ? `事業所${i + 1}：` : '';
       if (!o.officeName) missing.push(`${n}事業所名`);
+      if (!o.service) missing.push(`${n}サービス種別`);
       if (!/^\d{3}-?\d{4}$/.test(o.postalCode)) missing.push(`${n}郵便番号`);
       if (!o.prefecture) missing.push(`${n}都道府県`);
       if (!o.city) missing.push(`${n}市町村`);
@@ -2682,6 +2703,7 @@
       : '';
     document.getElementById('notesArea' + s).innerHTML = `
       <strong>備考・ご案内</strong><br>
+      ${o.service ? `・サービス種別：<strong>${esc(STP.labelOf(o.service))}</strong>（助成金の区分：${esc(STP.PLAN_SHORT[o.service.plan])}）<br>` : ''}
       ・カードリーダー構成：<strong>${configFullLabel(btQty, usbQty, btExtra, usbExtra)}</strong><br>
       ・本見積書の金額はすべて消費税10%を含む税込金額で表示しています。<br>
       ・本見積書の有効期限は<strong>${fmtDate(expiry)}</strong>までです。<br>
@@ -2703,7 +2725,7 @@
       total += o.calc.totalIncl; grant += o.calc.grantAmt; self += o.calc.selfPay;
       return `<tr>
         <td>${esc(o.officeName || '（未入力）')}</td>
-        <td>${esc(PLANS[o.planKey].label)}</td>
+        <td>${esc(o.service ? STP.labelOf(o.service) + '／' : '')}${esc(PLANS[o.planKey].label)}</td>
         <td style="text-align:right">${yenL(o.calc.totalIncl)}</td>
         <td style="text-align:right">${yenL(o.calc.grantAmt)}</td>
         <td style="text-align:right">${yenL(o.calc.selfPay)}</td>

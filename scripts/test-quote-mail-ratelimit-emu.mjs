@@ -217,7 +217,7 @@ section("H1. 正規の流れ（webhookMitsumori → sendQuotePdf）が壊れな�
   const r = await http("webhookMitsumori", {
     officeName: "上限確認事業所", corpName: "上限確認法人", contactName: "見積 太郎", email: "flow@example.test",
     phone: "03-0000-0000", postalCode: "100-0001", prefecture: "東京都", city: "千代田区", addressDetail: "1-1",
-    subsidyCategory: "houmon", btSubsidyQty: 2, usbSubsidyQty: 0, btExtraQty: 0, usbExtraQty: 0, usbConnector: null,
+    serviceCode: "11", subsidyCategory: "houmon", btSubsidyQty: 2, usbSubsidyQty: 0, btExtraQty: 0, usbExtraQty: 0, usbConnector: null,
   });
   check("見積もりができる", r.status === 200 && r.body.quoteId && r.body.quoteToken, JSON.stringify(r.body).slice(0, 160));
   const before = sentMails.length;
