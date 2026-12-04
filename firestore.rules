@@ -138,6 +138,47 @@ service cloud.firestore {
         );
     }
 
+    // 署名済みの承諾書のファイル（PDF・画像）の記録（2026-12-04・承諾書 v1.2 §7「当法人が管理する記録システムで保管」）。
+    // ファイルの実体は Storage consents/{token}/signed/{ミリ秒}_{ファイルID}.{拡張子}（storage.rules）。
+    // 承諾書の文書（consentRequests）には書かない: consentRequests はトークンを知っていればだれでも get できるため、
+    //   職員のメール・ファイル名をお客様側に見せないよう、職員だけが読める別のコレクションにする。
+    //   ・読む: 登録スタッフ（練習生・倉庫を除く）
+    //   ・追加: 担当・管理者（isEditor）。案件の orderConsentToken がこの承諾書であること、Storage の置き場所の形、
+    //          PDF か画像（SVG を除く）・10MB未満、保存した人＝ログイン中の本人、時刻＝サーバー時刻
+    //   ・直す・消す: だれもできない（記録として残す。誤って置いたものは管理者が Firebase コンソールで扱う）
+    // 末尾の「その他すべて」の書き込みの対象からも外す（外さないと編集者の update・delete が素通りになる）。
+    match /consentSignedFiles/{fileId} {
+      allow read: if isRegistered();
+      allow create: if isEditor()
+        && fileId.matches('[A-Za-z0-9]{10,40}')
+        && request.resource.data.keys().hasOnly(['consentToken', 'caseId', 'path', 'name', 'contentType', 'size', 'uploadedBy', 'uploadedByName', 'uploadedAt'])
+        && request.resource.data.keys().hasAll(['consentToken', 'caseId', 'path', 'name', 'contentType', 'size', 'uploadedBy', 'uploadedAt'])
+        && request.resource.data.consentToken is string
+        && request.resource.data.consentToken.matches('[A-Za-z0-9_-]{16,128}')
+        && request.resource.data.caseId is string
+        && request.resource.data.caseId.size() > 0
+        && request.resource.data.caseId.size() <= 200
+        && exists(/databases/$(database)/documents/cases/$(request.resource.data.caseId))
+        && get(/databases/$(database)/documents/cases/$(request.resource.data.caseId)).data.get('orderConsentToken', '') == request.resource.data.consentToken
+        && request.resource.data.path is string
+        && request.resource.data.path.matches('consents/' + request.resource.data.consentToken + '/signed/[0-9]{10,16}_' + fileId + '[.][a-z0-9]{1,5}')
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 200
+        && request.resource.data.contentType is string
+        && (request.resource.data.contentType == 'application/pdf'
+            || (request.resource.data.contentType.matches('image/[A-Za-z0-9.+-]+')
+                && !request.resource.data.contentType.matches('image/svg.*')))
+        && request.resource.data.size is int
+        && request.resource.data.size > 0
+        && request.resource.data.size < 10 * 1024 * 1024
+        && request.resource.data.uploadedBy == request.auth.token.email
+        && (!('uploadedByName' in request.resource.data)
+            || (request.resource.data.uploadedByName is string && request.resource.data.uploadedByName.size() <= 100))
+        && request.resource.data.uploadedAt == request.time;
+      allow update, delete: if false;
+    }
+
     // 問い合わせ→見積もり→申し込みを同じ事業所として繋ぐ継続トークン（2026-09-06）。
     // ドキュメントIDが128bit乱数。URLを知っている本人だけが get できる。書き込みは Functions（Admin SDK）のみ。
     match /leadTokens/{token} {
@@ -238,7 +279,8 @@ service cloud.firestore {
     //    個別の match で書き込みを「狭く」決めているコレクションは、ここでの書き込みの対象から外す:
     //      users（管理者と本人の onboarding だけ）／leadTokens（Functions だけ）／
     //      supportBadges（訂正・削除は管理者だけ）／supportEvaluations（削除は管理者だけ）／
-    //      appConfig（管理者だけ）／_notifyLog・_rateLimit（Functions だけ）／learningProgress（本人だけ・削除は管理者だけ。2026-10-24）
+    //      appConfig（管理者だけ）／_notifyLog・_rateLimit（Functions だけ）／learningProgress（本人だけ・削除は管理者だけ。2026-10-24）／
+    //      consentSignedFiles（追加だけ・直す・消すはだれもできない。2026-12-04）
     //    bankTxns（入金明細の取り込み記録）・bankConfig（列割り当てのプリセット・名義の学習）は
     //    職員が書くのでここのまま（除外しない）。
     //    読み取りは従来どおり（担当営業の候補などで職員が users を読んでいるため、ここでは変えない）。
@@ -247,7 +289,7 @@ service cloud.firestore {
       // _notifyLog・_rateLimit は読みも管理者に絞る（ここで読めてしまうと個別 match の「管理者だけ」が素通りになる）
       allow read: if isRegistered() && !(coll in ["_notifyLog", "_rateLimit"]);
       allow write: if isEditor()
-        && !(coll in ["users", "leadTokens", "supportBadges", "supportEvaluations", "appConfig", "_notifyLog", "_rateLimit", "learningProgress"]);
+        && !(coll in ["users", "leadTokens", "supportBadges", "supportEvaluations", "appConfig", "_notifyLog", "_rateLimit", "learningProgress", "consentSignedFiles"]);
     }
   }
 }

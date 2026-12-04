@@ -2192,6 +2192,11 @@ onAuthStateChanged(auth, async (user) => {
     functions,
     orderByConsent: orderOn, // 承諾書のサイン＝発注のスイッチ（2026-11-12）
     isAdmin: () => isAdmin,  // 伴走支援費の PM 値引き（2026-11-13・管理者だけにボタンを出す）
+    // 署名済みの承諾書のファイル（2026-12-04）: 保存先の Storage・保存した人（ルールがログイン中のメールと同じか確かめる）・追加できる人か
+    storage,
+    userEmail: currentUser?.email || "",
+    userId: currentUser?.uid || null,
+    canEdit: () => canCopy, // 閲覧のみ（viewer）でない人。ルールでも担当・管理者だけに絞る
   }).catch((e) => console.warn("quote card init:", e.message));
   renderAssigneeSelect();
   renderReferralSelect();

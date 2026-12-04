@@ -65,6 +65,35 @@ service firebase.storage {
         && request.resource.contentType.matches('image/.*')
         && request.resource.size < 20 * 1024 * 1024;
     }
+    // 署名済みの承諾書のファイル（PDF・画像）（2026-12-04・承諾書 v1.2 §7「当法人が管理する記録システムで保管」）。
+    // 記録は Firestore consentSignedFiles/{ファイルID}（firestore.rules）。お客様向けのリンクは出さない（download token 付きURLを保存しない）。
+    //   ・読む: 職員（練習生・倉庫を除く＝isStaff）
+    //   ・置く: 担当・管理者（追跡番号の写真と同じ条件。閲覧のみ・練習生・倉庫・users 未登録・active でない人は不可）。
+    //          承諾書の記録（consentRequests/{token}）があること・ファイル名は {ミリ秒}_{ファイルID}.{拡張子}・
+    //          PDF か画像（SVG は中にスクリプトを持てるので除く）・10MB未満
+    //   ・上書き・削除: だれもできない（create は resource == null のときだけ。ファイル名にミリ秒とファイルIDを入れて重ならないようにしている）
+    // ⚠ firestore.get/exists を使う（Storage から Firestore を読む権限は shipments/tracking で付与済みの想定）。
+    match /consents/{token}/signed/{fileName} {
+      function isEditorStaff() {
+        return isStaffMail()
+          && firestore.exists(/databases/(default)/documents/users/$(request.auth.token.email))
+          && firestore.get(/databases/(default)/documents/users/$(request.auth.token.email)).data.active == true
+          // role が無い登録者は Firestore の isEditor() と同じく不可（.role を直接読む＝無ければ評価エラー＝拒否）
+          && !(firestore.get(/databases/(default)/documents/users/$(request.auth.token.email)).data.role in ['viewer', 'trainee', 'warehouse']);
+      }
+      allow read: if isStaff();
+      // resource == null: すでにあるファイルには置けない（Storage ではファイルの中身の上書きも create として届くため、
+      // allow update: if false だけでは上書きを止められない。2026-12-04 エミュレータのテストで確認）
+      allow create: if isEditorStaff()
+        && resource == null
+        && token.matches('[A-Za-z0-9_-]{16,128}')
+        && fileName.matches('[0-9]{10,16}_[A-Za-z0-9]{10,40}[.][a-z0-9]{1,5}')
+        && firestore.exists(/databases/(default)/documents/consentRequests/$(token))
+        && (request.resource.contentType == 'application/pdf'
+            || (request.resource.contentType.matches('image/.*') && !request.resource.contentType.matches('image/svg.*')))
+        && request.resource.size < 10 * 1024 * 1024;
+      allow update, delete: if false;
+    }
     // 見積書PDF（版ごと）。書き込みは Cloud Functions の SA のみ。事業所へは download token 付きURLをメールで渡す
     match /quotes/{caseId}/{fileName} {
       allow read: if isStaff();

@@ -39,11 +39,18 @@ import { CONSENT_DOCUMENT } from "/js/consent-document.js";
 import { standardFeeOfAmounts, validatePmDiscount, FLOOR, MAX_REASON, PM_DISCOUNT_NAME } from "/js/pm-discount.js";
 // カードリーダーは事業所が自分で購入（0台・伴走支援費だけを請求）の見積もり（2026-11-28）。金額はサーバーの calcFromInput が出す
 import { ownReaderNoteText } from "/js/support-fee-names.js";
+// 署名済みの承諾書のファイル（PDF・画像）を保存・一覧・開く（2026-12-04・承諾書 v1.2 §7 の保管）
+import { SIGNED_FILE_ACCEPT, NO_FILE_NOTE, FILE_HELP, PRACTICE_NOTE, validateSignedFiles, signedFileLine } from "/js/consent-signed-files-rules.js";
+import { loadSignedFiles, uploadSignedFiles, openSignedFile } from "/js/consent-signed-files.js";
 
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-let ctx = null;         // { db, caseId, getCase, toast, userName, functions, orderByConsent?: () => boolean, onSettingsChanged?: () => void, isAdmin?: () => boolean }
+let ctx = null;         // { db, caseId, getCase, toast, userName, functions, orderByConsent?: () => boolean, onSettingsChanged?: () => void, isAdmin?: () => boolean, storage?, userEmail?, userId?, canEdit?: () => boolean }
 let orderConsentRec = null; // この案件の発注の承諾書（cases.orderConsentToken が指す consentRequests。無ければ null）
+let signedFiles = [];       // 署名済みの承諾書のファイル（consentSignedFiles。新しい順）
+let signedFilesError = "";  // 一覧を読めなかったとき
+let signedFilesBusy = false; // 追加の処理中
+let signedFilesMsg = null;   // 追加の結果 { ok:boolean, text }
 let quotes = [];        // この案件の quotes（version 降順）
 let products = [];      // products コレクション全件（一度だけ取得。キャッシュ）
 let unsub = null;
@@ -312,8 +319,86 @@ function orderConsentHtml() {
       <span style="color:var(--color-ink-muted)">${esc(line.text)}</span>
       ${url ? `<a class="btn btn-secondary" href="${esc(url)}" target="_blank" rel="noopener" data-tip="発注の承諾書（署名済み）を新しいタブで開きます。印刷もできます。データは変わりません。" style="margin-left:auto"><i class="ti ti-external-link" aria-hidden="true"></i> 承諾書を開く</a>` : ""}
     </div>` : ""}
+    ${line ? signedFilesHtml() : ""}
     ${notice ? `<div role="status" style="font-size:12.5px;color:#8a5a1f;background:#FFF4E0;border:1px solid #E8B86A;border-radius:8px;padding:8px 10px"><i class="ti ti-alert-triangle" aria-hidden="true"></i> ${esc(notice.text)}</div>` : ""}
   </div>`;
+}
+
+// ---- 署名済みの承諾書のファイル（2026-12-04）----
+// 発注の承諾書の記録の下に、保存したファイルの一覧（ファイル名・追加した人・日時）と「追加」を出す。開けるのは職員だけ（Storage のルール）。
+// お客様向けのリンク・メールは出さない。ファイルの URL はどこにも保存しない（開くたびに読み出す）。
+const canEditFiles = () => (ctx && typeof ctx.canEdit === "function" ? ctx.canEdit() !== false : true);
+function signedFilesHtml() {
+  const rows = signedFiles.map((r, i) => {
+    const l = signedFileLine(r);
+    return `<li style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 0;border-top:1px dashed var(--color-border)">
+      <button type="button" class="btn btn-secondary" data-signed-file="${i}" data-viewer-ok data-tip="保存した承諾書のファイルを開きます（職員だけが開けます）。データは変わりません。" style="font-size:12.5px">
+        <i class="ti ti-file${l.kind === "PDF" ? "-type-pdf" : l.kind === "画像" ? "-type-jpg" : ""}" aria-hidden="true"></i> ${esc(l.name)} を開く
+      </button>
+      <span style="font-size:12px;color:var(--color-ink-muted)">${esc(l.kind)}${l.sizeText ? `・${esc(l.sizeText)}` : ""}／追加 ${esc(l.by)}／${esc(l.at)}</span>
+    </li>`;
+  }).join("");
+  const msg = signedFilesMsg
+    ? `<p role="${signedFilesMsg.ok ? "status" : "alert"}" style="font-size:12.5px;margin:4px 0 0;white-space:pre-wrap;color:${signedFilesMsg.ok ? "#1F7A4F" : "var(--color-primary)"}">${esc(signedFilesMsg.text)}</p>` : "";
+  const add = canEditFiles()
+    ? (isPracticeMode()
+      ? `<span style="font-size:12px;color:var(--color-ink-muted)">${esc(PRACTICE_NOTE)}</span>`
+      : `<label class="btn btn-secondary" style="font-size:12.5px;cursor:pointer${signedFilesBusy ? ";opacity:.5;pointer-events:none" : ""}" data-tip="署名済みの承諾書（スキャンした PDF や写真）を、この承諾書の記録として保存します。保存したファイルは消したり差し替えたりできません。">
+          <i class="ti ti-paperclip" aria-hidden="true"></i> ${signedFilesBusy ? "保存中…" : "ファイルを追加"}
+          <input type="file" id="signedFileAdd" accept="${esc(SIGNED_FILE_ACCEPT)}" multiple style="display:none" ${signedFilesBusy ? "disabled" : ""}>
+        </label>`)
+    : "";
+  return `<div style="font-size:13px;border:1px solid var(--color-border);border-radius:8px;padding:8px 10px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <strong><i class="ti ti-files" aria-hidden="true"></i> 署名済みの承諾書のファイル</strong>
+      <span style="font-size:12px;color:var(--color-ink-muted)">${signedFiles.length ? `${signedFiles.length}件` : "まだありません"}</span>
+      <span style="margin-left:auto">${add}</span>
+    </div>
+    ${signedFilesError ? `<p role="alert" style="font-size:12.5px;color:var(--color-primary);margin:4px 0 0">${esc(signedFilesError)}</p>` : ""}
+    ${rows ? `<ul style="list-style:none;margin:6px 0 0;padding:0">${rows}</ul>` : ""}
+    ${canEditFiles() && !isPracticeMode() ? `<p style="font-size:12px;color:var(--color-ink-muted);margin:4px 0 0">${esc(FILE_HELP)}</p>` : ""}
+    ${msg}
+  </div>`;
+}
+
+async function loadSignedFilesState(tokenOverride) {
+  const kase = ctx.getCase ? ctx.getCase() : {};
+  const token = tokenOverride || kase?.orderConsentToken || "";
+  signedFilesError = "";
+  try {
+    signedFiles = await loadSignedFiles(ctx.db, { caseId: ctx.caseId, token });
+  } catch (e) {
+    signedFiles = [];
+    signedFilesError = `保存したファイルの一覧を読めませんでした: ${e.message || e}`;
+  }
+}
+
+// 保存したあと、承諾書の記録とファイルの一覧を読み直して描き直す
+async function refreshSignedFiles(token) {
+  await loadOrderConsent(token);
+  await loadSignedFilesState(token);
+  render();
+}
+
+// 見積もりカードの「ファイルを追加」（受注確定のあと）
+async function addSignedFilesFromCard(fileList) {
+  if (signedFilesBusy) return;
+  const kase = ctx.getCase ? ctx.getCase() : {};
+  const token = (orderConsentRec && orderConsentRec._id) || kase?.orderConsentToken || "";
+  const v = validateSignedFiles(fileList);
+  if (v.error) { signedFilesMsg = { ok: false, text: v.error }; render(); return; }
+  if (!v.files.length) return;
+  signedFilesBusy = true; signedFilesMsg = null; render();
+  const res = await uploadSignedFiles({
+    db: ctx.db, storage: ctx.storage, caseId: ctx.caseId, token, files: fileList,
+    email: ctx.userEmail, userName: ctx.userName, userId: ctx.userId, displayNo: orderConsentRec?.displayNo || "",
+  });
+  signedFilesBusy = false;
+  signedFilesMsg = res.error
+    ? { ok: false, text: `${res.saved.length ? `${res.saved.length}件を保存しました。` : ""}${res.error}` }
+    : { ok: true, text: `${res.saved.length}件を保存しました（対応記録にも残しました）` };
+  if (res.saved.length) ctx.toast(`承諾書のファイルを${res.saved.length}件保存しました`);
+  await refreshSignedFiles(token);
 }
 
 // 練習モードだけ: 新しい流れ（承諾書のサイン＝発注）を練習DBの設定で入れたり切ったりする。本番の設定は読まない・変えない
@@ -338,9 +423,9 @@ async function togglePracticeOrder() {
   } catch (e) { alert(`切り替えに失敗しました: ${e.message || e}`); }
 }
 
-async function loadOrderConsent() {
+async function loadOrderConsent(tokenOverride) {
   const kase = ctx.getCase ? ctx.getCase() : {};
-  const token = kase?.orderConsentToken;
+  const token = tokenOverride || kase?.orderConsentToken;
   orderConsentRec = null;
   if (!token) return;
   try {
@@ -374,6 +459,18 @@ function wire() {
     btn.addEventListener("click", () => openAccept(btn.getAttribute("data-reconsent-id"), { paper: true, reconsent: true }));
   });
   document.getElementById("practiceOrderToggle")?.addEventListener("click", togglePracticeOrder);
+  host.querySelectorAll("[data-signed-file]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const rec = signedFiles[Number(btn.getAttribute("data-signed-file"))];
+      if (!rec) return;
+      openSignedFile(ctx.storage, rec).catch((e) => alert(e.message || String(e)));
+    });
+  });
+  document.getElementById("signedFileAdd")?.addEventListener("change", (e) => {
+    const list = Array.from(e.target.files || []);
+    e.target.value = "";
+    addSignedFilesFromCard(list);
+  });
   const cancel = document.getElementById("reviseCancel");
   if (cancel) cancel.addEventListener("click", closeRevise);
   const submit = document.getElementById("reviseSubmit");
@@ -1022,6 +1119,14 @@ async function openPaperAccept(q) {
           </label>
           <p style="font-size:12.5px;color:var(--color-ink-muted);margin:0;line-height:1.7">${esc(PAPER_MAIL_NOTE)}</p>
           ${!hasEmail ? `<p style="font-size:12.5px;color:var(--color-ink-muted);margin:0">案件・見積もりにメールアドレスがないため、確認メールは送れません。</p>` : ""}`}
+          <div>
+            <label class="form-label" for="acFiles">署名済みの承諾書のファイル（任意・PDF か画像）</label>
+            ${isPracticeMode()
+              ? `<p style="font-size:12.5px;color:var(--color-ink-muted);margin:0">${esc(PRACTICE_NOTE)}</p>`
+              : `<input class="form-control" id="acFiles" type="file" accept="${esc(SIGNED_FILE_ACCEPT)}" multiple>
+            <p style="font-size:12px;color:var(--color-ink-muted);margin:4px 0 0;line-height:1.7">${esc(FILE_HELP)}</p>
+            <p id="acFilesNote" style="font-size:12px;color:var(--color-ink-muted);margin:2px 0 0;line-height:1.7">${esc(NO_FILE_NOTE)}</p>`}
+          </div>
           <div id="acGroup"></div>
           <p id="acError" role="alert" style="display:none;color:var(--color-primary);font-size:12.5px;margin:0;line-height:1.7;white-space:pre-wrap"></p>
         </div>
@@ -1035,6 +1140,15 @@ async function openPaperAccept(q) {
   document.getElementById("acceptSubmit").addEventListener("click", submitAccept);
   document.getElementById("acceptModal").addEventListener("click", (e) => {
     if (e.target.id === "acceptModal" && !acceptBusy) closeAccept();
+  });
+  // 添付の有無で案内を変える（無ければ「あとから追加できます」、あれば選んだ件数）
+  document.getElementById("acFiles")?.addEventListener("change", (e) => {
+    const note = document.getElementById("acFilesNote");
+    if (!note) return;
+    const n = (e.target.files || []).length;
+    const v = validateSignedFiles(e.target.files);
+    note.textContent = v.error ? v.error : n ? `${n}件のファイルを、確定のあとに保存します。` : NO_FILE_NOTE;
+    note.style.color = v.error ? "var(--color-primary)" : "var(--color-ink-muted)";
   });
   if (re || !q.groupId) return;
   // まとめ見積もり（発6）: 承諾書1枚で全事業所を受注確定にする。既定は全部オン
@@ -1116,6 +1230,10 @@ async function submitAccept() {
     groupQuoteIds: [...document.querySelectorAll("#acGroup .ac-group:checked")].map((x) => x.value),
   }, todayYmdJst());
   if (built.error) { show(built.error); return; }
+  // 署名済みの承諾書のファイル（任意）。形が違えば、確定する前に止める
+  const pickedFiles = acceptMode.paper ? Array.from(document.getElementById("acFiles")?.files || []) : [];
+  const fileCheck = validateSignedFiles(pickedFiles);
+  if (fileCheck.error) { show(fileCheck.error); return; }
 
   const btn = document.getElementById("acceptSubmit");
   const cancel = document.getElementById("acceptCancel");
@@ -1125,16 +1243,28 @@ async function submitAccept() {
   try {
     const fn = httpsCallable(ctx.functions, "staffAcceptQuote");
     const r = await fn(built.payload);
+    // 承諾書の記録ができたら、選んだファイルをその承諾書に保存する（受注確定は先に済んでいる。失敗しても受注は戻さない）
+    let fileRes = null;
+    const cToken = r.data && r.data.consentToken;
+    if (acceptMode.paper && cToken && fileCheck.files.length) {
+      btn.textContent = "ファイルを保存中...";
+      fileRes = await uploadSignedFiles({
+        db: ctx.db, storage: ctx.storage, caseId: ctx.caseId, token: cToken, files: pickedFiles,
+        email: ctx.userEmail, userName: ctx.userName, userId: ctx.userId, displayNo: r.data.displayNo || "",
+        onProgress: (i, n) => { btn.textContent = `ファイルを保存中... ${i}/${n}`; },
+      });
+    }
+    if (acceptMode.paper && cToken) refreshSignedFiles(cToken).catch((e) => console.warn("signed files refresh:", e.message));
     if (acceptMode.reconsent) {
       acceptBusy = false;
-      showReconsentResult(r.data || {});
+      showReconsentResult(r.data || {}, fileRes);
       ctx.toast("取り直した承諾書を記録しました");
       return;
     }
     const sum = summarizeAcceptResult(r.data, { sendMail: built.payload.sendMail });
     if (r.data && r.data.displayNo) sum.consentNo = r.data.displayNo;
     acceptBusy = false;
-    showAcceptResult(sum);
+    showAcceptResult(sum, acceptMode.paper ? (fileRes || { saved: [], none: true }) : null);
     if (sum.ok) {
       ctx.toast(`受注確定にしました（出荷番号 ${sum.soNumbers.join("・") || "—"}）`
         + (sum.mail === "sent" ? "。確認メールを送りました" : sum.mail === "failed" ? "。確認メールは送れませんでした" : ""));
@@ -1148,19 +1278,31 @@ async function submitAccept() {
   }
 }
 
-function showReconsentResult(d) {
+// 署名済みの承諾書のファイルの保存結果（受け取りのダイアログの結果に出す）。fileRes が null なら何も出さない
+function signedFilesResultHtml(fileRes) {
+  if (!fileRes) return "";
+  if (fileRes.none) {
+    return `<p style="font-size:13px;margin:0;line-height:1.8;color:var(--color-ink-muted)"><i class="ti ti-paperclip" aria-hidden="true"></i> ${esc(isPracticeMode() ? PRACTICE_NOTE : NO_FILE_NOTE)}</p>`;
+  }
+  const ok = fileRes.saved.length ? `<p style="font-size:13px;margin:0;line-height:1.8"><i class="ti ti-paperclip" aria-hidden="true"></i> 署名済みの承諾書のファイルを${fileRes.saved.length}件保存しました（対応記録にも残しました）</p>` : "";
+  const ng = fileRes.error ? `<div role="alert" style="font-size:13px;line-height:1.8;color:#8a5a1f;background:#FFF4E0;border:1px solid #E8B86A;border-radius:8px;padding:10px 12px;white-space:pre-wrap"><strong>ファイルの保存でうまくいかなかったことがあります</strong>（受注確定・承諾書の記録はできています）<br>${esc(fileRes.error)}<br>見積もりカードの「署名済みの承諾書のファイル」から、もう一度追加してください。</div>` : "";
+  return ok + ng;
+}
+
+function showReconsentResult(d, fileRes = null) {
   const body = document.getElementById("acBody");
   const footer = document.getElementById("acFooter");
   if (!body || !footer) return;
   body.innerHTML = `
     <p style="font-size:14px;font-weight:600;margin:0;color:#1F7A4F"><i class="ti ti-circle-check" aria-hidden="true"></i> 取り直した承諾書を記録しました</p>
-    <p style="font-size:13px;margin:0;line-height:1.8">承諾書: ${esc(d.displayNo || "")}。承諾書の取り直しのお知らせは消えます（画面を読み込み直すと反映されます）。</p>`;
+    <p style="font-size:13px;margin:0;line-height:1.8">承諾書: ${esc(d.displayNo || "")}。承諾書の取り直しのお知らせは消えます（画面を読み込み直すと反映されます）。</p>
+    ${signedFilesResultHtml(fileRes || { saved: [], none: true })}`;
   footer.innerHTML = `<button class="btn btn-secondary" id="acceptClose" data-tip="結果の表示を閉じ、画面を読み込み直します。" type="button">閉じる</button>`;
   document.getElementById("acceptClose").addEventListener("click", () => { closeAccept(); location.reload(); });
 }
 
 // 結果をモーダルの中に出す（出荷番号と、次にやること）。閉じるボタンだけにする
-function showAcceptResult(sum) {
+function showAcceptResult(sum, fileRes = null) {
   const body = document.getElementById("acBody");
   const footer = document.getElementById("acFooter");
   if (!body || !footer) return;
@@ -1171,6 +1313,7 @@ function showAcceptResult(sum) {
       <p style="font-size:14px;font-weight:600;margin:0;color:#1F7A4F"><i class="ti ti-circle-check" aria-hidden="true"></i> 受注確定にしました</p>
       <p style="font-size:13px;margin:0;line-height:1.8">出荷番号: ${soLinks || "—"}</p>
       ${sum.consentNo ? `<p style="font-size:13px;margin:0;line-height:1.8"><i class="ti ti-signature" aria-hidden="true"></i> 承諾書の記録: ${esc(sum.consentNo)}（受注確定と同時に入れました。画面を読み込み直すと、見積もりカードの上に出ます）</p>` : ""}
+      ${sum.consentNo ? signedFilesResultHtml(fileRes) : ""}
       ${orderConfirmFollowupText(sum) ? `<div role="alert" style="font-size:13px;line-height:1.8;color:#8a5a1f;background:#FFF4E0;border:1px solid #E8B86A;border-radius:8px;padding:10px 12px"><strong><i class="ti ti-phone" aria-hidden="true"></i> 受注確認のご連絡がまだです</strong><br>${esc(orderConfirmFollowupText(sum))}</div>` : ""}
       ${sum.noGoods
         ? `<p style="font-size:13px;margin:0;line-height:1.8"><strong>物の出荷はありません（カードリーダーは事業所で購入済み）。</strong>出荷は「出荷なし」として登録しました（倉庫への依頼・在庫の動きはありません）。供給管理の出荷の行の「請求済にする」から請求書を出してください。</p>`
@@ -1221,6 +1364,7 @@ export async function initQuoteCard(options) {
 
   await loadProducts();
   await loadOrderConsent();
+  if (orderConsentRec) await loadSignedFilesState(); // 署名済みの承諾書のファイル（2026-12-04）
 
   if (unsub) { unsub(); unsub = null; }
   const q = query(collection(ctx.db, "quotes"), where("caseId", "==", ctx.caseId));
