@@ -18,7 +18,8 @@ USED="${TMPDIR:-/tmp}/tadakayo-used.txt"
 python3 - "$USED" <<'PY'
 import sys
 chars=set()
-for f in ["index.html","mitsumori.html","library.html","terms.html","permission.html","404.html"]:
+# js/service-type-plan.js はサービス種別の選択肢・完全リストの文言（mitsumori.html が JS で描く・2026-12-04）
+for f in ["index.html","mitsumori.html","library.html","terms.html","permission.html","404.html","js/service-type-plan.js"]:
     chars |= set(open(f, encoding="utf-8").read())
 for c in ("\n","\r"): chars.discard(c)
 open(sys.argv[1],"w",encoding="utf-8").write("".join(sorted(chars)))

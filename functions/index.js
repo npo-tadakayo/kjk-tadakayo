@@ -14,6 +14,7 @@ const { GoogleGenAI } = require("@google/genai");
 const { GoogleAuth } = require("google-auth-library");
 const { normalizeEmail, normalizePhone } = require("./normalize"); // メール・電話の全角→半角（正本 admin/js/normalize.js）
 const Pricing = require("./estimate-pricing"); // 見積もりの価格ロジック（公開ページと同じ計算）
+const ServiceTypePlan = require("./service-type-plan"); // サービス種別→助成金の区分（公開ページと同じ表・2026-12-04）
 const { supportFeeItemName } = require("./support-fee-names"); // 伴走支援費の行の品名「接続サポート等経費（伴走支援費・補助対象N台）」（正本 admin/js/support-fee-names.js・2026-11-15）
 const { SUPPORT_FEE_LABEL } = require("./support-fee-names"); // 事業所向けの呼び名「接続サポート等経費（伴走支援費）」（0台＝事業所が購入の見積もりの行・2026-11-28）
 const { onDocumentUpdated } = require("firebase-functions/v2/firestore");
@@ -239,7 +240,10 @@ function normalizeContactBody(body) {
 }
 
 // 完全一致があれば従来と同じ案件を返す（新しい順で最初の完全一致）。
-async function findActiveCase(rawEmail, officeName) {
+// caseType（CRM の事業種別）を渡すと、事業種別が入っていて違う案件は候補から外す（2026-12-04）。
+// 助成金は「事業所番号＋サービス種別」ごとの申請＝1事業1案件。同じ事業所の別のサービスの見積もりを、
+// 別の事業種別の案件の版として上書きしないため。事業種別が空の案件は従来どおり候補に残す。
+async function findActiveCase(rawEmail, officeName, caseType) {
   const email = normalizeEmail(rawEmail); // 半角で保存した案件と照合する
   if (!email) return null;
   // 同じメールの案件が多い事業所でも取りこぼさないよう、受信日の新しい順に全件見る
@@ -250,7 +254,12 @@ async function findActiveCase(rawEmail, officeName) {
     .get();
   const active = snap.docs
     .map((d) => ({ id: d.id, ...d.data() }))
-    .filter((c) => c.status !== STATUS.LOST && c.status !== STATUS.COMPLETED);
+    .filter((c) => c.status !== STATUS.LOST && c.status !== STATUS.COMPLETED)
+    .filter((c) => {
+      if (!caseType) return true;
+      const st = typeof c.serviceType === "string" ? c.serviceType.trim() : "";
+      return !st || st === caseType;
+    });
   const exact = active.find((c) => (c.officeName || "") === (officeName || ""));
   if (exact) return exact;
   if (!active.length) return null;
@@ -611,12 +620,31 @@ const INTENT_LABEL = {
 // ---- 見積もり1件分の処理（案件決定・金額再計算・quotes作成）----
 // 単一事業所（webhookMitsumori 従来経路）・複数事業所（offices[]経路）の両方から呼ぶ共通コア。
 // groupMeta を渡すと quotes/cases に横断グループの目印だけ追加で書く（無いときは今までと同じフィールド構成のまま）。
+// 区分（プラン）はサービス種別から決め直す（2026-12-04・#539）。画面が送る subsidyCategory はうのみにしない:
+//   ・種別（serviceCode / serviceType）が来たら、表（functions/service-type-plan.js）で区分を決める。表に無ければ断る。
+//     画面の subsidyCategory と食い違ったら、サーバーの判定を正とする（planCorrected で対応記録に残す）。
+//     決めた区分の最大台数を超える補助対象の台数は断る（区分を直したあとに上限を超える見積もりを作らない）。
+//   ・種別が来ない（種別の欄が無い古い画面のキャッシュ）ときは、しばらく従来どおり subsidyCategory で受ける
+//     （legacyNoService で対応記録に「種別なし」と残す）。
 function validateMitsumoriOfficeInput(o) {
-  const planKey = ["houmon", "kyojyu", "other"].includes(o.subsidyCategory) ? o.subsidyCategory : null;
+  const sentPlan = ["houmon", "kyojyu", "other"].includes(o.subsidyCategory) ? o.subsidyCategory : null;
+  const svc = ServiceTypePlan.resolveServiceType(o.serviceCode, o.serviceType);
+  let planKey = sentPlan, service = null;
+  if (svc.given) {
+    if (!svc.entry) return { ok: false, message: "サービス種別が、助成金の対象サービスの一覧にありません" };
+    service = svc.entry;
+    planKey = service.plan;
+    const subsidyTotal = (Number(o.btSubsidyQty) || 0) + (Number(o.usbSubsidyQty) || 0);
+    const max = Pricing.PLANS[planKey].maxQty;
+    if (subsidyTotal > max) {
+      return { ok: false, message: `${service.name}（${ServiceTypePlan.PLAN_SHORT[planKey]}）の補助対象のカードリーダーは最大${max}台です` };
+    }
+  }
   if (!planKey) return { ok: false, message: "プランの指定が不正です" };
-  const usbConnector = o.usbConnector != null && !["A", "C"].includes(o.usbConnector) ? null : (o.usbConnector || null);
   return {
-    ok: true, planKey,
+    ok: true, planKey, service, sentPlan,
+    planCorrected: !!(service && sentPlan && sentPlan !== planKey),
+    legacyNoService: !svc.given,
     btQty: Number(o.btSubsidyQty) || 0, usbQty: Number(o.usbSubsidyQty) || 0,
     btExtra: Number(o.btExtraQty) || 0, usbExtra: Number(o.usbExtraQty) || 0,
     usbConnector: ["A", "C"].includes(o.usbConnector) ? o.usbConnector : null,
@@ -639,7 +667,8 @@ async function createOrUpdateMitsumoriQuote(input, groupMeta) {
 
   const v = validateMitsumoriOfficeInput(input);
   if (!v.ok) return { ok: false, message: v.message };
-  const { planKey, btQty, usbQty, btExtra, usbExtra, usbConnector } = v;
+  const { planKey, btQty, usbQty, btExtra, usbExtra, usbConnector, service, sentPlan, planCorrected } = v;
+  const caseType = service && service.caseType ? service.caseType : null; // 案件の事業種別（cases.serviceType）に入れる値
   const calc = Pricing.computeAmounts(planKey, btQty, usbQty, btExtra, usbExtra);
   const items = Pricing.buildItems({ btQty, usbQty, btExtra, usbExtra, usbConnector });
   const amounts = {
@@ -657,7 +686,7 @@ async function createOrUpdateMitsumoriQuote(input, groupMeta) {
   lead = await readLeadToken(input.token);
   if (lead) { caseId = lead.caseId; officeId = lead.officeId || null; }
   if (!caseId) {
-    const existing = await findActiveCase(email, officeName);
+    const existing = await findActiveCase(email, officeName, caseType);
     if (existing) { caseId = existing.id; officeId = existing.officeId || null; caseNumber = existing.caseNumber; }
   }
   if (caseId && caseNumber == null) {
@@ -697,6 +726,7 @@ async function createOrUpdateMitsumoriQuote(input, groupMeta) {
       expectedSubsidyAmount: calc.grantAmt, totalAmount: calc.totalIncl,
       specialDiscount: calc.discount, selfPay: calc.selfPay,
       lostReason: null, orderedAt: null, completedAt: null,
+      ...(caseType ? { serviceType: caseType } : {}),
     });
     caseId = caseRef.id;
   }
@@ -705,6 +735,7 @@ async function createOrUpdateMitsumoriQuote(input, groupMeta) {
   // 金額だけで判定すると、USBの口を変えた・補助対象と追加の内訳を入れ替えた等で
   // 合計が同額になる別構成まで握りつぶしてしまうため、プランと明細も突き合わせる。
   const sameConfig = (q) => q.plan === planKey
+    && (q.serviceCode || null) === (service ? service.code : null)
     && JSON.stringify((q.items || []).map((i) => [i.sku, i.connector || null, Number(i.subsidyQty) || 0, Number(i.extraQty) || 0]))
        === JSON.stringify(items.map((i) => [i.sku, i.connector || null, Number(i.subsidyQty) || 0, Number(i.extraQty) || 0]))
     && q.amounts?.totalIncl === amounts.totalIncl;
@@ -742,6 +773,8 @@ async function createOrUpdateMitsumoriQuote(input, groupMeta) {
     contactEmail: email, contactName: input.contactName || "", officeName, corpName: input.corpName || "",
     accessToken, pdfPath: null, pdfUrl: null, mailedAt: null, mailedTo: null,
     leadToken: lead ? lead.id : null,
+    // 事業所が選んだサービス種別（交付要綱 別添の名称とコード・2026-12-04）。古い画面から（種別なし）は null
+    serviceType: service ? service.name : null, serviceCode: service ? service.code : null,
   };
   if (groupMeta) Object.assign(quoteData, { groupId: groupMeta.groupId, groupIndex: groupMeta.groupIndex, groupSize: groupMeta.groupSize });
   // 出荷の参照（shipmentId/shipmentNo）は新しい版に引き継がない（2026-10-21 レビュー指摘 3）。
@@ -755,8 +788,13 @@ async function createOrUpdateMitsumoriQuote(input, groupMeta) {
     specialDiscount: calc.discount, selfPay: calc.selfPay,
   };
   if (groupMeta) caseUpdate.quoteGroupId = groupMeta.groupId;
+  let caseTypeNote = "";
   if (!created) {
     const cd = await db.collection("cases").doc(caseId).get();
+    // 案件の事業種別: 空なら見積もりの種別で埋める。入っていて違うときは書き換えず、対応記録に残す（スタッフが確かめる）
+    const curType = cd.exists && typeof cd.data().serviceType === "string" ? cd.data().serviceType.trim() : "";
+    if (caseType && !curType) caseUpdate.serviceType = caseType;
+    else if (caseType && curType !== caseType) caseTypeNote = `\n⚠ 案件の事業種別（${curType}）と、見積もりで選ばれた種別（${caseType}）が違います。案件の事業種別は書き換えていません。確かめてください`;
     if (cd.exists && cd.data().status === STATUS.NEW) {
       caseUpdate.status = STATUS.CONFIRMING;
       Object.assign(caseUpdate, Flow.statusChangePatch(STATUS.CONFIRMING, now)); // 進み具合の帯（§C13）: 状態が変わるときだけ
@@ -776,7 +814,9 @@ async function createOrUpdateMitsumoriQuote(input, groupMeta) {
   batch.set(db.collection("activities").doc(), {
     caseId, type: "memo", occurredAt: now, userId: "system",
     subject: `見積もりを作成（${estNo}・v${version}）`,
-    body: `プラン: ${calc.plan.label}\n構成: ${cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ")}${usbConnector ? `（USB ${usbConnector === "C" ? "Type-C" : "Type-A"}）` : ""}\n合計（税込）: ¥${fmtNum(calc.totalIncl)}／自己負担: ¥${fmtNum(calc.selfPay)}`,
+    body: `${service ? `サービス種別: ${service.name}（${service.code}）` : "サービス種別: なし（種別の欄が無い古い画面から。プランは画面の指定のまま）"}\n`
+      + (planCorrected ? `プラン: 画面の指定（${Pricing.PLANS[sentPlan].label}）ではなく、サービス種別から決めた区分で作りました\n` : "")
+      + `プラン: ${calc.plan.label}\n構成: ${cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ")}${usbConnector ? `（USB ${usbConnector === "C" ? "Type-C" : "Type-A"}）` : ""}\n合計（税込）: ¥${fmtNum(calc.totalIncl)}／自己負担: ¥${fmtNum(calc.selfPay)}${caseTypeNote}`,
     attachmentUrls: [],
   });
   if (lead) batch.update(db.collection("leadTokens").doc(lead.id), { usedFor: admin.firestore.FieldValue.arrayUnion("quote") });
@@ -786,7 +826,7 @@ async function createOrUpdateMitsumoriQuote(input, groupMeta) {
   return {
     ok: true, duplicate: false, created, caseId, caseNumber, officeName, officeId, prefecture, city,
     quoteId: quoteRef.id, estNo, version, quoteToken: accessToken, validUntil: validUntil.toDate(),
-    calc, cardReaders, crSummary,
+    calc, cardReaders, crSummary, serviceType: service ? service.name : null, planCorrected,
     consentEntry: orderConsentQuoteEntry({ id: quoteRef.id, ...quoteData }), // 承諾書に焼き込む形（第2段）
   };
 }
@@ -844,6 +884,7 @@ exports.webhookMitsumori = onRequest(
               phone: o.phone || body.phone || "",
               postalCode: o.postalCode || "", prefecture: o.prefecture || "", city: o.city || "",
               addressDetail: o.addressDetail || "", website: o.website || "",
+              serviceCode: o.serviceCode, serviceType: o.serviceType,
               subsidyCategory: o.subsidyCategory, btSubsidyQty: o.btSubsidyQty, usbSubsidyQty: o.usbSubsidyQty,
               btExtraQty: o.btExtraQty, usbExtraQty: o.usbExtraQty, usbConnector: o.usbConnector,
               token: i === 0 ? body.token : null,
@@ -867,7 +908,7 @@ exports.webhookMitsumori = onRequest(
           await notifyChat(
             chatWebhook,
             `${NOTIFY_HEADS.quote}見積もり作成（${created.length}事業所・${body.corpName || ""}）\n`
-            + created.map((r, i) => `・${r.estNo} ${regions[i]}${r.officeName}（${r.calc.plan.label}）¥${fmtNum(r.calc.totalIncl)}`).join("\n"),
+            + created.map((r, i) => `・${r.estNo} ${regions[i]}${r.officeName}（${r.serviceType ? `${r.serviceType}・` : ""}${r.calc.plan.label}）¥${fmtNum(r.calc.totalIncl)}`).join("\n"),
             { threadKey: threadKeyFor(created.map((r) => r.caseId), groupId) }
           );
         }
@@ -899,6 +940,7 @@ exports.webhookMitsumori = onRequest(
         corpName: body.corpName || "", contactName: body.contactName || "", phone: body.phone || "",
         postalCode: body.postalCode || "", prefecture: body.prefecture || "", city: body.city || "",
         addressDetail: body.addressDetail || "", website: body.website || "",
+        serviceCode: body.serviceCode, serviceType: body.serviceType,
         subsidyCategory: body.subsidyCategory, btSubsidyQty: body.btSubsidyQty, usbSubsidyQty: body.usbSubsidyQty,
         btExtraQty: body.btExtraQty, usbExtraQty: body.usbExtraQty, usbConnector: body.usbConnector,
         token: body.token,
@@ -923,7 +965,7 @@ exports.webhookMitsumori = onRequest(
         const regionQ = await officeRegionLabel(r);
         await notifyChat(
           chatWebhook,
-          `${NOTIFY_HEADS.quote}見積もり作成 ${r.estNo}（v${r.version}）${INTENT_LABEL[body.intent] || ""} [案件 #${r.caseNumber}${r.created ? "・新規" : ""}]\n事業所: ${regionQ}${r.officeName} (${body.corpName || ""})\n担当者: ${body.contactName || ""}\nメール: ${email}\nプラン: ${r.calc.plan.label}\n構成: ${r.crSummary}\n金額: ¥${fmtNum(r.calc.totalIncl)}（自己負担 ¥${fmtNum(r.calc.selfPay)}）`,
+          `${NOTIFY_HEADS.quote}見積もり作成 ${r.estNo}（v${r.version}）${INTENT_LABEL[body.intent] || ""} [案件 #${r.caseNumber}${r.created ? "・新規" : ""}]\n事業所: ${regionQ}${r.officeName} (${body.corpName || ""})\n担当者: ${body.contactName || ""}\nメール: ${email}\nサービス種別: ${r.serviceType || "なし（古い画面）"}\nプラン: ${r.calc.plan.label}\n構成: ${r.crSummary}\n金額: ¥${fmtNum(r.calc.totalIncl)}（自己負担 ¥${fmtNum(r.calc.selfPay)}）`,
           { threadKey: caseThreadKey(r.caseId) }
         );
       }

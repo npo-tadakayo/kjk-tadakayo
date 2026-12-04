@@ -21,6 +21,8 @@
 //     connectionLabel(product) を併記する。取得できない品番はそのまま sku を出す
 
 import { normalizeEmail } from "/js/normalize.js";
+// 案件の事業種別 → プランの既定値（2026-12-04・#539。見積もりページと同じ区分。スタッフが手で変える道は残す）
+import { planOfServiceType, PLAN_LABELS } from "/js/service-types.js";
 import {
   collection, query, where, onSnapshot, getDocs, doc, getDoc, setDoc, isPracticeMode, isPracticeRef,
 } from "/js/fs.js";
@@ -734,6 +736,9 @@ function openCreate() {
   const kase = ctx.getCase ? ctx.getCase() : {};
   const contactEmail = normalizeEmail(kase?.contactEmail || kase?.email);
   const hasEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail);
+  const svcType = typeof kase?.serviceType === "string" ? kase.serviceType.trim() : "";
+  const defPlan = createPlanDefault(svcType);
+  const sel = (k) => (k === defPlan.plan ? " selected" : "");
   const host = document.getElementById("reviseModalHost");
   host.innerHTML = `
     <div class="modal-overlay open" id="createModal">
@@ -748,10 +753,11 @@ function openCreate() {
           <div>
             <label class="form-label" for="cqPlan">プラン</label>
             <select class="form-control" id="cqPlan">
-              <option value="houmon">訪問・通所・短期滞在系（最大3台）</option>
-              <option value="kyojyu">居住・入所系（最大2台）</option>
-              <option value="other">その他（最大1台）</option>
+              <option value="houmon"${sel("houmon")}>訪問・通所・短期滞在系（最大3台）</option>
+              <option value="kyojyu"${sel("kyojyu")}>居住・入所系（最大2台）</option>
+              <option value="other"${sel("other")}>その他（最大1台）</option>
             </select>
+            <p id="cqPlanHint" style="font-size:12px;margin:6px 0 0;line-height:1.7;color:${defPlan.warn ? "var(--color-primary)" : "var(--color-ink-muted)"}">${esc(defPlan.hint)}</p>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
             <div>
@@ -802,6 +808,15 @@ function openCreate() {
   document.getElementById("createModal").addEventListener("click", (e) => {
     if (e.target.id === "createModal") closeCreate();
   });
+}
+
+// 見積もりを作るときのプランの既定値（案件の事業種別から・2026-12-04）。
+// 事業種別が入っていて区分が分かれば、その区分を選んでおく。未設定・区分の分からない種別は従来どおり houmon にして、注意を出す。
+export function createPlanDefault(serviceType) {
+  const p = serviceType ? planOfServiceType(serviceType) : null;
+  if (p) return { plan: p, warn: false, hint: `案件の事業種別「${serviceType}」から「${PLAN_LABELS[p]}」を選んでいます。違うときだけ変えてください。` };
+  if (serviceType) return { plan: "houmon", warn: true, hint: `案件の事業種別「${serviceType}」からはプランが決まりません。助成金の対象か・どの区分かを確かめて選んでください。` };
+  return { plan: "houmon", warn: true, hint: "案件の事業種別が未設定です。先に案件の「事業種別」を入れると、プランが自動で選ばれます（区分の取り違えに注意）。" };
 }
 
 function closeCreate() {

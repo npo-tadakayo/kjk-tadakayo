@@ -234,6 +234,7 @@ ICT導入支援事業（割合型）と介護情報基盤助成金（定額型�
 
 | 日付 | 内容 |
 |---|---|
+| 2026-12-04 | 見積もりページの区分（プラン）の3択をやめ、サービス種別（交付要綱 別添の35種類）から区分を決める。表は `functions/service-type-plan.js`（写し `js/`）。サーバーも決め直し、`quotes.serviceType/serviceCode`・`cases.serviceType` に残す。§C27 |
 | 2026-05-07 | index.html 初版作成・Firebase Hosting デプロイ・GitHub push |
 | 2026-05-07 | ENGINEERING_NOTES.md / docs/PRICING.md 作成 |
 | 2026-05-07 | サービス名「タダサポ 介護情報基盤版」確定・価格¥57,000(税別)に変更 |
@@ -1257,3 +1258,35 @@ sequenceDiagram
 - **練習モード**: 公開ページは本番の Functions にだけつながるので、§C12.2 と同じく練習モードでは試せない
 - テスト: `scripts/test-quote-order-link.mjs`（普通・18件。アドレスの往復と照合・判定・メール文〔オフは一字一句同じ〕・断りの文・結線）／`scripts/test-quote-order-link-emu.mjs`（エミュレータ firestore,storage・40件。オフ・再送メール→開く→発注→already・改版で古いアドレスを断る・期限切れ・まとめ1通→1回で発注・スイッチを切ったあと。`test-all.sh` の2段目）
 - 本番に出すときに要るもの: **Functions** `getQuoteForOrder`（新規）・`acceptQuote`・`sendQuotePdf`・`resendQuoteMail`・`saveQuotePdf`・`staffCreateQuote`・`reviseQuote`・`setQuoteDiscount`（`--only "functions:…"` で列挙）／**hosting lp**（`mitsumori.html`・`js/order-consent-page.js`）／**hosting admin**（`manual.html` の説明だけ）。rules は不変。**Functions を先に出す**（ページが先だと `getQuoteForOrder` が無く、リンクの画面が「読み込めませんでした」になる。メールは Functions を出すまでアドレスを載せないので、順序を守れば事業所に壊れたアドレスは届かない）
+
+## §C27 見積もりページのサービス種別 → 助成金の区分（2026-12-04・ブランチ `feat/mitsumori-service-type-plan`）
+
+**発端**: 案件 #539（短期入所生活介護）。見積もりページで事業所が区分の3択（ラジオ `plan${s}`＝houmon/kyojyu/other）から「居住・入所系」を選び、承諾書に同意して受注確定になった（正しくは houmon）。「訪問・通所・短期滞在系」の説明に短期入所が無く、短期入所は折りたたみの完全リスト（直書き）にしか出ていなかった。
+
+**方針**: 区分を事業所に選ばせない。サービス種別（交付要綱 別添の35種類）を選ばせ、区分は表で決める。サーバーも同じ表で決め直す。
+
+| 部品 | 中身 |
+|---|---|
+| `functions/service-type-plan.js`（**正本**・UMD）／`js/service-type-plan.js`（バイト単位の写し・`scripts/check-pricing-sync.sh` と `scripts/test-service-type-plan.mjs` で照合） | `SERVICE_TYPE_PLANS`＝`{code, name, plan, group, label?, caseType}`×35。`resolveServiceType(code, name)`（コード優先・両方来て食い違えば表に無い扱い）・`findByCode`・`namesByPlan`・`PLAN_SHORT`・`GROUPS`（選択肢の見出し＝サービスの形。区分は出さない） |
+| `admin/js/service-types.js`（CRM の事業種別・ESM・**変えていない**） | `caseType` は ここの `name`。`planOfServiceType(caseType) === plan` をテストで全件確かめる＝二つの表が食い違わない。CRM の事業種別（区分が分かるもの）は、介護予防支援（読み替え）と「その他」以外すべて見積もりの選択肢から選べることもテスト |
+| `mitsumori.html` | 事業所ごとに `<select id="serviceType${s}">`（optgroup 8・35件・値はコード）→ `#svcResult${s}`「種別 → 区分（助成金の上限・最大台数）」。区分は `service.plan`（未選択の間は計算用に仮で houmon・ロックのまま）。送信に `serviceCode`・`serviceType`（別添の名称）。完全リストは `renderServiceFullList()` が表から描く。見積書の備考・申込の確認・法人合計にも種別 |
+| `fonts/build-subset.sh` | `js/service-type-plan.js` の文字も拾う（完全リストと選択肢は JS で描くため）。サブセットを作り直した |
+
+**サーバーの決め直し（`validateMitsumoriOfficeInput`）**
+
+1. `serviceCode`／`serviceType` のどちらかが来たら → 表で決める。表に無い・コードと名称の食い違いは **400「サービス種別が、助成金の対象サービスの一覧にありません」**（まとめは1件でもあれば全体を書き込み前に 400）。
+2. 決めた区分の `maxQty` を超える補助対象の台数は 400（区分を直した結果、上限超えの見積もりを作らない）。
+3. 画面の `subsidyCategory` と違えば **サーバーの判定が正**（`planCorrected`→対応記録に「画面の指定（…）ではなく、サービス種別から決めた区分で作りました」）。
+4. **種別が来ない（古い画面のキャッシュ）**: しばらくは従来どおり `subsidyCategory` で受ける。`quotes.serviceType/serviceCode = null`、対応記録に「サービス種別: なし（種別の欄が無い古い画面から…）」。いつ断る側に倒すかは未決（下）。
+
+**保存**: `quotes.serviceType`（別添の名称）・`quotes.serviceCode`。`cases.serviceType` は `caseType`（新規の案件は作成時、既存は空のときだけ埋める。違う値が入っていれば書き換えず対応記録に ⚠）。`caseType: null` は 59（特定入所者介護サービス等）だけ。42 住宅改修・81 市町村特別給付は「その他」。
+
+**案件の決め方の変更**: `findActiveCase(email, officeName, caseType)` — caseType を渡すと、事業種別が入っていて違う案件を候補から外す（1事業1案件。同じ事業所名で別サービスの見積もりが、別の事業種別の案件の版を上書きしない）。LP 問い合わせ（`webhookLpInquiry`）は渡さない＝従来どおり。二重送信の抑止（`sameConfig`）は種別コードも比べる。
+
+**スタッフの見積もり**: `quote-admin.js` の「見積もりを作る」は `createPlanDefault(cases.serviceType)`（CRM の `planOfServiceType`）でプランの既定値を選ぶ。未設定・総合事業は houmon＋赤字の注意。select は手で変えられる。サーバー（`staffCreateQuote`・`reviseQuote`）は変えていない（スタッフの選択を正とする）。
+
+**テスト**: `scripts/test-service-type-plan.mjs`（要綱の別添との一致・写しの一致・CRM 表との一致・画面とサーバーの結線）・`scripts/test-service-type-plan-emu.mjs`（#539 の再現で houmon に決め直す・表に無い/食い違い/上限超えは 400 で何も書かない・古い画面・まとめ・既存案件の事業種別を埋める・59）。
+
+**出すとき**: Functions（`webhookMitsumori` だけ）を先に → hosting lp（`mitsumori.html`・`js/service-type-plan.js?v=20261204a`・`fonts/NotoSansJP-subset.woff2`）→ hosting admin（`quote-admin.js`）。Functions を先に出せば、旧画面（種別なし）も新画面も受けられる。
+
+**未決**: 古い画面（種別なし）の受け入れをいつ止めるか（推奨: 公開から2週間、対応記録の「種別なし」が出なくなったのを確かめてから 400 に倒す）。
