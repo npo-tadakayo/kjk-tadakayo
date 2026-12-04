@@ -62,8 +62,9 @@
   /**
    * 「本書に表示する見積書（発注の内容）」の HTML。entries は webhookMitsumori が返した consentEntry（承諾書に焼き込む形）。
    * 1件でも欠けていれば null（呼び出し側は申込の画面を開かない）。
+   * opts.fromLink … 見積書メールのリンクから開いたとき（2026-12-04）。入力欄が無いので、末尾の「内容を変える場合」の案内を替える
    */
-  function quotesHtml(entries) {
+  function quotesHtml(entries, opts) {
     var list = Array.isArray(entries) ? entries : [];
     if (!list.length || list.some(function (e) { return !e || !e.estNo || !e.amounts; })) return null;
     var total = 0, grant = 0, self = 0;
@@ -86,7 +87,58 @@
       ? '<div class="oc-total">合計（' + list.length + "事業所）　<b>" + yen(total) + "</b>（助成金充当 " + yen(grant) + "／自己負担 " + yen(self) + "）</div>"
       : "";
     return '<div class="oc-head">本書に表示する見積書（発注の内容）</div>' + cards + sum
-      + '<div class="oc-note">見積書の内容（品目・台数・金額）を変える場合は、「やめる」を押して、お見積もりの入力欄で選び直してください（新しい版のお見積書になります）。</div>';
+      + '<div class="oc-note">' + ((opts && opts.fromLink) ? LINK_TEXT.changeNote
+        : "見積書の内容（品目・台数・金額）を変える場合は、「やめる」を押して、お見積もりの入力欄で選び直してください（新しい版のお見積書になります）。") + "</div>";
+  }
+
+  // ===== 見積書メールのリンクから開いたとき（mitsumori.html#order=…・2026-12-04）=====
+  // サーバーの functions/quote-order-link.js と同じ規則（テストで照合）。見積もりIDは英数字、鍵は16進32文字、"." でつなぎ "-" で区切る
+  var MAX_LINK_QUOTES = 20;
+  /**
+   * order= の値（mitsumori.html の head の script が #order= ／旧 ?order= から取り出した、デコード前の文字列）を読む。形が違えば null
+   */
+  function parseOrderParam(raw) {
+    if (raw == null) return null;
+    var v;
+    try { v = decodeURIComponent(String(raw)).trim(); } catch (e) { return null; }
+    if (!v || v.length > 2000) return null;
+    var parts = v.split("-");
+    if (parts.length > MAX_LINK_QUOTES) return null;
+    var out = [], seen = {};
+    for (var i = 0; i < parts.length; i++) {
+      var p = /^([A-Za-z0-9]{1,40})\.([0-9a-f]{32})$/.exec(parts[i]);
+      if (!p || seen[p[1]]) return null;
+      seen[p[1]] = true;
+      out.push({ quoteId: p[1], quoteToken: p[2] });
+    }
+    return out;
+  }
+
+  var LINK_TEXT = {
+    title: "お見積もりのご発注（承諾書への同意）",
+    loading: "お見積もりを確認しています...",
+    lead: "担当スタッフがお送りしたお見積もりです。内容をご確認のうえ、「承諾書を確認して発注へ進む」から、承諾書（発注書を兼ねます）にお名前を入れて同意してください。同意すると、ご発注（受注確定）になります。",
+    button: "承諾書を確認して発注へ進む",
+    changeNote: "見積書の内容（品目・台数・金額）を変えたい場合は、ここでは発注せずに、お見積書のメールにご返信ください。担当スタッフが新しいお見積書をお送りします。",
+    paperNote: "紙の承諾書でのご発注をご希望の場合も、お見積書のメールにご返信ください。",
+    doneEmail: "ご登録のメールアドレス",
+  };
+  // 電話はサポートデスクの番号だけ（タダカヨが対外的に書く番号はこれだけ・2026-11-16 決定）
+  var LINK_CONTACT = "お手数ですが、お見積書のメールにご返信いただくか、お電話（NPO法人タダカヨ 介護情報基盤伴走支援サポートデスク 050-8894-9502）でご連絡ください。";
+
+  /**
+   * リンクから開いたときに、発注を受けられない理由の文（サーバー getQuoteForOrder の code・acceptQuote の断りの code）。
+   * 事業所向けの言い回し。知らない code は汎用の文。
+   */
+  function linkStateText(code) {
+    var c = String(code || "");
+    if (c === "order_by_consent_off") return "このアドレスからのオンラインでのご発注は、いま受け付けていません。" + LINK_CONTACT;
+    if (c === "not_found" || c === "invalid_quotes") return "お見積もりが見つかりませんでした。メールのアドレスが途中で切れていないかご確認ください。" + LINK_CONTACT;
+    if (c === "already_accepted") return "このお見積もりは、すでにお申し込み済みです。内容を変えたい場合は、" + LINK_CONTACT;
+    if (c === "old_version" || c === "not_issued") return "このお見積もりには、新しい版のお見積書が出ています。いちばん新しいお見積書のメールのアドレスからお進みください。見当たらない場合は、" + LINK_CONTACT;
+    if (c === "expired") return "このお見積もりは有効期限が切れています。新しいお見積書をお送りしますので、" + LINK_CONTACT;
+    if (c === "consent_version_mismatch") return "承諾書の版が新しくなりました。お手数ですが、ページを読み込み直して、最新の承諾書をご確認ください。";
+    return "このアドレスからはご発注いただけませんでした。" + LINK_CONTACT;
   }
 
   /** 承諾書の全文（題名・前文・各条・利用規約とプライバシーポリシーのアドレス・発行者）の HTML */
@@ -197,5 +249,6 @@
     PRODUCT_NAMES: PRODUCT_NAMES, PM_DISCOUNT_NAME: PM_DISCOUNT_NAME, TEXT: TEXT, isValidDocument: isValidDocument, itemsLines: itemsLines,
     quotesHtml: quotesHtml, documentHtml: documentHtml, consentPayload: consentPayload, safeConsentUrl: safeConsentUrl, doneHtml: doneHtml,
     doneListHtml: doneListHtml, errorText: errorText,
+    parseOrderParam: parseOrderParam, LINK_TEXT: LINK_TEXT, linkStateText: linkStateText, MAX_LINK_QUOTES: MAX_LINK_QUOTES,
   };
 })(typeof window !== "undefined" ? window : globalThis);

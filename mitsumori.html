@@ -2,6 +2,28 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
+  <!-- 見積書メールの発注のアドレス（#order=<見積もりID>.<鍵>・2026-12-04）: 鍵があれば発注できるので、アクセス解析（下の Clarity・GA4）が
+       ページのアドレスを読む前に、ここで値を取り出してアドレスから消す。旧形式の ?order= も同じく消す。値は sessionStorage に置き、
+       読み込み直し（reload）のときだけ使う（同じタブで普通に見積もりページを開いたときは使わない）。この script は必ず解析のタグより前に置く -->
+  <script>
+    (function () {
+      try {
+        var K = "kjkOrderLink", h = location.hash || "", s = location.search || "";
+        var m = /^#(?:.*&)?order=([^&]*)/.exec(h) || /[?&]order=([^&#]*)/.exec(s);
+        if (m) {
+          var q = s.replace(/([?&])order=[^&#]*(&|$)/, function (_, a, b) { return b ? a : ""; });
+          history.replaceState(null, "", location.pathname + (q === "?" ? "" : q));
+          window.__KJK_ORDER_PARAM = m[1];
+          try { sessionStorage.setItem(K, m[1]); } catch (e) { /* 保存できなくても続ける */ }
+        } else {
+          var nav = (performance.getEntriesByType && performance.getEntriesByType("navigation")[0]) || {};
+          var saved = null;
+          try { saved = sessionStorage.getItem(K); if (nav.type !== "reload") sessionStorage.removeItem(K); } catch (e) { saved = null; }
+          if (saved && nav.type === "reload") window.__KJK_ORDER_PARAM = saved;
+        }
+      } catch (e) { /* 取り出せなくても通常の見積もりページとして動く */ }
+    })();
+  </script>
   <!-- Microsoft Clarity -->
   <script type="text/javascript">
     (function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y)})(window,document,"clarity","script","wax7x03bg8");
@@ -337,6 +359,18 @@
       .oc-row { flex-direction: column; gap: 0; }
       .oc-k { width: auto; }
     }
+    /* 見積書メールのリンクから開いたとき（#order=…・2026-12-04）: 入力欄とプレビューを出さず、見積もりの内容と発注の入口だけを出す */
+    body.link-order-mode .app-body, body.link-order-mode .app-header-actions { display: none !important; }
+    .link-order { max-width: 720px; margin: 20px auto 40px; padding: 0 14px; }
+    .link-order-card { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 18px 18px 16px; color: var(--text); }
+    .link-order-title { font-size: 17px; font-weight: 700; margin: 0 0 8px; line-height: 1.6; }
+    .link-order-lead { font-size: 13px; line-height: 1.85; margin: 0 0 12px; }
+    .link-order-msg { font-size: 13px; line-height: 1.85; border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; overflow-wrap: anywhere; }
+    .link-order-msg.is-info { background: #eef3fb; border: 1px solid #c5d5ee; color: #1f3a6e; }
+    .link-order-msg.is-error { background: #fdecea; border: 1px solid #f5c2c0; color: #8a1c1c; }
+    .link-order-note { font-size: 12px; color: var(--muted); line-height: 1.7; margin: 10px 0 0; }
+    .link-order .order-btn { width: 100%; justify-content: center; min-height: 48px; margin-top: 6px; }
+    .link-order [hidden] { display: none !important; } /* .order-btn の display が hidden 属性に勝って、空のボタンが出ていた */
     .zip-hint { display: block; font-size: 11px; color: var(--muted); margin-top: 5px; line-height: 1.6; }
     .zip-hint.is-ok { color: #2e7d32; font-weight: 700; }
     .zip-hint.is-error { color: var(--primary); font-weight: 700; }
@@ -771,6 +805,19 @@
   </div>
 </header>
 
+<!-- 見積書メールのリンク（#order=…）から開いたときだけ JS が出す（2026-12-04）。通常の見積もりページでは hidden のまま -->
+<section class="link-order" id="linkOrder" hidden aria-live="polite">
+  <div class="link-order-card">
+    <h1 class="link-order-title" id="linkOrderTitle"></h1>
+    <div class="link-order-msg is-info" id="linkOrderMsg"></div>
+    <p class="link-order-lead" id="linkOrderLead" hidden></p>
+    <div id="linkOrderQuotes"></div>
+    <button type="button" class="order-btn" id="linkOrderBtn" hidden></button>
+    <p class="link-order-note" id="linkOrderPaper" hidden></p>
+    <div class="order-done" id="linkOrderDone" style="display:none"></div>
+  </div>
+</section>
+
 <div class="app-body">
 
   <!-- ======== フォームパネル ======== -->
@@ -1037,7 +1084,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-check-compat.js"></script>
 <script src="js/estimate-pricing.js"></script>
 <script src="js/split-city.js"></script>
-<script src="js/order-consent-page.js?v=20261115c"></script>
+<script src="js/order-consent-page.js?v=20261204a"></script>
 <script src="js/vendor/html2pdf.bundle.min.js" defer></script>
 <script>
   (function () {
@@ -1153,6 +1200,10 @@
   const SEND_QUOTE_PDF_URL = 'https://asia-northeast1-kjk-tadakayo.cloudfunctions.net/sendQuotePdf';
   const LEAD_TOKEN_URL = 'https://firestore.googleapis.com/v1/projects/kjk-tadakayo/databases/(default)/documents/leadTokens/';
   const ACCEPT_QUOTE_URL = 'https://asia-northeast1-kjk-tadakayo.cloudfunctions.net/acceptQuote';
+  const GET_QUOTE_FOR_ORDER_URL = 'https://asia-northeast1-kjk-tadakayo.cloudfunctions.net/getQuoteForOrder';
+  // 見積書メールのリンク（#order=…）から開いたとき（2026-12-04）: { pairs:[{quoteId,quoteToken}], entries:[承諾書に焼き込む形] }。
+  // null のあいだは、ページは今までどおり（入力欄から見積もりを作る）。
+  let linkOrder = null;
 
   /* ──────── 同一法人・複数事業所（2026-09-14 改修）────────
      ・事業所0（画面にもとから出ている「事業所1」）は既存の id をそのまま使う（officeName / contactZip /
@@ -1514,6 +1565,8 @@
     render();
     // 問い合わせからの引き継ぎ（事業所1へ）。入力が入ると updateLock が走るので最後に呼ぶ
     loadLeadToken().finally(() => { render(); updateLock(); });
+    // 見積書メールのリンク（#order=…）から開いたら、入力欄を隠して、そのお見積もりの発注の画面にする（2026-12-04）
+    if (window.__KJK_ORDER_PARAM != null) startLinkOrder();
   });
 
   function setDates() {
@@ -1906,11 +1959,12 @@
   }
 
   function updateDeliveryModeUI() {
-    const offices = getAllOfficeData();
+    // リンクから開いたとき（linkOrder）は、入力欄の事業所ではなくリンクの見積もりの数で決める（2026-12-04）
+    const nOffices = linkOrder ? linkOrder.entries.length : getAllOfficeData().length;
     const modeField = document.getElementById('deliveryModeField');
     const fields = document.getElementById('deliveryFields');
     const companyLabel = document.getElementById('odCompanyLabel');
-    if (offices.length <= 1) {
+    if (nOffices <= 1) {
       modeField.style.display = 'none';
       fields.style.display = '';
       if (companyLabel) companyLabel.textContent = 'お届け先（法人名・事業所名）';
@@ -2032,6 +2086,7 @@
   }
 
   async function submitOrder() {
+    if (linkOrder) { await submitLinkOrder(); return; } // リンクから開いたときの発注（2026-12-04）
     const err = document.getElementById('orderError');
     const show = (m) => { err.textContent = m; err.style.display = 'block'; };
     const v = (id) => (document.getElementById(id).value || '').trim();
@@ -2143,6 +2198,143 @@
     } finally {
       btn.disabled = false; btn.textContent = orig;
       applyOrderMode(); // 処理中に切り替わっていたら、ここで文言を合わせる（オフのままなら何もしない）
+    }
+  }
+
+  /* ──────── 見積書メールのリンクから発注する（#order=…・2026-12-04）──────── */
+  // スタッフが CRM で作った見積もりにも、事業所がオンラインで承諾書に同意して発注できるようにする。
+  // 見積もりの内容と承諾書の条文はサーバー（getQuoteForOrder）が返したものをそのまま出す（ページで計算しない・条文の写しを置かない）。
+  // 送り先は今までと同じ acceptQuote（承諾書の道）。同意できるかの最終判断は acceptQuote のトランザクションの中。
+  function linkOrderMsg(kind, text) {
+    const el = document.getElementById('linkOrderMsg');
+    el.className = 'link-order-msg ' + (kind === 'error' ? 'is-error' : 'is-info');
+    el.textContent = text; el.hidden = !text;
+  }
+  async function startLinkOrder() {
+    const L = OrderConsentPage.LINK_TEXT;
+    document.body.classList.add('link-order-mode');
+    document.getElementById('linkOrder').hidden = false;
+    document.getElementById('linkOrderTitle').textContent = L.title;
+    const pairs = OrderConsentPage.parseOrderParam(window.__KJK_ORDER_PARAM);
+    if (!pairs) { linkOrderMsg('error', OrderConsentPage.linkStateText('invalid_quotes')); return; }
+    linkOrderMsg('info', L.loading);
+    let data = null, status = 0;
+    try {
+      const appCheckToken = await getAppCheckToken();
+      const headers = { 'Content-Type': 'application/json' };
+      if (appCheckToken) headers['X-Firebase-AppCheck'] = appCheckToken;
+      const res = await fetch(GET_QUOTE_FOR_ORDER_URL, { method: 'POST', headers, body: JSON.stringify({ quotes: pairs }) });
+      status = res.status;
+      data = await res.json().catch(() => null);
+    } catch (e) { data = null; }
+    if (!data) { linkOrderMsg('error', 'お見積もりを読み込めませんでした。通信の状態をご確認のうえ、ページを読み込み直してください。'); return; }
+    if (data.status === 'already') {
+      const url = OrderConsentPage.safeConsentUrl(data.consentUrl);
+      linkOrderMsg('info', OrderConsentPage.linkStateText('already_accepted'));
+      if (url) {
+        const done = document.getElementById('linkOrderDone');
+        done.innerHTML = `ご同意いただいた承諾書は、<a href="${esc(url)}" target="_blank" rel="noopener">こちらのアドレス</a>でいつでもご覧いただけます。`;
+        done.style.display = 'block';
+      }
+      return;
+    }
+    if (data.status !== 'ok' || status !== 200) { linkOrderMsg('error', OrderConsentPage.linkStateText(data.code || (status === 404 ? 'not_found' : ''))); return; }
+    const entries = Array.isArray(data.entries) ? data.entries : [];
+    const qHtml = OrderConsentPage.quotesHtml(entries, { fromLink: true });
+    if (data.orderByConsent !== true || !OrderConsentPage.isValidDocument(data.consentDocument) || !qHtml || entries.length !== pairs.length) {
+      linkOrderMsg('error', OrderConsentPage.linkStateText(''));
+      return;
+    }
+    linkOrder = { pairs, entries };
+    orderConsent = { document: data.consentDocument };
+    linkOrderMsg('', '');
+    const lead = document.getElementById('linkOrderLead');
+    lead.textContent = L.lead; lead.hidden = false;
+    document.getElementById('linkOrderQuotes').innerHTML = qHtml;
+    const btn = document.getElementById('linkOrderBtn');
+    btn.innerHTML = '<i class="ti ti-circle-check"></i>' + esc(L.button);
+    btn.hidden = false;
+    btn.addEventListener('click', openLinkOrderModal);
+    const paper = document.getElementById('linkOrderPaper');
+    paper.textContent = L.paperNote; paper.hidden = false;
+  }
+
+  function openLinkOrderModal() {
+    if (!linkOrder || !orderConsent) return;
+    applyOrderMode(); // 文言を「発注（承諾書への同意）」に・モーダルを承諾書の形に
+    const qHtml = OrderConsentPage.quotesHtml(linkOrder.entries, { fromLink: true });
+    const dHtml = OrderConsentPage.documentHtml(orderConsent.document);
+    if (!qHtml || !dHtml) { alert('承諾書の内容を確認できませんでした。お手数ですが、ページを読み込み直してからもう一度お試しください。'); return; }
+    document.getElementById('orderSummary').innerHTML = qHtml;
+    const docEl = document.getElementById('orderConsentDoc');
+    docEl.innerHTML = dHtml; docEl.hidden = false;
+    updateDeliveryModeUI();
+    const set = (id, v2) => { const el = document.getElementById(id); if (!el.value && v2) el.value = v2; };
+    const first = linkOrder.entries[0] || {};
+    set('odCompany', first.corpName || '');
+    if (linkOrder.entries.length <= 1) set('odOffice', first.officeName || '');
+    document.getElementById('orderError').style.display = 'none';
+    document.getElementById('orderModal').classList.add('open');
+  }
+
+  async function submitLinkOrder() {
+    const err = document.getElementById('orderError');
+    const show = (m) => { err.textContent = m; err.style.display = 'block'; };
+    const v = (id) => (document.getElementById(id).value || '').trim();
+    const multi = linkOrder.entries.length > 1;
+    const mode = multi ? ((document.querySelector('input[name="deliveryMode"]:checked') || {}).value || 'each') : 'each';
+    const needsDeliveryFields = !multi || mode === 'single';
+    if (!v('odName')) { show('お申し込み者のお名前をご入力ください'); return; }
+    if (needsDeliveryFields) {
+      if (!v('odOffice')) { show('お届け先の事業所名をご入力ください'); return; }
+      if (!v('odPref') || !v('odCity') || !v('odAddress')) { show('お届け先の住所（都道府県・市町村・番地）をご入力ください'); return; }
+    }
+    if (!document.getElementById('odAgree').checked) { show(OrderConsentPage.TEXT.agreeMissing); return; }
+    const delivery = needsDeliveryFields ? {
+      company: v('odCompany'), officeName: v('odOffice'), postalCode: v('odZip'),
+      address: [v('odPref'), v('odCity'), v('odAddress')].filter(Boolean).join(''),
+      contactName: v('odContact'), phone: v('odPhone'),
+    } : {};
+    const common = { agreedName: v('odName'), agreedPolicy: true, payMethod: v('odPay') || 'after', preferredDate: v('odDate'), note: v('odNote') };
+    const body = multi
+      ? { quotes: linkOrder.pairs.map((p) => ({ quoteId: p.quoteId, quoteToken: p.quoteToken })), deliveryMode: mode, delivery, ...common }
+      : { quoteId: linkOrder.pairs[0].quoteId, quoteToken: linkOrder.pairs[0].quoteToken, delivery, ...common };
+    body.consent = OrderConsentPage.consentPayload(orderConsent.document); // 画面に出した承諾書の版に同意した印（版が違えばサーバーが断る）
+
+    const btn = document.getElementById('orderSubmit');
+    const orig = btn.textContent;
+    btn.disabled = true; btn.textContent = OrderConsentPage.TEXT.sending;
+    try {
+      const appCheckToken = await getAppCheckToken();
+      const headers = { 'Content-Type': 'application/json' };
+      if (appCheckToken) headers['X-Firebase-AppCheck'] = appCheckToken;
+      const res = await fetch(ACCEPT_QUOTE_URL, { method: 'POST', headers, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      const consentUrl = OrderConsentPage.safeConsentUrl(data.consentUrl);
+      if (!res.ok || (data.status !== 'ok' && data.status !== 'already') || !consentUrl) {
+        // 状態の断り（期限切れ・新しい版・申込済み・スイッチがオフ・条文の版）はリンク用の文に。それ以外はサーバーの文
+        const stateCodes = ['already_accepted', 'old_version', 'not_issued', 'expired', 'order_by_consent_off', 'consent_version_mismatch'];
+        const nameOfEstNo = (no) => ((linkOrder.entries.find((e) => e.estNo === no) || {}).officeName || '');
+        const friendly = data.code && stateCodes.includes(data.code) && !multi ? OrderConsentPage.linkStateText(data.code)
+          : (data.code ? OrderConsentPage.errorText({ code: data.code, message: data.message, multi, nameOfEstNo }) : '');
+        show(friendly || data.message || 'ご発注の送信に失敗しました。お手数ですが、お見積書のメールにご返信いただくか、お電話でご連絡ください。');
+        return;
+      }
+      document.getElementById('orderModal').classList.remove('open');
+      ['linkOrderBtn', 'linkOrderLead', 'linkOrderPaper'].forEach((id) => { document.getElementById(id).hidden = true; });
+      const nameOf = (quoteId) => ((linkOrder.entries.find((e) => e.quoteId === quoteId) || {}).officeName || '');
+      const done = document.getElementById('linkOrderDone');
+      done.innerHTML = OrderConsentPage.doneHtml({
+        label: multi ? `事業所 ${(data.results || []).filter((r) => !r.error).length}件` : `お見積書 ${linkOrder.entries[0].estNo}`,
+        listHtml: multi ? OrderConsentPage.doneListHtml(data.results, nameOf) : '',
+        consentUrl, email: OrderConsentPage.LINK_TEXT.doneEmail, mailed: data.mailed, already: data.status === 'already',
+      });
+      done.style.display = 'block';
+      done.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } catch (e) {
+      show('ご発注の送信に失敗しました。お手数ですが、お見積書のメールにご返信いただくか、お電話でご連絡ください。');
+    } finally {
+      btn.disabled = false; btn.textContent = orig;
     }
   }
 
