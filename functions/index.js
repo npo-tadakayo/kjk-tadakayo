@@ -23,6 +23,7 @@ const { checkOrderConsent, checkOrderReconsent, buildOrderConsentRecord, orderCo
   ORDER_RECEIVED_VIA, channelOfReceivedVia, checkWebOrderConsentInput, orderConsentQuoteEntry, cleanSignedName } = require("./accept-rules");
 const { ORDER_CONSENT_DOCUMENT } = require("./consent-document");
 const Flow = require("./accept-flow"); // 受注確定・通知・認可の判定（純粋関数・テスト scripts/test-functions-wiring.mjs）
+const OrderLink = require("./quote-order-link"); // 見積書メールのリンクから承諾書に同意して発注（2026-12-04・テスト scripts/test-quote-order-link.mjs）
 const QuoteGuard = require("./quote-mail-guard"); // 公開の見積もりの入口の踏み台メール対策（PDF の検査・1行化・宛先の固定。2026-11-18 セキュリティ点検 A2・テスト scripts/test-quote-mail-guard.mjs）
 const QuoteRateLimit = require("./quote-mail-ratelimit"); // 公開の見積もりの入口の見積書メールの1日の上限（宛先30通・全体150通。2026-11-18 §C19・テスト scripts/test-quote-mail-ratelimit-emu.mjs）
 const CaseMail = require("./case-mail"); // sendCaseEmail の送信→記録（送信後の失敗は recordError で返す・テスト scripts/test-case-mail.mjs）
@@ -959,7 +960,8 @@ async function storeQuotePdfFile(caseId, filename, pdfBase64) {
 function quoteSavedEmail(q) {
   return QuoteGuard.quoteMailRecipient(normalizeEmail(q && q.contactEmail));
 }
-function quoteMailText(q, { resend = false } = {}) {
+// orderUrl … 承諾書に同意して発注できるアドレス（quoteOrderLinkForMail の結果）。"" なら今までの文面と一字一句同じ（2026-12-04）
+function quoteMailText(q, { resend = false, orderUrl = "" } = {}) {
   const yen = (n) => `¥${fmtNum(Number(n || 0))}`;
   const until = q.validUntil?.toDate ? q.validUntil.toDate().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" }) : "";
   const to = [QuoteGuard.oneLine(q.corpName, 100), QuoteGuard.oneLine(q.officeName, 100)].filter(Boolean).join("　");
@@ -974,13 +976,43 @@ function quoteMailText(q, { resend = false } = {}) {
       `合計（税込）: ${yen(q.amounts?.totalIncl)}　／　助成金充当: ${yen(q.amounts?.grantAmt)}　／　自己負担: ${yen(q.amounts?.selfPay)}\n` +
       (Number(q.amounts?.pmDiscount) > 0 ? `うち値引き −${yen(q.amounts.pmDiscount)}（接続サポート等経費（伴走支援費）から）\n` : "") +
       (until ? `有効期限: ${until}\n` : "") +
-      `\nこの見積もりは仮のものではなく、そのままお申し込みいただけます。\n` +
-      `台数や機種（Bluetooth／USB、USBの口の形）は、支援の日程を調整する際に変更できますので、\n` +
-      `いまの時点で決めきれなくても大丈夫です。\n\n` +
-      `ご不明な点は、このメールへの返信でお知らせください。\n` +
-      `導入のご相談や、この内容でのお申し込みをご希望の場合も、ご返信いただければ承ります。\n\n` +
+      `\n` + OrderLink.quoteMailOrderGuide({ url: orderUrl, until }) +
       `NPO法人タダカヨ 介護情報基盤伴走支援事業\nkjk-staff@tadakayo.jp`,
   };
+}
+// 見積書メールに載せる「承諾書に同意して発注する」アドレス（2026-12-04）。載せてよいときだけアドレス、だめなら ""。
+// スイッチ appConfig/settings.orderByConsent がオン（毎回読み直す）・発行中・最新の版・有効期限内・まとめは同じグループ、のときだけ
+// （判定は acceptQuote の承諾書の道と同じ OrderLink.checkQuoteOrderLink）。読み取りに失敗したら載せない（メールは今の文面で送る）。
+// quotes … 見積もり（Firestore のデータ + id）。まとめて1通で送るときは全事業所ぶん
+async function quoteOrderLinkForMail(quotes) {
+  try {
+    const list = (quotes || []).filter(Boolean);
+    if (!list.length) return { url: "", until: "" };
+    if (!(await readOrderByConsentFresh())) return { url: "", until: "" };
+    const entries = [];
+    for (const q of list) {
+      const sib = await db.collection("quotes").where("caseId", "==", q.caseId).get();
+      entries.push({ quote: q, siblings: sib.docs.map((d) => ({ id: d.id, ...d.data() })) });
+    }
+    if (!OrderLink.checkQuoteOrderLink({ settingsOn: true, entries, nowMs: Date.now() }).ok) return { url: "", until: "" };
+    const url = OrderLink.quoteOrderLinkUrl(OrderLink.LP_BASE_URL, list.map((q) => ({ quoteId: q.id, quoteToken: q.accessToken })));
+    const untils = list.map((q) => (q.validUntil?.toDate ? q.validUntil.toDate().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" }) : "")).filter(Boolean).sort();
+    return { url, until: url ? (untils[0] || "") : "" };
+  } catch (e) {
+    console.warn("quoteOrderLinkForMail: 発注のアドレスを作れませんでした（メールは今の文面で送ります）:", e.message);
+    return { url: "", until: "" };
+  }
+}
+// 見積もりIDから（作った直後・改版の直後に、書いた見積もりを読み直して判定する）。失敗しても例外にしない
+async function quoteOrderLinkForMailById(quoteId) {
+  try {
+    if (!quoteId) return { url: "", until: "" };
+    const snap = await db.collection("quotes").doc(String(quoteId)).get();
+    return snap.exists ? await quoteOrderLinkForMail([{ id: snap.id, ...snap.data() }]) : { url: "", until: "" };
+  } catch (e) {
+    console.warn("quoteOrderLinkForMailById:", e.message);
+    return { url: "", until: "" };
+  }
 }
 async function sendGmail({ to, cc, subject, body, attachments }) {
   const sender = (await getSettings()).gmailSender || GMAIL_SENDER;
@@ -1110,15 +1142,13 @@ exports.sendQuotePdf = onRequest(
             const corp = QuoteGuard.oneLine(first.corpName, 100);
             const cname = QuoteGuard.oneLine(first.contactName, 60);
             const subject = `【NPO法人タダカヨ】お見積書（${saves.length}事業所分）をお送りします`;
+            // スイッチがオンで全事業所が同意できる見積もりなら、まとめて発注できるアドレスを載せる（2026-12-04。オフは今の文面のまま）
+            const link = await quoteOrderLinkForMail(saves.map(({ q }) => q));
             const body =
               `${corp} 御中\n${cname ? cname + " 様" : "ご担当者様"}\n\n` +
               `NPO法人タダカヨです。介護情報基盤伴走支援のお見積書をPDFで添付しました。\n\n` +
               `${lines}\n\n法人合計（税込）: ${yen(grandTotal)}\n\n` +
-              `この見積もりは仮のものではなく、そのままお申し込みいただけます。\n` +
-              `台数や機種（Bluetooth／USB、USBの口の形）は、支援の日程を調整する際に変更できますので、\n` +
-              `いまの時点で決めきれなくても大丈夫です。\n\n` +
-              `ご不明な点は、このメールへの返信でお知らせください。\n` +
-              `導入のご相談や、この内容でのお申し込みをご希望の場合も、ご返信いただければ承ります。\n\n` +
+              OrderLink.quoteMailOrderGuide({ url: link.url, until: link.until, count: saves.length }) +
               `NPO法人タダカヨ 介護情報基盤伴走支援事業\nkjk-staff@tadakayo.jp`;
             const attachments = saves.map(({ q, pdfBase64 }) => ({ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: pdfBase64 }));
             const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject, body, attachments });
@@ -1172,7 +1202,7 @@ exports.sendQuotePdf = onRequest(
       }
       if (wantsMail && to && slot && slot.ok) {
         try {
-          const m = quoteMailText(q);
+          const m = quoteMailText(q, { orderUrl: (await quoteOrderLinkForMail([q])).url });
           const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body,
             attachments: [{ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: pdf.base64 }] });
           mailed = true;
@@ -1385,8 +1415,10 @@ async function acceptTxRead(tx, { quoteId, quoteToken, who, name, withSiblings =
   if (!staff) {
     if (q.accessToken !== quoteToken) throw new HttpsError("permission-denied", "この見積もりを操作する権限がありません");
     if (q.status === "accepted") { st.alreadyAccepted = true; return st; }
-    if (q.status !== "issued") throw new HttpsError("failed-precondition", "この見積もりは現在お申し込みいただけません（新しい見積もりが発行されている可能性があります）");
-    if (q.validUntil && q.validUntil.toMillis() < Date.now()) throw new HttpsError("failed-precondition", "この見積もりは有効期限が切れています。お手数ですが、もう一度お見積もりをお作りください");
+    // details.code は承諾書の道（acceptQuoteByConsent）の応答の code になる（メールのリンクから開いた画面が理由ごとの文を出すため・2026-12-04）。
+    // 文言・HTTP の状態は今までと同じ（従来の道の応答は details を使わない）
+    if (q.status !== "issued") throw new HttpsError("failed-precondition", "この見積もりは現在お申し込みいただけません（新しい見積もりが発行されている可能性があります）", { code: "not_issued" });
+    if (q.validUntil && q.validUntil.toMillis() < Date.now()) throw new HttpsError("failed-precondition", "この見積もりは有効期限が切れています。お手数ですが、もう一度お見積もりをお作りください", { code: "expired" });
   }
   const caseRef = db.collection("cases").doc(String(q.caseId));
   const caseSnap = await tx.get(caseRef);
@@ -2228,7 +2260,7 @@ exports.reviseQuote = onCall(
     });
 
     // 事業所へ変更後の見積もりを知らせる（PDFはこの時点では無いので、金額と変更点をメールで伝える）
-    const mailed = await mailRevisedQuote({ base, estNo, version, amounts, sendMail, request, email });
+    const mailed = await mailRevisedQuote({ base, quoteId: quoteRef.id, estNo, version, amounts, sendMail, request, email });
     return { ok: true, quoteId: quoteRef.id, version, totalIncl: calc.totalIncl, mailed, shipmentUpdated: !!(shipmentId && shipStatus === "draft"),
       ...(shipNoGoods ? { shipmentNoGoods: true } : {}),
       ...(prevPm > 0 ? { pmDiscountRemoved: prevPm } : {}),
@@ -2362,9 +2394,12 @@ async function writeQuoteVersion({ base, planKey, calc, items, amounts, cardRead
   return { quoteRef, version, estNo, shipNoGoods };
 }
 // 変更後の見積もりのお知らせメール（reviseQuote・setQuoteDiscount）。送れたら true
-async function mailRevisedQuote({ base, estNo, version, amounts, sendMail, request, email, lead = "お打ち合わせの内容にもとづき、お見積もりを変更しました。" }) {
+// quoteId … 新しい版の見積もり。スイッチがオンで同意できる版なら、承諾書に同意して発注できるアドレスを載せる（2026-12-04。
+//            受注後の改版〔accepted のまま〕・オフのときは載せない＝今の文面のまま）
+async function mailRevisedQuote({ base, quoteId, estNo, version, amounts, sendMail, request, email, lead = "お打ち合わせの内容にもとづき、お見積もりを変更しました。" }) {
   const to = normalizeEmail(base.contactEmail);
   if (sendMail === false || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return false;
+  const link = await quoteOrderLinkForMailById(quoteId);
   const yen = (n) => `¥${fmtNum(Number(n || 0))}`;
   const diff = Number(amounts.totalIncl) - (Number(base.amounts?.totalIncl) || 0);
   const pm = Number(amounts.pmDiscount) || 0;
@@ -2380,6 +2415,7 @@ async function mailRevisedQuote({ base, estNo, version, amounts, sendMail, reque
         (pm > 0 ? `うち値引き −${yen(pm)}（接続サポート等経費（伴走支援費）から）\n` : "") +
         (diff !== 0 ? `前回との差額: ${diff > 0 ? "＋" : "−"}${yen(Math.abs(diff))}\n` : "") +
         `\n内容にお間違いがないか、ご確認をお願いします。相違があればこのメールへの返信でお知らせください。\n\n` +
+        (link.url ? `${OrderLink.quoteMailOrderBlock({ url: link.url, until: link.until })}紙の承諾書でのご発注も、このメールへの返信で承ります。\n\n` : "") +
         `NPO法人タダカヨ 介護情報基盤伴走支援事業\nkjk-staff@tadakayo.jp`,
     });
     await db.collection("activities").add({
@@ -2454,7 +2490,7 @@ exports.setQuoteDiscount = onCall(
       res = { base, amounts, rec, newPm, vc, ...w };
     });
     const { base, amounts, rec, newPm, vc, quoteRef, version, estNo } = res;
-    const mailed = await mailRevisedQuote({ base, estNo, version, amounts, sendMail: sendMail === true, request, email: me.email,
+    const mailed = await mailRevisedQuote({ base, quoteId: quoteRef.id, estNo, version, amounts, sendMail: sendMail === true, request, email: me.email,
       lead: newPm ? "接続サポート等経費（伴走支援費）を値引きしたお見積もりに変更しました。" : "お見積もりの内容を変更しました。" });
     return { ok: true, quoteId: quoteRef.id, version, totalIncl: amounts.totalIncl, pmDiscount: newPm, belowFloor: !!(rec && rec.belowFloor),
       mailed, shipmentUpdated: !!(vc.shipmentId && vc.shipStatus === "draft"),
@@ -2544,7 +2580,7 @@ exports.resendQuoteMail = onCall(
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new HttpsError("invalid-argument", "宛先メールアドレスが不正です");
     try {
       const [buf] = await admin.storage().bucket(QUOTE_BUCKET).file(q.pdfPath).download();
-      const m = quoteMailText(q, { resend: !!q.mailedAt });
+      const m = quoteMailText(q, { resend: !!q.mailedAt, orderUrl: (await quoteOrderLinkForMail([q])).url });
       const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body,
         attachments: [{ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: buf.toString("base64") }] });
       const now = admin.firestore.FieldValue.serverTimestamp();
@@ -2670,6 +2706,8 @@ exports.staffCreateQuote = onCall(
         : cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ");
       const until = daysFromNow(30).toDate().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
       try {
+        // スイッチがオンなら、承諾書に同意して発注できるアドレスも載せる（2026-12-04。オフは今の文面のまま）
+        const link = await quoteOrderLinkForMailById(quoteRef.id);
         await sendGmail({
           to: contactEmail, cc: GMAIL_SENDER,
           subject: `【NPO法人タダカヨ】お見積り内容のご案内（${estNo}）`,
@@ -2682,7 +2720,9 @@ exports.staffCreateQuote = onCall(
             `合計（税込）: ${yen(calc.totalIncl)}　／　助成金充当: ${yen(calc.grantAmt)}　／　自己負担: ${yen(calc.selfPay)}\n` +
             `有効期限: ${until}\n\n` +
             `PDFの見積書は追ってお送りします。\n` +
-            `このメールへの返信でご相談・お申し込みを承ります。\n\n` +
+            (link.url
+              ? `\n${OrderLink.quoteMailOrderBlock({ url: link.url, until: link.until })}紙の承諾書でのご発注や、ご相談は、このメールへの返信で承ります。\n\n`
+              : `このメールへの返信でご相談・お申し込みを承ります。\n\n`) +
             `NPO法人タダカヨ 介護情報基盤伴走支援事業\nkjk-staff@tadakayo.jp`,
         });
         mailed = true;
@@ -2733,7 +2773,7 @@ exports.saveQuotePdf = onCall(
       const to = normalizeEmail(q.contactEmail);
       if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
         try {
-          const m = quoteMailText(q);
+          const m = quoteMailText(q, { orderUrl: (await quoteOrderLinkForMail([q])).url });
           const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body,
             attachments: [{ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: pdfBase64 }] });
           mailed = true;
@@ -2753,6 +2793,67 @@ exports.saveQuotePdf = onCall(
       await ref.update({ pdfPath: saved.path, pdfUrl: saved.url });
     }
     return { ok: true, status: "ok", pdfUrl: saved.url, mailed };
+  }
+);
+
+// ===== 見積書メールのリンクから開いた見積もりを返す（承諾書に同意して発注する・2026-12-04）=====
+// 見積もりページ（mitsumori.html?order=<見積もりID>.<鍵>[-…]）が、入力欄を出さずに「見積もりの内容＋承諾書の条文」だけを出すために呼ぶ。
+// 本人確認は見積もりの accessToken（acceptQuote と同じ）。書き込みはしない。発注そのものは既存の acceptQuote（承諾書の道）へ送る。
+// 入力: { quotes: [{ quoteId, quoteToken }] }（1〜20件。まとめ見積もりは全事業所ぶん）
+// 応答（いずれも HTTP 200 以外は 400/404）:
+//   { status:"ok", orderByConsent:true, consentDocument, entries:[承諾書に焼き込む形 + validUntil] }  … 同意できる
+//   { status:"already", consentUrl? }   … 全部お申し込み済み（承諾書の記録があればそのアドレス）
+//   { status:"ng", code, entries? }     … 同意できない（order_by_consent_off・not_issued・old_version・expired・already_accepted〔一部〕ほか）
+//   見つからない・鍵が違う → 404 { status:"error", code:"not_found" }（どちらかは区別しない）
+// スイッチがオフのときは、見積もりの中身も条文も返さない（code order_by_consent_off だけ）。
+exports.getQuoteForOrder = onRequest(
+  { region: "asia-northeast1", cors: true, timeoutSeconds: 30, serviceAccount: SA_WEBHOOK },
+  async (req, res) => {
+    if (req.method !== "POST") { res.status(405).send("Method Not Allowed"); return; }
+    if (await appCheckGate(req, res, "getQuoteForOrder")) return;
+    try {
+      const body = req.body || {};
+      const list = Array.isArray(body.quotes) ? body.quotes : [];
+      // 形の確認はアドレスの読み取りと同じ規則（OrderLink.quoteOrderParam が "" なら不正）
+      if (!OrderLink.quoteOrderParam(list.map((it) => ({ quoteId: it && it.quoteId, quoteToken: it && it.quoteToken })))) {
+        res.status(400).json({ status: "error", code: "invalid_quotes", message: "アドレスが正しくありません" });
+        return;
+      }
+      if (!(await readOrderByConsentFresh())) { res.status(200).json({ status: "ng", code: "order_by_consent_off" }); return; }
+      const entries = [];
+      for (const it of list) {
+        const snap = await db.collection("quotes").doc(String(it.quoteId)).get();
+        const q = snap.exists ? { id: snap.id, ...snap.data() } : null;
+        if (!q || !q.accessToken || q.accessToken !== String(it.quoteToken)) {
+          res.status(404).json({ status: "error", code: "not_found", message: "お見積もりが見つかりません" });
+          return;
+        }
+        const [sib, cs] = await Promise.all([
+          db.collection("quotes").where("caseId", "==", q.caseId).get(),
+          db.collection("cases").doc(String(q.caseId)).get(),
+        ]);
+        entries.push({ quote: q, siblings: sib.docs.map((d) => ({ id: d.id, ...d.data() })), kase: cs.exists ? cs.data() : null });
+      }
+      const chk = OrderLink.checkQuoteOrderLink({ settingsOn: true, entries, nowMs: Date.now() });
+      const shown = entries.map(({ quote: q }) => ({
+        ...orderConsentQuoteEntry(q),
+        validUntil: q.validUntil?.toDate ? q.validUntil.toDate().toISOString() : null,
+      }));
+      if (chk.already) {
+        const consentUrl = Flow.orderConsentPageUrl(CRM_BASE_URL, entries[0].quote.consentToken || "");
+        res.status(200).json({ status: "already", ...(consentUrl ? { consentUrl } : {}) });
+        return;
+      }
+      if (!chk.ok) {
+        // 見積番号だけ返す（どの見積もりかを画面で言えるように）。金額などは出さない
+        res.status(200).json({ status: "ng", code: chk.code, entries: shown.map((e) => ({ estNo: e.estNo, version: e.version, officeName: e.officeName })) });
+        return;
+      }
+      res.status(200).json({ status: "ok", orderByConsent: true, consentDocument: ORDER_CONSENT_DOCUMENT, entries: shown });
+    } catch (e) {
+      console.error("getQuoteForOrder error:", e);
+      res.status(500).json({ status: "error", message: "お見積もりを読み込めませんでした" });
+    }
   }
 );
 

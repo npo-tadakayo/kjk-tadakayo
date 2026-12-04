@@ -7,7 +7,7 @@
 #   bash scripts/test-all.sh --emu-only エミュレータのテストだけ
 #
 # 1段目: scripts/test-*.mjs のうちエミュレータが要らないものを node で1本ずつ。
-# 2段目: エミュレータが要る14本（2026-11-28 test-own-reader-emu＝カードリーダーは事業所が購入の見積もり を足した）／以前: 13本（2026-11-19 test-data-purge-emu を足した）／以前: 12本（2026-11-13 test-pm-discount-emu・2026-11-18 test-quote-mail-emu と test-quote-mail-ratelimit-emu〔firestore,storage〕を足した）。
+# 2段目: エミュレータが要る15本（2026-12-04 test-quote-order-link-emu＝見積書メールのリンクから発注〔firestore,storage〕を足した）／以前: 14本（2026-11-28 test-own-reader-emu＝カードリーダーは事業所が購入の見積もり を足した）／以前: 13本（2026-11-19 test-data-purge-emu を足した）／以前: 12本（2026-11-13 test-pm-discount-emu・2026-11-18 test-quote-mail-emu と test-quote-mail-ratelimit-emu〔firestore,storage〕を足した）。
 #   ・ルール3本（test-rules / test-rules-appconfig / test-rules-catchall）は、リポジトリの外の
 #     作業フォルダ（既定 ${TMPDIR:-/tmp}/kjk-emu-run。EMU_RUN_DIR で変更可）に
 #     @firebase/rules-unit-testing と firebase を入れ（入っていれば入れ直さない）、そこへコピーして動かす。
@@ -41,7 +41,7 @@ if [ "$RUN_NORMAL" = 0 ] && [ "$RUN_EMU" = 0 ]; then
   echo "--no-emu と --emu-only は同時に指定できません" >&2; exit 2
 fi
 
-EMU_TESTS=(test-rules.mjs test-rules-appconfig.mjs test-rules-catchall.mjs test-office-merge-emu.mjs test-warehouse-emu.mjs test-order-consent-emu.mjs test-order-consent-web-emu.mjs test-trainer-emu.mjs test-ship-cancel-emu.mjs test-pm-discount-emu.mjs test-quote-mail-emu.mjs test-quote-mail-ratelimit-emu.mjs test-data-purge-emu.mjs test-own-reader-emu.mjs)
+EMU_TESTS=(test-rules.mjs test-rules-appconfig.mjs test-rules-catchall.mjs test-office-merge-emu.mjs test-warehouse-emu.mjs test-order-consent-emu.mjs test-order-consent-web-emu.mjs test-trainer-emu.mjs test-ship-cancel-emu.mjs test-pm-discount-emu.mjs test-quote-mail-emu.mjs test-quote-mail-ratelimit-emu.mjs test-data-purge-emu.mjs test-own-reader-emu.mjs test-quote-order-link-emu.mjs)
 
 TMP_OUT="$(mktemp -d "${TMPDIR:-/tmp}/kjk-test-all.XXXXXX")"
 LINKED_NM=""          # このスクリプトが張った functions/node_modules の symlink
@@ -220,7 +220,7 @@ if [ "$RUN_EMU" = 1 ]; then
       record emu "scripts/$t" "$out" $?
     done
     # 見積書の PDF 送付（A2・2026-11-18）と、その1日の送信数の上限（§C19・2026-11-18）は Storage のエミュレータも使う（本番の Storage に書かないため）
-    for spec in "test-quote-mail-emu.mjs demo-quote-mail-test" "test-quote-mail-ratelimit-emu.mjs demo-quote-mail-rl-test"; do
+    for spec in "test-quote-mail-emu.mjs demo-quote-mail-test" "test-quote-mail-ratelimit-emu.mjs demo-quote-mail-rl-test" "test-quote-order-link-emu.mjs demo-quote-order-link-test"; do
       t="${spec% *}"; pid="${spec#* }"
       if [ "$nm_ok" = 0 ]; then
         record_fail_msg emu "scripts/$t" "functions/node_modules が無い。\`cd functions && npm ci\` を実行してから"

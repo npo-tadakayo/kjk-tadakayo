@@ -784,6 +784,7 @@ sequenceDiagram
 - テスト: `scripts/test-order-consent-web.mjs`（普通）・`scripts/test-order-consent-web-emu.mjs`（エミュレータ・`test-all.sh` の2段目。`ORDER_EMU_FUNCTIONS_DIR`＋`ORDER_EMU_DUMP` で main の functions と書き込み・応答を突き合わせる）
 - **レビュー後の直し（2026-11-12）**: オフの道で `body.consent` があれば 409 `order_by_consent_off`（画面を開いたあとで設定が切れた申込を、承諾書なしの申込にしない。main 時代のページは consent を送らないので動きは変わらない）／公開ページの受付後の表示は応答の `consentUrl` の有無で決める／`applyOrderMode` は処理中のボタンを `ORDER_PENDING` に控え、finally で替える／署名者名は `cleanSignedName`（`[\u0000-\u001f\u007f]` を空白・前後の空白を取る。Web・紙・写し・画面）／オンのとき受注確認のメールを出せない（送信失敗・宛先なし）と `Flow.orderConsentMailProblemText` を CRM の Chat へ（案件番号と見積番号だけ）
 - **進み具合の帯の2項目（§C13）を Functions でも書く**: `Flow.statusChangePatch`（`case-progress.js` と同じ）。`createOrUpdateMitsumoriQuote`（`webhookMitsumori`）と `staffCreateQuote` の 1→2、`acceptTxWrite` の →3（Web・紙・承諾書の道の共通の書き込み。`Number(kase.status) !== stPlan.status` のときだけ）。練習の代役 `practice-stubs.js` も同じ
+- **スタッフが作った見積もりをメールのリンクから発注（2026-12-04）**: §C26（`getQuoteForOrder`・`mitsumori.html?order=`・見積書メールのアドレス）
 - 本番に出すときに要るもの（第2段の分）: **Functions** `acceptQuote`・`webhookMitsumori`・`staffAcceptQuote`・`staffCreateQuote`（2項目のため）／**hosting lp**（`mitsumori.html`・`js/order-consent-page.js`。`js/` は1年キャッシュなので `?v=` を上げて差し替える）／**hosting admin**（`consent.html`・`js/consent-sign.js`・`js/order-consent-view.js`・`js/order-consent.js`・`js/order-consent-rules.js`・`js/practice-stubs.js`・`manual.html`）。rules 不変
 
 
@@ -1221,3 +1222,37 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - **管理者**（`users.html`・`users.js`）: 一覧に「伺える地域」の列。編集モーダルで地方ごとのチェックボックスを出し、**変えたときだけ** `serviceAreas`・`serviceAreasUpdatedAt` を書く（未入力の人を、何も選ばずに保存して「伺える地域なし」にしないため。管理者が未入力の人を「なし」にする操作は無い）
 - **ルール**（`firestore.rules` の `match /users/{email}`）: 既存の onboarding の道とは**別の OR**で、本人（`emailIsTadakayo()`・本人のメール）が `affectedKeys().hasOnly(["serviceAreas","serviceAreasUpdatedAt"])`・`serviceAreas is list`・`size() <= 47`・`hasOnly([47都道府県名])`・`serviceAreasUpdatedAt == request.time` のときだけ書ける。管理者は今までどおり `isAdmin()`。エミュレータ `scripts/test-rules.mjs` に15件（本人OK・0件OK・47件OK・他人NG・role/address 同時NG・知らない県名NG・48件NG・配列でないNG・時刻NG・@tadakayo.jp 以外NG・管理者OK・onboarding の道は従来どおり）
 - **本番反映**: Hosting（admin）と Firestore ルールだけ。Functions の変更なし
+
+## §C26 見積書メールのリンクから承諾書に同意して発注（2026-12-04・ブランチ `feat/quote-mail-online-consent`）
+
+**発端**: 本番は 2026-11-12 からスイッチ `appConfig/settings.orderByConsent = true`。見積もりページで事業所が自分で作った見積もりは、そのページで承諾書に同意して発注できるが、**スタッフが CRM で作った見積もり**（`staffCreateQuote`・`reviseQuote`・`setQuoteDiscount`）をメールで送ると（`quoteMailText`＝PDF添付＋「ご返信いただければ承ります」）、事業所はオンラインで承諾できなかった（「メールに見積書が添付されているだけで承諾する方法が見つからない」）。
+
+**方針**: 新しい同意の仕組みは作らない。見積もりの `accessToken`（128bit・すでに全部の見積もりにある）で本人確認し、表示は §C12.2 の部品（`js/order-consent-page.js` の `quotesHtml`・`documentHtml`、条文は `functions/consent-document.js` の正本）、発注は既存の `acceptQuote`（承諾書の道 `acceptQuoteByConsent`）へ送る。
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant S as スタッフ（CRM）
+  participant F as Functions（メール）
+  participant U as 事業所（mitsumori.html?order=…）
+  participant G as getQuoteForOrder
+  participant A as acceptQuote → acceptQuoteByConsent
+  S->>F: 見積書を送る（saveQuotePdf・resendQuoteMail）／作る・変更する（staffCreateQuote・reviseQuote・setQuoteDiscount の sendMail）
+  F->>F: quoteOrderLinkForMail（スイッチを読み直す・発行中・最新版・期限内・まとめは同じグループ）
+  F-->>U: メール（同意できるときだけ「■ オンラインでのご発注」＋アドレス。だめなら今までの文面と一字一句同じ）
+  U->>G: {quotes:[{quoteId, quoteToken}]}（App Check）
+  G-->>U: ok {consentDocument, entries} ／ already {consentUrl} ／ ng {code} ／ 404（無い・鍵違いは区別しない）
+  U->>A: 従来の申込の入力＋consent:{agreed:true, version}（入力欄の見積もりは作り直さない）
+  A-->>U: {status, consentUrl, mailed}（受注確定・承諾書の記録・「ご発注を承りました」・Chat は §C12.2 と同じ）
+```
+
+- **アドレスの形**: `https://kjk.tadakayo.jp/mitsumori.html?order=<見積もりID>.<鍵>[-<見積もりID>.<鍵>…]`（ID は英数字、鍵は16進32文字。`.` でつなぎ `-` で区切る・最大20件・重複不可）。作るのは `functions/quote-order-link.js` の `quoteOrderLinkUrl`、読むのはサーバー `parseQuoteOrderParam` とページ `OrderConsentPage.parseOrderParam`（同じ規則・テストで照合）。既存の `?t=`（LP の継続）・`?intent=order` と名前が重ならない
+- **同意を受けてよいか**: `OrderLink.checkQuoteOrderLink`（純粋関数）＝スイッチがオン・全部申込済みなら `already`・案件がある・あとは `checkOrderConsent({method:"web_order"})` そのもの（not_issued・old_version・expired・already_accepted〔一部〕・not_group・group_mismatch・duplicate_*）。**本当に受注確定にするかは今までどおり `acceptQuote` のトランザクションの中で確かめる**（リンクの判定は表示の可否だけ）
+- **`getQuoteForOrder`**（新規・`onRequest`・`SA_WEBHOOK`・`appCheckGate`・書き込みなし）: 形が違えば 400。**スイッチがオフなら見積もりを読む前に `{status:"ng", code:"order_by_consent_off"}`**（中身も条文も返さない）。見つからない・鍵違いは同じ 404。ok のときは `orderConsentQuoteEntry`＋`validUntil`（鍵・連絡先は返さない）。ng のときは見積番号・版・事業所名だけ
+- **メール**: `quoteMailText(q, { resend, orderUrl })`。締めの段落は `OrderLink.quoteMailOrderGuide`（アドレスが無ければ今までの文面と一字一句同じ）。呼び出し3か所（`sendQuotePdf` の1件・`resendQuoteMail`・`saveQuotePdf`）と `sendQuotePdf` のまとめ（全事業所で1つのアドレス・「このお見積もり（N事業所分）」）、`staffCreateQuote` の案内メール・`mailRevisedQuote`（`reviseQuote`・`setQuoteDiscount`。受注後の改版は accepted のままなので載らない）は `OrderLink.quoteMailOrderBlock` を足す。アドレスの判定 `quoteOrderLinkForMail` は失敗しても例外にしない（メールは今の文面で送る）
+- **`acceptTxRead` の断りに理由のコード**: Web の道の `not_issued`・`expired` に `details.code` を付けた（文言・HTTP の状態は同じ。従来の道の応答は details を使わないので変わらない）。承諾書の道の応答の `code` がこれまでの `failed-precondition` から理由のコードになり、見積もりページ（`errorText`）とリンクの画面（`linkStateText`）が事業所向けの文を出せる
+- **ページ（`mitsumori.html`）**: `?order=` があれば `startLinkOrder()`。`body.link-order-mode` で入力欄・プレビュー・ヘッダーのボタンを隠し、`#linkOrder` に見積もりの内容と「承諾書を確認して発注へ進む」。モーダルは既存の `#orderModal`（承諾書の形）を使い、`submitOrder` の先頭で `submitLinkOrder` に分ける（`notifyWebhook` は呼ばない＝見積もりを作り直さない）。まとめはお届け先「各事業所の住所へ／1か所へまとめる」。完了の表示は `doneHtml`（宛先は「ご登録のメールアドレス」と書く。アドレスを応答で返さないため）。`js/order-consent-page.js` は `?v=20261204a` に上げた（`parseOrderParam`・`LINK_TEXT`・`linkStateText`・`quotesHtml(entries, {fromLink})`）
+- **まとめ見積もり**: スタッフが作る見積もりは1件ずつ（`writeQuoteVersion` は `groupId` を引き継がない）。まとめのアドレスは見積もりページから届くまとめのメール（`sendQuotePdf` の `pdfs[]`）だけ。まとめの1件を CRM から再送すると、その事業所だけのアドレス（1件の発注・承諾書1件）になる
+- **練習モード**: 公開ページは本番の Functions にだけつながるので、§C12.2 と同じく練習モードでは試せない
+- テスト: `scripts/test-quote-order-link.mjs`（普通・18件。アドレスの往復と照合・判定・メール文〔オフは一字一句同じ〕・断りの文・結線）／`scripts/test-quote-order-link-emu.mjs`（エミュレータ firestore,storage・40件。オフ・再送メール→開く→発注→already・改版で古いアドレスを断る・期限切れ・まとめ1通→1回で発注・スイッチを切ったあと。`test-all.sh` の2段目）
+- 本番に出すときに要るもの: **Functions** `getQuoteForOrder`（新規）・`acceptQuote`・`sendQuotePdf`・`resendQuoteMail`・`saveQuotePdf`・`staffCreateQuote`・`reviseQuote`・`setQuoteDiscount`（`--only "functions:…"` で列挙）／**hosting lp**（`mitsumori.html`・`js/order-consent-page.js`）／**hosting admin**（`manual.html` の説明だけ）。rules は不変。**Functions を先に出す**（ページが先だと `getQuoteForOrder` が無く、リンクの画面が「読み込めませんでした」になる。メールは Functions を出すまでアドレスを載せないので、順序を守れば事業所に壊れたアドレスは届かない）

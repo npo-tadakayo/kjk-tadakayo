@@ -198,7 +198,7 @@ t("acceptQuote（スイッチがオンの道）: 応答に mailed を足し、�
   assert.ok(off.length > 1000 && !/mailed/.test(off), "オフの道（従来の申込）の応答に mailed を足していない");
   const h = read("mitsumori.html");
   assert.match(h, /consentUrl: data\.consentUrl, email: val\('contactEmail'\), mailed: data\.mailed,/);
-  assert.match(h, /<script src="js\/order-consent-page\.js\?v=20261115c"><\/script>/);
+  assert.match(h, /<script src="js\/order-consent-page\.js\?v=20261204a"><\/script>/); // 2026-12-04 メールのリンクから発注で版を上げた
 });
 
 // ===== ⑥ まとめ発注の完了の表示・断られたときの文（2026-11-12 画面確認 低×3）=====
@@ -213,7 +213,8 @@ t("見積もりページ: 受け付けた事業所の一覧は「・事業所名
   assert.equal(P.doneListHtml([{ quoteId: "Q1" }], (id) => names[id]), "・あおぞら&lt;事業所&gt;");
   const m = read("mitsumori.html");
   assert.ok(!m.includes("'（出荷 '"), "完了の表示に出荷番号を出す行が残っていない");
-  assert.equal(m.split("OrderConsentPage.doneListHtml(").length - 1, 2, "オン・オフの両方のまとめ申込の完了で使う");
+  // オン・オフの両方のまとめ申込の完了＋メールのリンクから開いたまとめ発注の完了（2026-12-04 submitLinkOrder）で使う
+  assert.equal(m.split("OrderConsentPage.doneListHtml(").length - 1, 3, "オン・オフ・リンクのまとめ申込の完了で使う");
   // オフの道の他の文言は変えていない
   assert.ok(m.includes("お申し込みを受け付けました。</b>（事業所 ${okCount}件"));
   assert.ok(m.includes("受け付けられなかった事業所: ${failedResults.map((r) => esc(officeNameOfQuote(r.quoteId))).join('、')}"));
