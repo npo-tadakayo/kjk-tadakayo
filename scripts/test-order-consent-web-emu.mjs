@@ -159,15 +159,15 @@ check("同じ見積もりの再送は already", r.status === 200 && r.body.statu
 const rA3 = r.body;
 // 見積もりの登録の応答に承諾書の項目が無い
 const wmBody = { officeName: "見積事業所W", email: "w1@example.test", corpName: "見積法人", contactName: "見積 太郎", phone: "0311112222",
-  postalCode: "1000001", prefecture: "東京都", city: "千代田区", addressDetail: "1-1", subsidyCategory: "houmon",
+  postalCode: "1000001", prefecture: "東京都", city: "千代田区", addressDetail: "1-1", serviceCode: "11", subsidyCategory: "houmon",
   btSubsidyQty: 2, usbSubsidyQty: 1, btExtraQty: 0, usbExtraQty: 1, usbConnector: "C", intent: "order" };
 r = await http("webhookMitsumori", wmBody);
 check("見積もりの登録（1件）: 応答に承諾書の項目が無い", r.status === 200 && r.body.status === "ok" && !("orderByConsent" in r.body) && !("consentDocument" in r.body) && !("consentEntry" in r.body), JSON.stringify(r).slice(0, 300));
 const rA4 = r.body;
 r = await http("webhookMitsumori", { email: "w2@example.test", corpName: "見積法人2", contactName: "見積 次郎", phone: "0311113333",
   offices: [
-    { officeName: "まとめ事業所1", subsidyCategory: "houmon", btSubsidyQty: 1, usbSubsidyQty: 0, btExtraQty: 0, usbExtraQty: 0, prefecture: "東京都", city: "港区", addressDetail: "1" },
-    { officeName: "まとめ事業所2", subsidyCategory: "kyojyu", btSubsidyQty: 0, usbSubsidyQty: 2, btExtraQty: 0, usbExtraQty: 0, usbConnector: "A", prefecture: "東京都", city: "港区", addressDetail: "2" },
+    { officeName: "まとめ事業所1", serviceCode: "11", subsidyCategory: "houmon", btSubsidyQty: 1, usbSubsidyQty: 0, btExtraQty: 0, usbExtraQty: 0, prefecture: "東京都", city: "港区", addressDetail: "1" },
+    { officeName: "まとめ事業所2", serviceCode: "51", subsidyCategory: "kyojyu", btSubsidyQty: 0, usbSubsidyQty: 2, btExtraQty: 0, usbExtraQty: 0, usbConnector: "A", prefecture: "東京都", city: "港区", addressDetail: "2" },
   ] });
 check("見積もりの登録（まとめ）: 応答に承諾書の項目が無い", r.status === 200 && r.body.status === "ok" && !("orderByConsent" in r.body)
   && r.body.quotes.every((q) => !("consentEntry" in q)), JSON.stringify(r).slice(0, 300));
@@ -341,8 +341,8 @@ const rG = await http("webhookMitsumori", { ...wmBody, email: "w3@example.test",
 check("同じ内容の再送（duplicate）でも条文と焼き込む形", rG.body.status === "duplicate" && rG.body.orderByConsent === true && rG.body.consentEntry && rG.body.consentEntry.quoteId === r.body.quoteId, JSON.stringify(rG.body).slice(0, 200));
 r = await http("webhookMitsumori", { email: "w4@example.test", corpName: "見積法人G", contactName: "見積 三郎", phone: "0311114444",
   offices: [
-    { officeName: "Gまとめ1", subsidyCategory: "houmon", btSubsidyQty: 1, usbSubsidyQty: 0, btExtraQty: 0, usbExtraQty: 0, prefecture: "東京都", city: "港区", addressDetail: "1" },
-    { officeName: "Gまとめ2", subsidyCategory: "houmon", btSubsidyQty: 2, usbSubsidyQty: 0, btExtraQty: 1, usbExtraQty: 0, prefecture: "東京都", city: "港区", addressDetail: "2" },
+    { officeName: "Gまとめ1", serviceCode: "11", subsidyCategory: "houmon", btSubsidyQty: 1, usbSubsidyQty: 0, btExtraQty: 0, usbExtraQty: 0, prefecture: "東京都", city: "港区", addressDetail: "1" },
+    { officeName: "Gまとめ2", serviceCode: "11", subsidyCategory: "houmon", btSubsidyQty: 2, usbSubsidyQty: 0, btExtraQty: 1, usbExtraQty: 0, prefecture: "東京都", city: "港区", addressDetail: "2" },
   ] });
 check("まとめ: orderByConsent・各見積もりに consentEntry", r.status === 200 && r.body.orderByConsent === true && r.body.consentDocument.version === "1.2"
   && r.body.quotes.length === 2 && r.body.quotes.every((q) => q.consentEntry && q.consentEntry.quoteId === q.quoteId && q.consentEntry.estNo === q.estNo), JSON.stringify(r).slice(0, 300));

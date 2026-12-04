@@ -123,4 +123,19 @@ ok(/import \{ planOfServiceType, PLAN_LABELS \} from "\/js\/service-types\.js";/
 ok(/export function createPlanDefault\(serviceType\)/.test(qa) && /const defPlan = createPlanDefault\(svcType\);/.test(qa), "見積もりを作るときに既定値を出す");
 ok(/<option value="kyojyu"\$\{sel\("kyojyu"\)\}>/.test(qa), "既定値を選んでおく（手で変えられる select のまま）");
 
+// ===== 独立レビューの指摘（2026-12-04）の結線 =====
+ok(/const MITSUMORI_LEGACY_CLOSE_DATE = "2026-12-21";/.test(idx), "種別なしを断り始める既定日は 2026-12-21（中-3）");
+ok(/settings\.mitsumoriLegacyCloseDate/.test(idx) && /isMitsumoriLegacyClosed\(settingsNow\)/.test(idx), "閉じる日は appConfig/settings.mitsumoriLegacyCloseDate で変えられ、毎回読み直す");
+ok(/function mitsumoriQty\(v\)/.test(idx) && /btQty \+ usbQty > max/.test(idx), "台数は 0 以上の整数・補助対象の合計は最大台数まで（中-2）");
+ok(/⚠ サービス種別なし（古い画面）/.test(idx), "Chat に種別なしの注意（中-3）");
+ok(/findActiveCaseDetail\(email, officeName, caseType\)/.test(idx) && /if \(sd && sd\.exists\) officeId = sid;/.test(idx), "別の事業種別の案件から事業所の記録を使い回す（中-1）");
+ok(/継続リンクの案件 #/.test(idx), "継続リンクの案件の事業種別が違えばリンクを使わない（低-1）");
+ok(/serviceType === "その他"\) return \{ plan: "other", warn: true/.test(qa), "事業種別「その他」は注意の色で確かめてもらう（低-2）");
+ok(/js\/order-consent-page\.js/.test(rd("fonts/build-subset.sh")), "サブセットが承諾書の画面の文字も拾う（低-3）");
+for (const f of ["index.html", "mitsumori.html", "library.html", "terms.html", "permission.html", "404.html"]) {
+  ok(/NotoSansJP-subset\.woff2\?v=\d{8}[a-z]?'/.test(rd(f)), `${f} のフォントの読み込みに版のクエリ（1年キャッシュのため・低-3）`);
+}
+const vers = new Set(["index.html", "mitsumori.html", "library.html", "terms.html", "permission.html", "404.html"].map((f) => /NotoSansJP-subset\.woff2\?v=(\w+)'/.exec(rd(f))[1]));
+eq(vers.size, 1, "6つの HTML でフォントの版がそろっている");
+
 console.log(`OK: test-service-type-plan（${n} 件）`);

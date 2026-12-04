@@ -9,7 +9,8 @@
 - 中身: 区分の3択をやめ、交付要綱の別添の35種類から「サービスの種類」を選ぶ → 「種別 → 区分（上限・最大台数）」を表示。表の正本は `functions/service-type-plan.js`（写し `js/`）。サーバー（`webhookMitsumori`）も種別から区分を決め直す（表に無い・上限超えは 400、古い画面＝種別なしは従来どおり受けて対応記録に「種別なし」）。`quotes.serviceType/serviceCode`・`cases.serviceType` に残す。同じ事業所名でも別の種別は別の案件。スタッフの「見積もりを作る」は案件の事業種別からプランを自動で選ぶ。詳細 ENGINEERING_NOTES §C27・MANUAL「見積もりページでは「サービス種別」を選ぶ」
 - テスト: `scripts/test-service-type-plan.mjs`・`scripts/test-service-type-plan-emu.mjs`（数はPR本文）
 - 出すとき: Functions `webhookMitsumori` を先に → hosting lp（`mitsumori.html`・`js/service-type-plan.js`・フォントのサブセット）→ hosting admin（`quote-admin.js`）。PR #121（見積書メールのリンクから発注・別の作業で本番反映中）と同じ `mitsumori.html` を触るので、#121 の本番反映が終わってから出す
-- 未決: ①古い画面（種別なし）の受け入れをいつ止めるか（推奨: 2週間後に対応記録を見て 400 へ）②59 特定入所者介護サービス等は CRM の事業種別に無い（案件の事業種別は空のまま）③#539 の承諾書の取り直しは別途（このPRでは直さない）
+- 独立レビューの指摘（中3・低4）を同じPRで直した: 別サービスでも事業所の記録を使い回す・台数は0以上の整数・古い道も最大台数を確かめる・種別なしは **2026-12-21（JST）から 400**（`appConfig/settings.mitsumoriLegacyCloseDate` で変更可）・Chat に「⚠ サービス種別なし」・継続リンクの事業種別違い・「その他」の注意・フォントの欠け（汎・刻・署）と `?v=`
+- 未決: ①本番反映が 12/7 より遅れたら、閉じる日を「反映日＋2週間」に設定で直す ②59 特定入所者介護サービス等は CRM の事業種別に無い（案件の事業種別は空のまま）③#539 の承諾書の取り直しは別途（このPRでは直さない）
 
 ## 📝 2026-12-04 スタッフが作った見積もりも、メールのリンクから承諾書に同意して発注（ブランチ `feat/quote-mail-online-consent`・ドラフトPR・未マージ・**未デプロイ**）
 

@@ -10,6 +10,10 @@
 //   E. まとめ見積もり（offices[]）: 事業所ごとに種別から区分を決める。同じ事業所名でも別の種別は別の案件
 //   F. 既存の案件の事業種別が空なら埋める
 //   G. 介護福祉施設サービス（51）→ kyojyu・案件の事業種別は「介護老人福祉施設」。特定入所者介護サービス等（59）は案件の事業種別を入れない
+//   H. 同じ事業所の別サービス: 新しい案件でも事業所の記録（offices）は使い回す・対応記録に「#N から分けた」（独立レビュー 中-1）
+//   I. 台数: マイナス・小数・数字でない・追加11台は 400 で何も書かない（中-2）
+//   J. 種別なし（古い画面）: 区分の最大台数を確かめる・閉じる日（appConfig mitsumoriLegacyCloseDate）以降は 400・Chat に「⚠ サービス種別なし」（中-3）
+//   K. 継続リンクの案件の事業種別が違えば、リンクを使わない（低-1）
 //
 // 実行: firebase emulators:exec --only firestore --project demo-service-type-test "node scripts/test-service-type-plan-emu.mjs"
 //   （bash scripts/test-all.sh の2段目でも動く）
@@ -24,9 +28,11 @@ if (!/^demo-/.test(process.env.GCLOUD_PROJECT)) { console.error("demo- のプロ
 process.env.APPCHECK_ENFORCE = "false";
 process.env.CHAT_WEBHOOK_URL = "";
 const realFetch = globalThis.fetch;
+const chats = []; // Chat の投稿は送らずに本文だけ控える
 globalThis.fetch = async (url, opts) => {
   const u = String(url);
   if (u.includes("127.0.0.1") || u.includes("localhost")) return realFetch(url, opts);
+  if (u.startsWith("https://chat.googleapis.com/v1/spaces/TEST/")) { chats.push(JSON.parse(opts.body).text || ""); return new Response("{}", { status: 200 }); }
   return new Response("blocked in test", { status: 503 }); // 外へは出さない
 };
 
@@ -77,7 +83,10 @@ const base = (over = {}) => ({
   ...over,
 });
 
-await db.collection("appConfig").doc("settings").set({ orderByConsent: false, notifyQuoteChat: false });
+// 閉じる日は遠い日付にしておく（この日付に左右されないように。J で過去の日付に切り替えて確かめる）
+const SETTINGS = { orderByConsent: false, notifyQuoteChat: true, mitsumoriLegacyCloseDate: "2099-12-31",
+  receptionChatWebhookUrl: "https://chat.googleapis.com/v1/spaces/TEST/messages?key=k&token=t" };
+await db.collection("appConfig").doc("settings").set(SETTINGS);
 
 // ===== A =====
 section("A. 短期入所生活介護＋画面の plan=kyojyu → サーバーが houmon に決め直す（#539）");
@@ -180,6 +189,9 @@ section("E. まとめ見積もり: 事業所ごとに種別から区分・同じ
   const caseIds = new Set((r.body.quotes || []).map((x) => x.caseId));
   check("3件とも別の案件（同じ事業所名でも上書きしない）", caseIds.size === 3, [...caseIds].join(","));
   const cs = await Promise.all([...caseIds].map((id) => get(cd(id))));
+  check("3件とも事業所の記録（offices）は同じ1件（割らない）", new Set(cs.map((c) => c.officeId)).size === 1, cs.map((c) => c.officeId).join(","));
+  const splitActs = (await Promise.all([...caseIds].map(actsOf))).flat().filter((a) => /新しい案件に分けました（事業所の記録は共通）/.test(a.body || ""));
+  check("2件目・3件目の対応記録に「#N から分けた」", splitActs.length === 2, String(splitActs.length));
   check("案件の事業種別は 短期入所生活介護／介護老人福祉施設／福祉用具貸与",
     cs.map((c) => c.serviceType).sort().join(",") === ["介護老人福祉施設", "短期入所生活介護", "福祉用具貸与"].sort().join(","), cs.map((c) => c.serviceType).join(","));
   // 同じ種別でもう一度 → 同じ案件の次の版
@@ -213,6 +225,118 @@ section("G. 施設の代表例・CRM の一覧に無い種別");
   check("特定入所者介護サービス等 → kyojyu・見積もりに種別", q2.plan === "kyojyu" && q2.serviceCode === "59", JSON.stringify(r2.body));
   const c2 = r2.body.caseId ? await get(cd(r2.body.caseId)) : {};
   check("案件の事業種別は入れない（CRM の一覧に無い）", !c2.serviceType, c2.serviceType);
+}
+
+// ===== H =====
+section("H. 同じ事業所の別サービス（1件ずつ）: 事業所の記録を使い回し、#N から分けたと残す");
+{
+  const r1 = await http("webhookMitsumori", base({ email: "h@example.jp", officeName: "総合ケアH", serviceCode: "11", subsidyCategory: "houmon", btSubsidyQty: 1 }));
+  const r2 = await http("webhookMitsumori", base({ email: "h@example.jp", officeName: "総合ケアH", serviceCode: "17", subsidyCategory: "other", btSubsidyQty: 1 }));
+  check("2件とも作れて別の案件", r1.status === 200 && r2.status === 200 && r1.body.caseId !== r2.body.caseId, JSON.stringify([r1.body, r2.body]));
+  const c1 = await get(cd(r1.body.caseId)), c2 = await get(cd(r2.body.caseId));
+  check("事業所の記録は同じ", c1.officeId && c1.officeId === c2.officeId, `${c1.officeId} / ${c2.officeId}`);
+  const offs = (await db.collection("offices").where("officeName", "==", "総合ケアH").get()).size;
+  check("offices は1件だけ", offs === 1, String(offs));
+  const memo = (await actsOf(r2.body.caseId)).find((a) => /見積もりを作成/.test(a.subject || ""));
+  check(`対応記録に「#${c1.caseNumber}（事業種別 訪問介護）…分けました」`, memo && memo.body.includes(`同じ事業所の案件 #${c1.caseNumber}（事業種別 訪問介護）とは別の事業種別のため、新しい案件に分けました（事業所の記録は共通）`), memo && memo.body);
+}
+
+// ===== I =====
+section("I. 台数は 0 以上の整数（マイナス・小数・数字でない・追加11台は 400）");
+{
+  const before = [await count("quotes"), await count("cases"), await count("offices")];
+  const bad = [
+    [{ btSubsidyQty: -2, usbSubsidyQty: 3 }, "0 以上の整数"],
+    [{ btSubsidyQty: 1.5 }, "0 以上の整数"],
+    [{ btSubsidyQty: "abc" }, "0 以上の整数"],
+    [{ btSubsidyQty: 1, btExtraQty: -1 }, "0 以上の整数"],
+    [{ btSubsidyQty: 1, usbExtraQty: 11 }, "10台まで"],
+  ];
+  for (const [q, msg] of bad) {
+    const r = await http("webhookMitsumori", base({ email: "i@example.jp", officeName: "事業所I", serviceCode: "17", subsidyCategory: "other", btSubsidyQty: 0, ...q }));
+    check(`400: ${JSON.stringify(q)}`, r.status === 400 && (r.body.message || "").includes(msg), `${r.status} ${JSON.stringify(r.body)}`);
+  }
+  const g = await http("webhookMitsumori", {
+    ...base({ email: "i@example.jp", corpName: "法人I" }),
+    offices: [
+      { officeName: "I1", serviceCode: "11", btSubsidyQty: 1, postalCode: "100-0001", prefecture: "東京都", city: "千代田区", addressDetail: "1" },
+      { officeName: "I2", serviceCode: "17", btSubsidyQty: -2, usbSubsidyQty: 3, postalCode: "100-0001", prefecture: "東京都", city: "千代田区", addressDetail: "1" },
+    ],
+  });
+  check("まとめでも1件のマイナスで全体が 400", g.status === 400 && /I2/.test(g.body.message || ""), `${g.status} ${JSON.stringify(g.body)}`);
+  const ok = await http("webhookMitsumori", base({ email: "i2@example.jp", officeName: "事業所I2", serviceCode: "11", btSubsidyQty: "2", btExtraQty: "10" }));
+  check("数字の文字列（\"2\"・\"10\"）は受ける", ok.status === 200, JSON.stringify(ok.body));
+  const after = [await count("quotes"), await count("cases"), await count("offices")];
+  check("400 のときは何も書いていない（受けた1件の分だけ増える）", after[0] === before[0] + 1 && after[1] === before[1] + 1, `${before} → ${after}`);
+}
+
+// ===== J =====
+section("J. 種別なし（古い画面）: 最大台数・閉じる日・Chat の注意");
+{
+  const r = await http("webhookMitsumori", base({ email: "j@example.jp", officeName: "旧画面J", subsidyCategory: "kyojyu", btSubsidyQty: 3 }));
+  check("古い道でも区分の最大台数を確かめる（居住・入所系に3台は 400）", r.status === 400 && /最大2台/.test(r.body.message || ""), `${r.status} ${JSON.stringify(r.body)}`);
+  chats.length = 0;
+  const ok = await http("webhookMitsumori", base({ email: "j@example.jp", officeName: "旧画面J", subsidyCategory: "kyojyu", btSubsidyQty: 2 }));
+  check("閉じる日より前は受ける", ok.status === 200, JSON.stringify(ok.body));
+  check("Chat の本文に「⚠ サービス種別なし（古い画面）」", chats.some((t) => t.includes("⚠ サービス種別なし（古い画面）")), JSON.stringify(chats));
+  chats.length = 0;
+  const g = await http("webhookMitsumori", {
+    ...base({ email: "j3@example.jp", corpName: "法人J" }),
+    offices: [
+      { officeName: "J1", subsidyCategory: "houmon", btSubsidyQty: 1, postalCode: "100-0001", prefecture: "東京都", city: "千代田区", addressDetail: "1" },
+      { officeName: "J2", serviceCode: "17", btSubsidyQty: 1, postalCode: "100-0001", prefecture: "東京都", city: "千代田区", addressDetail: "1" },
+    ],
+  });
+  const line1 = (chats[0] || "").split("\n").find((l) => l.includes("J1")) || "", line2 = (chats[0] || "").split("\n").find((l) => l.includes("J2")) || "";
+  check("まとめの Chat は種別なしの行だけに ⚠", g.status === 200 && line1.includes("⚠ サービス種別なし（古い画面）") && !line2.includes("⚠"), JSON.stringify(chats));
+  chats.length = 0;
+  const withSvc = await http("webhookMitsumori", base({ email: "j4@example.jp", officeName: "新画面J4", serviceCode: "21", btSubsidyQty: 1 }));
+  check("種別ありの Chat には ⚠ が出ない・種別が出る", withSvc.status === 200 && chats.some((t) => t.includes("サービス種別: 短期入所生活介護")) && !chats.some((t) => t.includes("⚠ サービス種別なし")), JSON.stringify(chats));
+
+  // 閉じる日を今日にする → 種別なしは 400（設定は毎回読み直すので、すぐ効く）
+  const todayJst = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  await db.collection("appConfig").doc("settings").set({ ...SETTINGS, mitsumoriLegacyCloseDate: todayJst });
+  const before = await count("quotes");
+  const closed = await http("webhookMitsumori", base({ email: "j5@example.jp", officeName: "旧画面J5", subsidyCategory: "houmon", btSubsidyQty: 1 }));
+  check("閉じる日（今日）以降は種別なしを 400", closed.status === 400 && /サービス種別の指定がありません/.test(closed.body.message || ""), `${closed.status} ${JSON.stringify(closed.body)}`);
+  const closedG = await http("webhookMitsumori", {
+    ...base({ email: "j6@example.jp", corpName: "法人J6" }),
+    offices: [
+      { officeName: "J61", serviceCode: "11", btSubsidyQty: 1, postalCode: "100-0001", prefecture: "東京都", city: "千代田区", addressDetail: "1" },
+      { officeName: "J62", subsidyCategory: "houmon", btSubsidyQty: 1, postalCode: "100-0001", prefecture: "東京都", city: "千代田区", addressDetail: "1" },
+    ],
+  });
+  check("まとめでも種別なしが1件あれば全体が 400", closedG.status === 400 && /J62/.test(closedG.body.message || ""), `${closedG.status} ${JSON.stringify(closedG.body)}`);
+  check("何も書いていない", (await count("quotes")) === before);
+  const svcOk = await http("webhookMitsumori", base({ email: "j5@example.jp", officeName: "新画面J5", serviceCode: "11", btSubsidyQty: 1 }));
+  check("閉じた後も種別ありは受ける", svcOk.status === 200, JSON.stringify(svcOk.body));
+  // 明日にすれば開く／不正な値は既定（2026-12-21）
+  const tomorrow = new Date(Date.now() + 33 * 3600 * 1000).toISOString().slice(0, 10);
+  await db.collection("appConfig").doc("settings").set({ ...SETTINGS, mitsumoriLegacyCloseDate: tomorrow });
+  const open = await http("webhookMitsumori", base({ email: "j7@example.jp", officeName: "旧画面J7", subsidyCategory: "houmon", btSubsidyQty: 1 }));
+  check("閉じる日が明日なら、今日はまだ受ける", open.status === 200, JSON.stringify(open.body));
+  await db.collection("appConfig").doc("settings").set({ ...SETTINGS, mitsumoriLegacyCloseDate: "12/21" });
+  const def = await http("webhookMitsumori", base({ email: "j8@example.jp", officeName: "旧画面J8", subsidyCategory: "houmon", btSubsidyQty: 1 }));
+  const expectClosed = todayJst >= "2026-12-21";
+  check(`不正な値なら既定の 2026-12-21 で判定（今日 ${todayJst} は${expectClosed ? "閉じている" : "まだ開いている"}）`, def.status === (expectClosed ? 400 : 200), `${def.status}`);
+  await db.collection("appConfig").doc("settings").set(SETTINGS);
+}
+
+// ===== K =====
+section("K. 継続リンクの案件の事業種別が違えば、リンクを使わない");
+{
+  await db.collection("cases").doc("caseK").set({
+    caseNumber: 9002, officeName: "LP事業所K", contactEmail: "k@example.jp", status: 1, serviceType: "訪問介護", receivedAt: admin.firestore.Timestamp.now(),
+  });
+  const tok = "a".repeat(32);
+  await db.collection("leadTokens").doc(tok).set({ caseId: "caseK", officeId: "", email: "k@example.jp", prefill: {},
+    expiresAt: admin.firestore.Timestamp.fromDate(new Date(Date.now() + 86400000)), usedFor: [] });
+  const r = await http("webhookMitsumori", base({ email: "k@example.jp", officeName: "LP事業所K", serviceCode: "17", btSubsidyQty: 1, token: tok }));
+  check("別の案件になる（#9002 の版にしない）", r.status === 200 && r.body.caseId !== "caseK", JSON.stringify(r.body));
+  const memo = r.body.caseId ? (await actsOf(r.body.caseId)).find((a) => /見積もりを作成/.test(a.subject || "")) : null;
+  check("対応記録に「継続リンクの案件 #9002 …入れていません」", memo && /継続リンクの案件 #9002（事業種別 訪問介護）とは種別が違うため/.test(memo.body), memo && memo.body);
+  const same = await http("webhookMitsumori", base({ email: "k@example.jp", officeName: "LP事業所K", serviceCode: "11", btSubsidyQty: 1, token: tok }));
+  check("同じ種別ならリンクの案件に入る", same.status === 200 && same.body.caseId === "caseK", JSON.stringify(same.body));
 }
 
 console.log(results.join("\n"));

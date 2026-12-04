@@ -1270,23 +1270,25 @@ sequenceDiagram
 | `functions/service-type-plan.js`（**正本**・UMD）／`js/service-type-plan.js`（バイト単位の写し・`scripts/check-pricing-sync.sh` と `scripts/test-service-type-plan.mjs` で照合） | `SERVICE_TYPE_PLANS`＝`{code, name, plan, group, label?, caseType}`×35。`resolveServiceType(code, name)`（コード優先・両方来て食い違えば表に無い扱い）・`findByCode`・`namesByPlan`・`PLAN_SHORT`・`GROUPS`（選択肢の見出し＝サービスの形。区分は出さない） |
 | `admin/js/service-types.js`（CRM の事業種別・ESM・**変えていない**） | `caseType` は ここの `name`。`planOfServiceType(caseType) === plan` をテストで全件確かめる＝二つの表が食い違わない。CRM の事業種別（区分が分かるもの）は、介護予防支援（読み替え）と「その他」以外すべて見積もりの選択肢から選べることもテスト |
 | `mitsumori.html` | 事業所ごとに `<select id="serviceType${s}">`（optgroup 8・35件・値はコード）→ `#svcResult${s}`「種別 → 区分（助成金の上限・最大台数）」。区分は `service.plan`（未選択の間は計算用に仮で houmon・ロックのまま）。送信に `serviceCode`・`serviceType`（別添の名称）。完全リストは `renderServiceFullList()` が表から描く。見積書の備考・申込の確認・法人合計にも種別 |
-| `fonts/build-subset.sh` | `js/service-type-plan.js` の文字も拾う（完全リストと選択肢は JS で描くため）。サブセットを作り直した |
+| `fonts/build-subset.sh` | `js/service-type-plan.js`・`js/order-consent-page.js` の文字も拾う（JS で描く文言。承諾書の「汎・刻・署」が欠けていた）。サブセットを作り直した。woff2 は1年キャッシュ（immutable）なので、6つの HTML の `@font-face` を `NotoSansJP-subset.woff2?v=20261204` にした（作り直したら上げる） |
 
 **サーバーの決め直し（`validateMitsumoriOfficeInput`）**
 
 1. `serviceCode`／`serviceType` のどちらかが来たら → 表で決める。表に無い・コードと名称の食い違いは **400「サービス種別が、助成金の対象サービスの一覧にありません」**（まとめは1件でもあれば全体を書き込み前に 400）。
-2. 決めた区分の `maxQty` を超える補助対象の台数は 400（区分を直した結果、上限超えの見積もりを作らない）。
+2. 台数は4つとも 0 以上の整数（空は 0・数字の文字列は可）。補助対象の合計は決めた区分の `maxQty` まで、追加（自己負担）はそれぞれ 0〜10 台。外れたら書き込む前に 400（マイナスで上限の確認をすり抜けさせない）。種別なしの古い道でも同じ確認をする。
 3. 画面の `subsidyCategory` と違えば **サーバーの判定が正**（`planCorrected`→対応記録に「画面の指定（…）ではなく、サービス種別から決めた区分で作りました」）。
-4. **種別が来ない（古い画面のキャッシュ）**: しばらくは従来どおり `subsidyCategory` で受ける。`quotes.serviceType/serviceCode = null`、対応記録に「サービス種別: なし（種別の欄が無い古い画面から…）」。いつ断る側に倒すかは未決（下）。
+4. **種別が来ない（古い画面のキャッシュ）**: 閉じる日の前日までは従来どおり `subsidyCategory` で受ける。`quotes.serviceType/serviceCode = null`、対応記録に「サービス種別: なし（種別の欄が無い古い画面から…）」、Chat の本文に「⚠ サービス種別なし（古い画面）」。
+   **閉じる日**: 既定 `MITSUMORI_LEGACY_CLOSE_DATE = "2026-12-21"`（JST・その日を含めて以降は 400「サービス種別の指定がありません…開き直してから」）。`appConfig/settings.mitsumoriLegacyCloseDate`（"YYYY-MM-DD"）があればそちらが優先（延ばす・早める。空・不正な形は既定に戻る。閉じたくなければ "2099-12-31"）。設定は webhookMitsumori が毎回読み直す（承諾書のスイッチと同じ読み取りで1回）。まとめ見積もりは1件でも種別なしなら全体を 400。
 
 **保存**: `quotes.serviceType`（別添の名称）・`quotes.serviceCode`。`cases.serviceType` は `caseType`（新規の案件は作成時、既存は空のときだけ埋める。違う値が入っていれば書き換えず対応記録に ⚠）。`caseType: null` は 59（特定入所者介護サービス等）だけ。42 住宅改修・81 市町村特別給付は「その他」。
 
-**案件の決め方の変更**: `findActiveCase(email, officeName, caseType)` — caseType を渡すと、事業種別が入っていて違う案件を候補から外す（1事業1案件。同じ事業所名で別サービスの見積もりが、別の事業種別の案件の版を上書きしない）。LP 問い合わせ（`webhookLpInquiry`）は渡さない＝従来どおり。二重送信の抑止（`sameConfig`）は種別コードも比べる。
+**案件の決め方の変更**: `findActiveCase(email, officeName, caseType)`（中身は `findActiveCaseDetail`）— caseType を渡すと、事業種別が入っていて違う案件を候補から外す（1事業1案件。同じ事業所名で別サービスの見積もりが、別の事業種別の案件の版を上書きしない）。外した案件のうち同じ事業所（名前・メール）のもの（sibling）があれば、新しい案件の事業所の記録（offices）はその officeId を使い回し（統合の読み替えあり・無くなっていれば新しく作る）、対応記録に「同じ事業所の案件 #N（事業種別 …）とは別の事業種別のため、新しい案件に分けました（事業所の記録は共通）」。まとめ見積もりで同じ事業所名を種別違いで送ったときも同じ。継続リンク（leadToken）の案件の事業種別が入っていて見積もりの種別と違うときは、リンクを使わずに上の探し方に任せる（対応記録に一言）。LP 問い合わせ（`webhookLpInquiry`）は caseType を渡さない＝従来どおり。二重送信の抑止（`sameConfig`）は種別コードも比べる。
+申請の数え方（要綱 第4条・別表）: 申請は介護事業所番号ごとに1回。複数のサービスを行う事業所は、区分ごとの助成限度額の合計まで。CRM の「1事業1案件」はこの限度額を事業種別ごとに数えるための持ち方。
 
-**スタッフの見積もり**: `quote-admin.js` の「見積もりを作る」は `createPlanDefault(cases.serviceType)`（CRM の `planOfServiceType`）でプランの既定値を選ぶ。未設定・総合事業は houmon＋赤字の注意。select は手で変えられる。サーバー（`staffCreateQuote`・`reviseQuote`）は変えていない（スタッフの選択を正とする）。
+**スタッフの見積もり**: `quote-admin.js` の「見積もりを作る」は `createPlanDefault(cases.serviceType)`（CRM の `planOfServiceType`）でプランの既定値を選ぶ。未設定・総合事業は houmon＋赤字の注意。「その他」は other を選んだうえで赤字の注意（区分を確かめる）。select は手で変えられる。サーバー（`staffCreateQuote`・`reviseQuote`）は変えていない（スタッフの選択を正とする）。
 
 **テスト**: `scripts/test-service-type-plan.mjs`（要綱の別添との一致・写しの一致・CRM 表との一致・画面とサーバーの結線）・`scripts/test-service-type-plan-emu.mjs`（#539 の再現で houmon に決め直す・表に無い/食い違い/上限超えは 400 で何も書かない・古い画面・まとめ・既存案件の事業種別を埋める・59）。
 
 **出すとき**: Functions（`webhookMitsumori` だけ）を先に → hosting lp（`mitsumori.html`・`js/service-type-plan.js?v=20261204a`・`fonts/NotoSansJP-subset.woff2`）→ hosting admin（`quote-admin.js`）。Functions を先に出せば、旧画面（種別なし）も新画面も受けられる。
 
-**未決**: 古い画面（種別なし）の受け入れをいつ止めるか（推奨: 公開から2週間、対応記録の「種別なし」が出なくなったのを確かめてから 400 に倒す）。
+**運用**: 本番反映が 12/7 より遅れたら、`appConfig/settings.mitsumoriLegacyCloseDate` を「反映日＋2週間」に入れる（既定 2026-12-21 のままだと古い画面の猶予が短くなる）。

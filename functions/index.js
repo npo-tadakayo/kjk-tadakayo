@@ -241,11 +241,18 @@ function normalizeContactBody(body) {
 
 // 完全一致があれば従来と同じ案件を返す（新しい順で最初の完全一致）。
 // caseType（CRM の事業種別）を渡すと、事業種別が入っていて違う案件は候補から外す（2026-12-04）。
-// 助成金は「事業所番号＋サービス種別」ごとの申請＝1事業1案件。同じ事業所の別のサービスの見積もりを、
-// 別の事業種別の案件の版として上書きしないため。事業種別が空の案件は従来どおり候補に残す。
+// 助成金の申請は介護事業所番号ごとに1回で、複数のサービスを行う事業所は区分ごとの助成限度額の合計まで
+// 申請できる（交付要綱 第4条・別表）。CRM では「1事業（事業種別）＝1案件」で扱うので（2026-11-01 次田さん決定）、
+// 同じ事業所の別のサービスの見積もりを、別の事業種別の案件の版として上書きしない。事業種別が空の案件は従来どおり候補に残す。
 async function findActiveCase(rawEmail, officeName, caseType) {
+  return (await findActiveCaseDetail(rawEmail, officeName, caseType)).existing;
+}
+
+// findActiveCase の中身。sibling＝事業種別が違うので外した案件のうち、同じ事業所（名前・メール）のもの
+// （新しい案件を作るとき、事業所の記録 offices をそこから使い回すため・2026-12-04 独立レビュー 中-1）。
+async function findActiveCaseDetail(rawEmail, officeName, caseType) {
   const email = normalizeEmail(rawEmail); // 半角で保存した案件と照合する
-  if (!email) return null;
+  if (!email) return { existing: null, sibling: null };
   // 同じメールの案件が多い事業所でも取りこぼさないよう、受信日の新しい順に全件見る
   // （contactEmail の等価 + receivedAt の並べ替えは単一フィールドの複合なので既定インデックスで通る）
   const snap = await db.collection("cases")
@@ -254,18 +261,23 @@ async function findActiveCase(rawEmail, officeName, caseType) {
     .get();
   const active = snap.docs
     .map((d) => ({ id: d.id, ...d.data() }))
-    .filter((c) => c.status !== STATUS.LOST && c.status !== STATUS.COMPLETED)
-    .filter((c) => {
-      if (!caseType) return true;
-      const st = typeof c.serviceType === "string" ? c.serviceType.trim() : "";
-      return !st || st === caseType;
-    });
-  const exact = active.find((c) => (c.officeName || "") === (officeName || ""));
+    .filter((c) => c.status !== STATUS.LOST && c.status !== STATUS.COMPLETED);
+  const typeOf = (c) => (typeof c.serviceType === "string" ? c.serviceType.trim() : "");
+  const same = caseType ? active.filter((c) => !typeOf(c) || typeOf(c) === caseType) : active;
+  const existing = await matchOfficeCase(same, officeName);
+  if (existing || !caseType) return { existing, sibling: null };
+  const other = active.filter((c) => typeOf(c) && typeOf(c) !== caseType);
+  return { existing: null, sibling: await matchOfficeCase(other, officeName) };
+}
+
+// 案件の一覧から、事業所名が合う案件（完全一致 → 事業所の別名・統合の読み替え）を新しい順に1件
+async function matchOfficeCase(list, officeName) {
+  const exact = list.find((c) => (c.officeName || "") === (officeName || ""));
   if (exact) return exact;
-  if (!active.length) return null;
+  if (!list.length) return null;
   const om = await loadOfficeMerge();
   const officeCache = new Map(); // 同じ事業所は1回だけ読む
-  for (const c of active) {
+  for (const c of list) {
     let office = null;
     if (c.officeId) {
       const oid = String(c.officeId);
@@ -623,10 +635,18 @@ const INTENT_LABEL = {
 // 区分（プラン）はサービス種別から決め直す（2026-12-04・#539）。画面が送る subsidyCategory はうのみにしない:
 //   ・種別（serviceCode / serviceType）が来たら、表（functions/service-type-plan.js）で区分を決める。表に無ければ断る。
 //     画面の subsidyCategory と食い違ったら、サーバーの判定を正とする（planCorrected で対応記録に残す）。
-//     決めた区分の最大台数を超える補助対象の台数は断る（区分を直したあとに上限を超える見積もりを作らない）。
-//   ・種別が来ない（種別の欄が無い古い画面のキャッシュ）ときは、しばらく従来どおり subsidyCategory で受ける
-//     （legacyNoService で対応記録に「種別なし」と残す）。
-function validateMitsumoriOfficeInput(o) {
+//   ・種別が来ない（種別の欄が無い古い画面のキャッシュ）ときは、閉じる日（mitsumoriLegacyCloseDate）の前日までは
+//     従来どおり subsidyCategory で受ける（legacyNoService で対応記録・Chat に「種別なし」と残す）。閉じる日以降は断る。
+//   ・台数は4つとも 0 以上の整数（空は 0）。補助対象は合計で決めた区分の最大台数まで、追加（自己負担）はそれぞれ 0〜10 台。
+//     外れたら書き込む前に断る（マイナスの台数で最大台数の確認をすり抜けさせない・独立レビュー 中-2）。
+// opts.legacyClosed: 種別なしを断る日になっているか（webhookMitsumori が appConfig と定数から決めて渡す）
+const MITSUMORI_EXTRA_MAX = 10; // 見積もりページの「補助対象外」の選択肢（0〜10台）と同じ
+function mitsumoriQty(v) {
+  if (v === undefined || v === null || v === "") return 0;
+  const n = typeof v === "number" ? v : (typeof v === "string" && /^\s*\d+\s*$/.test(v) ? Number(v) : NaN);
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+function validateMitsumoriOfficeInput(o, opts = {}) {
   const sentPlan = ["houmon", "kyojyu", "other"].includes(o.subsidyCategory) ? o.subsidyCategory : null;
   const svc = ServiceTypePlan.resolveServiceType(o.serviceCode, o.serviceType);
   let planKey = sentPlan, service = null;
@@ -634,21 +654,43 @@ function validateMitsumoriOfficeInput(o) {
     if (!svc.entry) return { ok: false, message: "サービス種別が、助成金の対象サービスの一覧にありません" };
     service = svc.entry;
     planKey = service.plan;
-    const subsidyTotal = (Number(o.btSubsidyQty) || 0) + (Number(o.usbSubsidyQty) || 0);
-    const max = Pricing.PLANS[planKey].maxQty;
-    if (subsidyTotal > max) {
-      return { ok: false, message: `${service.name}（${ServiceTypePlan.PLAN_SHORT[planKey]}）の補助対象のカードリーダーは最大${max}台です` };
-    }
+  } else if (opts.legacyClosed) {
+    return { ok: false, message: "サービス種別の指定がありません。お手数ですが、見積もりページを開き直してから（再読み込みしてから）お見積もりを作成してください" };
   }
   if (!planKey) return { ok: false, message: "プランの指定が不正です" };
+  const btQty = mitsumoriQty(o.btSubsidyQty), usbQty = mitsumoriQty(o.usbSubsidyQty);
+  const btExtra = mitsumoriQty(o.btExtraQty), usbExtra = mitsumoriQty(o.usbExtraQty);
+  if ([btQty, usbQty, btExtra, usbExtra].some((n) => n === null)) {
+    return { ok: false, message: "カードリーダーの台数は 0 以上の整数で指定してください" };
+  }
+  const max = Pricing.PLANS[planKey].maxQty;
+  if (btQty + usbQty > max) {
+    const what = service ? `${service.name}（${ServiceTypePlan.PLAN_SHORT[planKey]}）` : Pricing.PLANS[planKey].label;
+    return { ok: false, message: `${what}の補助対象のカードリーダーは最大${max}台です` };
+  }
+  if (btExtra > MITSUMORI_EXTRA_MAX || usbExtra > MITSUMORI_EXTRA_MAX) {
+    return { ok: false, message: `補助対象外（自己負担）のカードリーダーは、それぞれ${MITSUMORI_EXTRA_MAX}台までです` };
+  }
   return {
     ok: true, planKey, service, sentPlan,
     planCorrected: !!(service && sentPlan && sentPlan !== planKey),
     legacyNoService: !svc.given,
-    btQty: Number(o.btSubsidyQty) || 0, usbQty: Number(o.usbSubsidyQty) || 0,
-    btExtra: Number(o.btExtraQty) || 0, usbExtra: Number(o.usbExtraQty) || 0,
+    btQty, usbQty, btExtra, usbExtra,
     usbConnector: ["A", "C"].includes(o.usbConnector) ? o.usbConnector : null,
   };
+}
+
+// 種別なし（古い画面）の見積もりを断り始める日（JST の日付・この日を含めて以降は 400）。
+// 既定は 2026-12-21（公開からおよそ2週間の目安）。appConfig/settings.mitsumoriLegacyCloseDate（"YYYY-MM-DD"）があればそちらを使う
+// （延ばす・早める・"" や不正な値で既定に戻る）。閉じるのをやめたいときは遠い日付（例 "2099-12-31"）を入れる。
+const MITSUMORI_LEGACY_CLOSE_DATE = "2026-12-21";
+function mitsumoriLegacyCloseDateOf(settings) {
+  const v = settings && typeof settings.mitsumoriLegacyCloseDate === "string" ? settings.mitsumoriLegacyCloseDate.trim() : "";
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : MITSUMORI_LEGACY_CLOSE_DATE;
+}
+function isMitsumoriLegacyClosed(settings, nowMs = Date.now()) {
+  const todayJst = new Date(nowMs + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  return todayJst >= mitsumoriLegacyCloseDateOf(settings);
 }
 
 async function createOrUpdateMitsumoriQuote(input, groupMeta) {
@@ -665,9 +707,9 @@ async function createOrUpdateMitsumoriQuote(input, groupMeta) {
   const email = normalizeEmail(L(input.email, 254));
   input = { ...input, phone: normalizePhone(L(input.phone, 30)) };
 
-  const v = validateMitsumoriOfficeInput(input);
+  const v = validateMitsumoriOfficeInput(input, { legacyClosed: !!input.legacyClosed });
   if (!v.ok) return { ok: false, message: v.message };
-  const { planKey, btQty, usbQty, btExtra, usbExtra, usbConnector, service, sentPlan, planCorrected } = v;
+  const { planKey, btQty, usbQty, btExtra, usbExtra, usbConnector, service, sentPlan, planCorrected, legacyNoService } = v;
   const caseType = service && service.caseType ? service.caseType : null; // 案件の事業種別（cases.serviceType）に入れる値
   const calc = Pricing.computeAmounts(planKey, btQty, usbQty, btExtra, usbExtra);
   const items = Pricing.buildItems({ btQty, usbQty, btExtra, usbExtra, usbConnector });
@@ -683,10 +725,23 @@ async function createOrUpdateMitsumoriQuote(input, groupMeta) {
 
   // ---- 案件を決める（トークン → 既存 → 新規）----
   let caseId = null, caseNumber = null, officeId = null, lead = null, created = false;
+  let sibling = null, leadSkipNote = "";
   lead = await readLeadToken(input.token);
+  // 継続リンクの案件の事業種別が入っていて、見積もりの種別と違うときは、リンクを使わずに下の探し方に任せる
+  // （LP で別のサービスの相談をした事業所が、別の事業種別の見積もりを作ったとき・独立レビュー 低-1）
+  if (lead && caseType && lead.caseId) {
+    const lc = await db.collection("cases").doc(lead.caseId).get();
+    const lt = lc.exists && typeof lc.data().serviceType === "string" ? lc.data().serviceType.trim() : "";
+    if (lt && lt !== caseType) {
+      leadSkipNote = `\n継続リンクの案件 #${lc.data().caseNumber}（事業種別 ${lt}）とは種別が違うため、そのリンクの案件には入れていません`;
+      lead = null;
+    }
+  }
   if (lead) { caseId = lead.caseId; officeId = lead.officeId || null; }
   if (!caseId) {
-    const existing = await findActiveCase(email, officeName, caseType);
+    const found = await findActiveCaseDetail(email, officeName, caseType);
+    const existing = found.existing;
+    sibling = found.sibling;
     if (existing) { caseId = existing.id; officeId = existing.officeId || null; caseNumber = existing.caseNumber; }
   }
   if (caseId && caseNumber == null) {
@@ -704,6 +759,7 @@ async function createOrUpdateMitsumoriQuote(input, groupMeta) {
   }
 
   const prefecture = input.prefecture || "", city = input.city || "", addressDetail = input.addressDetail || "";
+  let splitNote = "";
   if (!caseId) {
     created = true;
     caseNumber = await getNextCaseNumber();
@@ -714,8 +770,24 @@ async function createOrUpdateMitsumoriQuote(input, groupMeta) {
       phone: input.phone || "", website: input.website || "",
       createdAt: now, updatedAt: now,
     };
-    const officeRef = await db.collection("offices").add(officeData);
-    officeId = officeRef.id;
+    // 同じ事業所（名前・メール）の別の事業種別の案件があれば、事業所の記録はそれを使い回す（offices を割らない・独立レビュー 中-1）
+    if (sibling && sibling.officeId) {
+      const om = await loadOfficeMerge();
+      const sid = await om.resolveMergedIdAsync(String(sibling.officeId), async (id) => {
+        const od = await db.collection("offices").doc(id).get();
+        return od.exists ? od.data() : undefined;
+      });
+      const sd = sid ? await db.collection("offices").doc(sid).get() : null;
+      if (sd && sd.exists) officeId = sid;
+    }
+    if (sibling) {
+      splitNote = `\n同じ事業所の案件 #${sibling.caseNumber}（事業種別 ${String(sibling.serviceType || "").trim()}）とは別の事業種別のため、新しい案件に分けました`
+        + (officeId ? "（事業所の記録は共通）" : "");
+    }
+    if (!officeId) {
+      const officeRef = await db.collection("offices").add(officeData);
+      officeId = officeRef.id;
+    }
     const caseRef = await db.collection("cases").add({
       caseNumber, officeId, officeName, corpName: officeData.corpName,
       contactName: input.contactName || "", contactEmail: email, contactPhone: input.phone || "",
@@ -816,7 +888,7 @@ async function createOrUpdateMitsumoriQuote(input, groupMeta) {
     subject: `見積もりを作成（${estNo}・v${version}）`,
     body: `${service ? `サービス種別: ${service.name}（${service.code}）` : "サービス種別: なし（種別の欄が無い古い画面から。プランは画面の指定のまま）"}\n`
       + (planCorrected ? `プラン: 画面の指定（${Pricing.PLANS[sentPlan].label}）ではなく、サービス種別から決めた区分で作りました\n` : "")
-      + `プラン: ${calc.plan.label}\n構成: ${cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ")}${usbConnector ? `（USB ${usbConnector === "C" ? "Type-C" : "Type-A"}）` : ""}\n合計（税込）: ¥${fmtNum(calc.totalIncl)}／自己負担: ¥${fmtNum(calc.selfPay)}${caseTypeNote}`,
+      + `プラン: ${calc.plan.label}\n構成: ${cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ")}${usbConnector ? `（USB ${usbConnector === "C" ? "Type-C" : "Type-A"}）` : ""}\n合計（税込）: ¥${fmtNum(calc.totalIncl)}／自己負担: ¥${fmtNum(calc.selfPay)}${caseTypeNote}${splitNote}${leadSkipNote}`,
     attachmentUrls: [],
   });
   if (lead) batch.update(db.collection("leadTokens").doc(lead.id), { usedFor: admin.firestore.FieldValue.arrayUnion("quote") });
@@ -826,7 +898,7 @@ async function createOrUpdateMitsumoriQuote(input, groupMeta) {
   return {
     ok: true, duplicate: false, created, caseId, caseNumber, officeName, officeId, prefecture, city,
     quoteId: quoteRef.id, estNo, version, quoteToken: accessToken, validUntil: validUntil.toDate(),
-    calc, cardReaders, crSummary, serviceType: service ? service.name : null, planCorrected,
+    calc, cardReaders, crSummary, serviceType: service ? service.name : null, planCorrected, legacyNoService,
     consentEntry: orderConsentQuoteEntry({ id: quoteRef.id, ...quoteData }), // 承諾書に焼き込む形（第2段）
   };
 }
@@ -853,9 +925,14 @@ exports.webhookMitsumori = onRequest(
       // 承諾書のサイン＝発注 第2段（2026-11-12）: スイッチがオンのときだけ、申込の画面に出す承諾書の条文（v1.2 全文）と
       // 各見積もりの「承諾書に焼き込む形」（consentEntry）を応答に足す。オフのときは応答を一字も変えない。
       // 公開ページは未ログインで appConfig を読めないため、スイッチの状態と条文はここで渡す（設定は毎回読み直す）。
-      const consentOn = await readOrderByConsentFresh();
+      // 設定は毎回読み直す（getSettings は60秒キャッシュ。切り替えた直後に古い値で動かないように）
+      const settingsSnap = await db.collection("appConfig").doc("settings").get();
+      const settingsNow = settingsSnap.exists ? settingsSnap.data() : {};
+      const consentOn = orderByConsentOn(settingsNow);
       const consentTop = consentOn ? { orderByConsent: true, consentDocument: ORDER_CONSENT_DOCUMENT } : {};
       const consentOf = (r) => (consentOn ? { consentEntry: r.consentEntry } : {});
+      // 種別なし（古い画面）を断る日か（既定 2026-12-21・appConfig/settings.mitsumoriLegacyCloseDate で変えられる）
+      const legacyClosed = isMitsumoriLegacyClosed(settingsNow);
 
       // ===== 複数事業所（offices[]）経路 =====
       if (Array.isArray(body.offices)) {
@@ -866,7 +943,7 @@ exports.webhookMitsumori = onRequest(
         }
         // 金額計算の入力（プラン・USB口）が不正なものが1件でもあれば、書き込み前に全件検証して弾く
         for (const o of offices) {
-          const v = validateMitsumoriOfficeInput(o);
+          const v = validateMitsumoriOfficeInput(o, { legacyClosed });
           if (!v.ok) {
             res.status(400).json({ status: "error", message: `事業所「${o.officeName || ""}」: ${v.message}` });
             return;
@@ -887,7 +964,7 @@ exports.webhookMitsumori = onRequest(
               serviceCode: o.serviceCode, serviceType: o.serviceType,
               subsidyCategory: o.subsidyCategory, btSubsidyQty: o.btSubsidyQty, usbSubsidyQty: o.usbSubsidyQty,
               btExtraQty: o.btExtraQty, usbExtraQty: o.usbExtraQty, usbConnector: o.usbConnector,
-              token: i === 0 ? body.token : null,
+              token: i === 0 ? body.token : null, legacyClosed,
             }, { groupId, groupIndex: i, groupSize: offices.length });
             results.push(r.ok ? { ...r, officeName: o.officeName || "" } : { ok: false, officeName: o.officeName || "", message: r.message });
           } catch (e) {
@@ -908,7 +985,7 @@ exports.webhookMitsumori = onRequest(
           await notifyChat(
             chatWebhook,
             `${NOTIFY_HEADS.quote}見積もり作成（${created.length}事業所・${body.corpName || ""}）\n`
-            + created.map((r, i) => `・${r.estNo} ${regions[i]}${r.officeName}（${r.serviceType ? `${r.serviceType}・` : ""}${r.calc.plan.label}）¥${fmtNum(r.calc.totalIncl)}`).join("\n"),
+            + created.map((r, i) => `・${r.estNo} ${regions[i]}${r.officeName}（${r.serviceType ? `${r.serviceType}・` : ""}${r.calc.plan.label}）¥${fmtNum(r.calc.totalIncl)}${r.legacyNoService ? "　⚠ サービス種別なし（古い画面）" : ""}`).join("\n"),
             { threadKey: threadKeyFor(created.map((r) => r.caseId), groupId) }
           );
         }
@@ -943,7 +1020,7 @@ exports.webhookMitsumori = onRequest(
         serviceCode: body.serviceCode, serviceType: body.serviceType,
         subsidyCategory: body.subsidyCategory, btSubsidyQty: body.btSubsidyQty, usbSubsidyQty: body.usbSubsidyQty,
         btExtraQty: body.btExtraQty, usbExtraQty: body.usbExtraQty, usbConnector: body.usbConnector,
-        token: body.token,
+        token: body.token, legacyClosed,
       });
       if (!r.ok) { res.status(400).json({ status: "error", message: r.message }); return; }
 
@@ -965,7 +1042,7 @@ exports.webhookMitsumori = onRequest(
         const regionQ = await officeRegionLabel(r);
         await notifyChat(
           chatWebhook,
-          `${NOTIFY_HEADS.quote}見積もり作成 ${r.estNo}（v${r.version}）${INTENT_LABEL[body.intent] || ""} [案件 #${r.caseNumber}${r.created ? "・新規" : ""}]\n事業所: ${regionQ}${r.officeName} (${body.corpName || ""})\n担当者: ${body.contactName || ""}\nメール: ${email}\nサービス種別: ${r.serviceType || "なし（古い画面）"}\nプラン: ${r.calc.plan.label}\n構成: ${r.crSummary}\n金額: ¥${fmtNum(r.calc.totalIncl)}（自己負担 ¥${fmtNum(r.calc.selfPay)}）`,
+          `${NOTIFY_HEADS.quote}見積もり作成 ${r.estNo}（v${r.version}）${INTENT_LABEL[body.intent] || ""} [案件 #${r.caseNumber}${r.created ? "・新規" : ""}]\n事業所: ${regionQ}${r.officeName} (${body.corpName || ""})\n担当者: ${body.contactName || ""}\nメール: ${email}\n${r.legacyNoService ? "⚠ サービス種別なし（古い画面）。区分が合っているか確かめてください" : `サービス種別: ${r.serviceType}`}\nプラン: ${r.calc.plan.label}\n構成: ${r.crSummary}\n金額: ¥${fmtNum(r.calc.totalIncl)}（自己負担 ¥${fmtNum(r.calc.selfPay)}）`,
           { threadKey: caseThreadKey(r.caseId) }
         );
       }

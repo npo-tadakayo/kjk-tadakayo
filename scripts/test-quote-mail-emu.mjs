@@ -232,7 +232,7 @@ section("F. webhookMitsumori → sendQuotePdf（正規の流れ）");
   const r = await http("webhookMitsumori", {
     officeName: "改行\r\n事業所", corpName: "改行\n法人", contactName: "見積\r\nBcc: evil@example.test", email: "maker@example.test",
     phone: "03-0000-0000", postalCode: "100-0001", prefecture: "東京都", city: "千代田区", addressDetail: "1-1\r\n2-2",
-    subsidyCategory: "houmon", btSubsidyQty: 2, usbSubsidyQty: 0, btExtraQty: 0, usbExtraQty: 0, usbConnector: null,
+    serviceCode: "11", subsidyCategory: "houmon", btSubsidyQty: 2, usbSubsidyQty: 0, btExtraQty: 0, usbExtraQty: 0, usbConnector: null,
   });
   check("見積もりができる（200）", r.status === 200 && r.body.quoteId && r.body.quoteToken, JSON.stringify(r.body).slice(0, 200));
   if (r.body.quoteId) {
@@ -269,7 +269,7 @@ section("G. 継続リンクでメール欄を書き換えた見積もり（R1）
     const mq = await http("webhookMitsumori", {
       token: lp.body.token, officeName: "継続事業所", corpName: "継続法人", contactName: "問合 太郎", email: "b-new@example.test",
       phone: "03-1111-2222", postalCode: "100-0001", prefecture: "東京都", city: "千代田区", addressDetail: "2-2",
-      subsidyCategory: "houmon", btSubsidyQty: 1, usbSubsidyQty: 0, btExtraQty: 0, usbExtraQty: 0, usbConnector: null,
+      serviceCode: "11", subsidyCategory: "houmon", btSubsidyQty: 1, usbSubsidyQty: 0, btExtraQty: 0, usbExtraQty: 0, usbConnector: null,
     });
     check("見積もりができる", mq.status === 200 && mq.body.quoteToken, JSON.stringify(mq.body).slice(0, 160));
     const q = await get(qd(mq.body.quoteId));

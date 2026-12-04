@@ -18,8 +18,8 @@ USED="${TMPDIR:-/tmp}/tadakayo-used.txt"
 python3 - "$USED" <<'PY'
 import sys
 chars=set()
-# js/service-type-plan.js はサービス種別の選択肢・完全リストの文言（mitsumori.html が JS で描く・2026-12-04）
-for f in ["index.html","mitsumori.html","library.html","terms.html","permission.html","404.html","js/service-type-plan.js"]:
+# JS で描く文言も拾う（2026-12-04）: js/service-type-plan.js＝サービス種別の選択肢・完全リスト／js/order-consent-page.js＝承諾書の画面
+for f in ["index.html","mitsumori.html","library.html","terms.html","permission.html","404.html","js/service-type-plan.js","js/order-consent-page.js"]:
     chars |= set(open(f, encoding="utf-8").read())
 for c in ("\n","\r"): chars.discard(c)
 open(sys.argv[1],"w",encoding="utf-8").write("".join(sorted(chars)))
@@ -33,4 +33,5 @@ python3 -m fontTools.subset "$SRC" \
   --output-file=fonts/NotoSansJP-subset.woff2
 
 ls -l fonts/NotoSansJP-subset.woff2 | awk '{printf "出力: %s (%d KB)\n", $NF, $5/1024}'
-echo "完了。index.html / mitsumori.html は fonts/NotoSansJP-subset.woff2 を @font-face で参照。"
+echo "完了。各HTMLは fonts/NotoSansJP-subset.woff2?v=… を @font-face で参照。"
+echo "★ woff2 は1年キャッシュ（immutable）。作り直したら6つのHTML（index/mitsumori/library/terms/permission/404）の ?v= を上げること。"

@@ -814,6 +814,8 @@ function openCreate() {
 // 事業種別が入っていて区分が分かれば、その区分を選んでおく。未設定・区分の分からない種別は従来どおり houmon にして、注意を出す。
 export function createPlanDefault(serviceType) {
   const p = serviceType ? planOfServiceType(serviceType) : null;
+  // 「その他」は区分の目安が other だが、中身が分からない（住宅改修・市町村特別給付・一覧に無いサービス）ので確かめてもらう（独立レビュー 低-2）
+  if (serviceType === "その他") return { plan: "other", warn: true, hint: "案件の事業種別が「その他」なので「その他」を選んでいます。助成金の対象か・どの区分かを確かめてください（区分を確かめてください）。" };
   if (p) return { plan: p, warn: false, hint: `案件の事業種別「${serviceType}」から「${PLAN_LABELS[p]}」を選んでいます。違うときだけ変えてください。` };
   if (serviceType) return { plan: "houmon", warn: true, hint: `案件の事業種別「${serviceType}」からはプランが決まりません。助成金の対象か・どの区分かを確かめて選んでください。` };
   return { plan: "houmon", warn: true, hint: "案件の事業種別が未設定です。先に案件の「事業種別」を入れると、プランが自動で選ばれます（区分の取り違えに注意）。" };
