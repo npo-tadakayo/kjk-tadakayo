@@ -3,15 +3,20 @@
 > 📁 **2026-09-13 に、9/11 までの完了済みの作業記録を `HANDOFF_ARCHIVE.md` へ移した**（承諾書・㉔セッション・メール送信元・Formspree・見積もり改修の一次/二次・申込モーダルの不具合）。
 > 経緯を追うときはそちらを見る。
 
+## 📝 2026-12-04 新規の受付通知に、伺える地域のスタッフを @メンション（ブランチ `feat/area-mention`）
+
+- 次田さん決定（12/04）: LP からの新しい案件の受付通知（【新規】【新規・ご発注】）に、その県を「伺える地域」に選んだスタッフへのメンションを1行足す（練習生・閲覧のみ・倉庫・無効は外す・最大10人・該当者なしなら行を出さない）。詳細 ENGINEERING_NOTES §C27
+- 12/04 時点で地域を入力した人は0人（TM でお願い済み）。入力が増えるまではメンションは付かない
+
 ## 📝 2026-12-04 スタッフが作った見積もりも、メールのリンクから承諾書に同意して発注（ブランチ `feat/quote-mail-online-consent`・ドラフトPR・未マージ・**未デプロイ**）
 
 - 発端: 事業所から「メールに見積書が添付されているだけで、オンラインで承諾する方法が無い」。スイッチ `orderByConsent` はオンだが、CRM で作った見積もりのメール（PDF添付＋「ご返信いただければ承ります」）には同意の道が無かった
-- 中身: 見積書メールに、同意できるときだけ「■ オンラインでのご発注（承諾書への同意）」とアドレス `https://kjk.tadakayo.jp/mitsumori.html#order=<ID>.<鍵>`（鍵は解析のタグより前に取り出してアドレスから消す） を足す（紙の承諾書も可と併記）。開くと入力欄の無い画面に見積もりの内容 → 既存の承諾書のモーダル → 既存の `acceptQuote`（承諾書の道）。新しい読み取り専用の関数 `getQuoteForOrder`。古い版・期限切れ・申込済み・スイッチがオフ・鍵違いは発注できない。まとめは見積もりページから届くまとめのメールだけ1つのアドレス。詳細 ENGINEERING_NOTES §C26・MANUAL「承諾書のサイン＝発注」
+- 中身: 見積書メールに、同意できるときだけ「■ オンラインでのご発注（承諾書への同意）」とアドレス `https://kjk.tadakayo.jp/mitsumori.html#order=<ID>.<鍵>`（鍵は解析のタグより前に取り出してアドレスから消す） を足す（紙の承諾書も可と併記）。開くと入力欄の無い画面に見積もりの内容 → 既存の承諾書のモーダル → 既存の `acceptQuote`（承諾書の道）。新しい読み取り専用の関数 `getQuoteForOrder`。古い版・期限切れ・申込済み・スイッチがオフ・鍵違いは発注できない。まとめは見積もりページから届くまとめのメールだけ1つのアドレス。詳細 ENGINEERING_NOTES §C27・MANUAL「承諾書のサイン＝発注」
 - テスト: `scripts/test-quote-order-link.mjs`（18件）・`scripts/test-quote-order-link-emu.mjs`（40件）。`bash scripts/test-all.sh` 全部合格（数はPR本文）
 - 出すとき: **Functions を先に**（`getQuoteForOrder` 新規・`acceptQuote`・`sendQuotePdf`・`resendQuoteMail`・`saveQuotePdf`・`staffCreateQuote`・`reviseQuote`・`setQuoteDiscount` を列挙）→ hosting lp（`mitsumori.html`・`js/order-consent-page.js?v=20261204a`）→ hosting admin（`manual.html` の説明）。本番で一度、自分宛ての案件で「再送 → アドレスを開く → 発注」を通してから案内する
 - 未決: 承諾書の道で `acceptTxRead` の断りの code が `failed-precondition` → `not_issued`／`expired` になり、見積もりページの断りの文が事業所向けの文に替わる（意図した変更。文言を確認する）
 
-## 📝 2026-12-03 スタッフの「伺える地域」（ブランチ `feat/staff-service-areas`）
+## 📝 2026-12-03 スタッフの「伺える地域」（PR #120・**12/03 本番反映済み**・12/04 TM で入力をお願い済み）
 
 - 次田さん決定（12/03）: スタッフ本人が育成コースの画面で、伺える都道府県を複数選ぶ（`users.serviceAreas`・`serviceAreasUpdatedAt`）。「伺える地域なし」も選べる。管理者はスタッフ管理で見る・直す。育成コースの一覧に列・都道府県の絞り込み・CSV の列
 - ルール: 本人は自分の users 文書の `serviceAreas`／`serviceAreasUpdatedAt` だけ書ける（47都道府県名のみ・重複なし・47件以下・時刻はサーバー時刻）。詳細 ENGINEERING_NOTES §C25

@@ -1257,3 +1257,13 @@ sequenceDiagram
 - **練習モード**: 公開ページは本番の Functions にだけつながるので、§C12.2 と同じく練習モードでは試せない
 - テスト: `scripts/test-quote-order-link.mjs`（普通・18件。アドレスの往復と照合・判定・メール文〔オフは一字一句同じ〕・断りの文・結線）／`scripts/test-quote-order-link-emu.mjs`（エミュレータ firestore,storage・40件。オフ・再送メール→開く→発注→already・改版で古いアドレスを断る・期限切れ・まとめ1通→1回で発注・スイッチを切ったあと。`test-all.sh` の2段目）
 - 本番に出すときに要るもの: **Functions** `getQuoteForOrder`（新規）・`acceptQuote`・`sendQuotePdf`・`resendQuoteMail`・`saveQuotePdf`・`staffCreateQuote`・`reviseQuote`・`setQuoteDiscount`（`--only "functions:…"` で列挙）／**hosting lp**（`mitsumori.html`・`js/order-consent-page.js`）／**hosting admin**（`manual.html` の説明だけ）。rules は不変。**Functions を先に出す**（ページが先だと `getQuoteForOrder` が無く、リンクの画面が「読み込めませんでした」になる。メールは Functions を出すまでアドレスを載せないので、順序を守れば事業所に壊れたアドレスは届かない）
+
+## §C27 新規の受付通知に、伺える地域のスタッフを @メンション（2026-12-04・ブランチ `feat/area-mention`）
+
+- 次田さん決定（12/04）: §C25 の `users.serviceAreas` を使い、LP からの**新しい案件**の受付通知（【新規】【新規・ご発注】）の末尾に1行足す。
+  `📍 この地域（大阪府）に伺える方: <users/…> <users/…> ほか3名`
+- 対象: その県を選んでいて、有効（`active === true`）でロールが admin／staff／未設定の人。練習生・閲覧のみ・倉庫・無効は外す（`roleAllows(user,"editor")` と同じ考え方）。Chat ID（`chatUserId`）が無い人は「名前さん」
+- 並びはメール順・最大10人、超えた分は「ほか◯名」。該当者がいなければ行ごと出さない（今までどおりの投稿）
+- 読み方: `users` を `serviceAreas array-contains <県>` で引く（単一項目なので複合インデックス不要）。読めなかったら空文字で、通知そのものは送る
+- 対象外（変えていない）: 既存案件への追記【追記】・見積もり作成の通知（既定オフ）・担当決定【担当】・受注後の通知（業務通知）・今日の対応
+- コード: `functions/notify-text.mjs` の `canTakeArea`・`areaMentionLine`／`functions/index.js` の `areaMentionFor`（webhookLpInquiry の新規案件の通知だけ）。テスト `scripts/test-notify-text.mjs`
