@@ -2,6 +2,28 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
+  <!-- 見積書メールの発注のアドレス（#order=<見積もりID>.<鍵>・2026-12-04）: 鍵があれば発注できるので、アクセス解析（下の Clarity・GA4）が
+       ページのアドレスを読む前に、ここで値を取り出してアドレスから消す。旧形式の ?order= も同じく消す。値は sessionStorage に置き、
+       読み込み直し（reload）のときだけ使う（同じタブで普通に見積もりページを開いたときは使わない）。この script は必ず解析のタグより前に置く -->
+  <script>
+    (function () {
+      try {
+        var K = "kjkOrderLink", h = location.hash || "", s = location.search || "";
+        var m = /^#(?:.*&)?order=([^&]*)/.exec(h) || /[?&]order=([^&#]*)/.exec(s);
+        if (m) {
+          var q = s.replace(/([?&])order=[^&#]*(&|$)/, function (_, a, b) { return b ? a : ""; });
+          history.replaceState(null, "", location.pathname + (q === "?" ? "" : q));
+          window.__KJK_ORDER_PARAM = m[1];
+          try { sessionStorage.setItem(K, m[1]); } catch (e) { /* 保存できなくても続ける */ }
+        } else {
+          var nav = (performance.getEntriesByType && performance.getEntriesByType("navigation")[0]) || {};
+          var saved = null;
+          try { saved = sessionStorage.getItem(K); if (nav.type !== "reload") sessionStorage.removeItem(K); } catch (e) { saved = null; }
+          if (saved && nav.type === "reload") window.__KJK_ORDER_PARAM = saved;
+        }
+      } catch (e) { /* 取り出せなくても通常の見積もりページとして動く */ }
+    })();
+  </script>
   <!-- Microsoft Clarity -->
   <script type="text/javascript">
     (function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y)})(window,document,"clarity","script","wax7x03bg8");
@@ -337,7 +359,7 @@
       .oc-row { flex-direction: column; gap: 0; }
       .oc-k { width: auto; }
     }
-    /* 見積書メールのリンクから開いたとき（?order=…・2026-12-04）: 入力欄とプレビューを出さず、見積もりの内容と発注の入口だけを出す */
+    /* 見積書メールのリンクから開いたとき（#order=…・2026-12-04）: 入力欄とプレビューを出さず、見積もりの内容と発注の入口だけを出す */
     body.link-order-mode .app-body, body.link-order-mode .app-header-actions { display: none !important; }
     .link-order { max-width: 720px; margin: 20px auto 40px; padding: 0 14px; }
     .link-order-card { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 18px 18px 16px; color: var(--text); }
@@ -783,7 +805,7 @@
   </div>
 </header>
 
-<!-- 見積書メールのリンク（?order=…）から開いたときだけ JS が出す（2026-12-04）。通常の見積もりページでは hidden のまま -->
+<!-- 見積書メールのリンク（#order=…）から開いたときだけ JS が出す（2026-12-04）。通常の見積もりページでは hidden のまま -->
 <section class="link-order" id="linkOrder" hidden aria-live="polite">
   <div class="link-order-card">
     <h1 class="link-order-title" id="linkOrderTitle"></h1>
@@ -1179,7 +1201,7 @@
   const LEAD_TOKEN_URL = 'https://firestore.googleapis.com/v1/projects/kjk-tadakayo/databases/(default)/documents/leadTokens/';
   const ACCEPT_QUOTE_URL = 'https://asia-northeast1-kjk-tadakayo.cloudfunctions.net/acceptQuote';
   const GET_QUOTE_FOR_ORDER_URL = 'https://asia-northeast1-kjk-tadakayo.cloudfunctions.net/getQuoteForOrder';
-  // 見積書メールのリンク（?order=…）から開いたとき（2026-12-04）: { pairs:[{quoteId,quoteToken}], entries:[承諾書に焼き込む形] }。
+  // 見積書メールのリンク（#order=…）から開いたとき（2026-12-04）: { pairs:[{quoteId,quoteToken}], entries:[承諾書に焼き込む形] }。
   // null のあいだは、ページは今までどおり（入力欄から見積もりを作る）。
   let linkOrder = null;
 
@@ -1543,8 +1565,8 @@
     render();
     // 問い合わせからの引き継ぎ（事業所1へ）。入力が入ると updateLock が走るので最後に呼ぶ
     loadLeadToken().finally(() => { render(); updateLock(); });
-    // 見積書メールのリンク（?order=…）から開いたら、入力欄を隠して、そのお見積もりの発注の画面にする（2026-12-04）
-    if (/[?&]order=/.test(location.search)) startLinkOrder();
+    // 見積書メールのリンク（#order=…）から開いたら、入力欄を隠して、そのお見積もりの発注の画面にする（2026-12-04）
+    if (window.__KJK_ORDER_PARAM != null) startLinkOrder();
   });
 
   function setDates() {
@@ -2179,7 +2201,7 @@
     }
   }
 
-  /* ──────── 見積書メールのリンクから発注する（?order=…・2026-12-04）──────── */
+  /* ──────── 見積書メールのリンクから発注する（#order=…・2026-12-04）──────── */
   // スタッフが CRM で作った見積もりにも、事業所がオンラインで承諾書に同意して発注できるようにする。
   // 見積もりの内容と承諾書の条文はサーバー（getQuoteForOrder）が返したものをそのまま出す（ページで計算しない・条文の写しを置かない）。
   // 送り先は今までと同じ acceptQuote（承諾書の道）。同意できるかの最終判断は acceptQuote のトランザクションの中。
@@ -2193,7 +2215,7 @@
     document.body.classList.add('link-order-mode');
     document.getElementById('linkOrder').hidden = false;
     document.getElementById('linkOrderTitle').textContent = L.title;
-    const pairs = OrderConsentPage.parseOrderParam(location.search);
+    const pairs = OrderConsentPage.parseOrderParam(window.__KJK_ORDER_PARAM);
     if (!pairs) { linkOrderMsg('error', OrderConsentPage.linkStateText('invalid_quotes')); return; }
     linkOrderMsg('info', L.loading);
     let data = null, status = 0;

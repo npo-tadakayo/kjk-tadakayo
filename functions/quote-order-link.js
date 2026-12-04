@@ -4,8 +4,9 @@
 //   （staffCreateQuote・reviseQuote・setQuoteDiscount）をメールで送ると、事業所はオンラインで承諾する方法が無かった
 //   （見積もりページ mitsumori.html の同意の道は、そのページで見積もりを作った人にしか開かない）。
 // 仕組み: 見積もりの ID と accessToken（webhookMitsumori・staffCreateQuote・reviseQuote が作る 128bit の鍵）を入れたアドレス
-//   https://kjk.tadakayo.jp/mitsumori.html?order=<見積もりID>.<鍵>[-<見積もりID>.<鍵>…]
-//   を見積書メールに載せる。ページはこのアドレスで開くと、入力欄を出さずに、サーバー（getQuoteForOrder）が返した見積もりの内容と
+//   https://kjk.tadakayo.jp/mitsumori.html#order=<見積もりID>.<鍵>[-<見積もりID>.<鍵>…]
+//   を見積書メールに載せる。鍵があれば発注できるので、クエリ（?）ではなくフラグメント（#）に置く: サーバーのログ・Referer に乗らず、
+//   ページは head の先頭の script で、アクセス解析のタグより前に値を取り出してアドレスから消す（2026-12-04 独立レビュー 高）。ページはこのアドレスで開くと、入力欄を出さずに、サーバー（getQuoteForOrder）が返した見積もりの内容と
 //   承諾書の条文（functions/consent-document.js の正本）だけを出し、既存の acceptQuote（承諾書の道）へ送る。新しい同意の仕組みは作らない。
 // 同意を受けてよいかは、acceptQuote の承諾書の道と同じ判定（accept-rules.js の checkOrderConsent・method "web_order"）を使う。
 //   ここで「受けられる」と言っても、本当に受注確定にするかは acceptQuote のトランザクションの中でもう一度確かめる。
@@ -62,7 +63,7 @@ function parseQuoteOrderParam(s) {
 function quoteOrderLinkUrl(base, pairs) {
   const param = quoteOrderParam(pairs);
   if (!param) return "";
-  return `${String(base || "").replace(/\/+$/, "")}/mitsumori.html?order=${param}`;
+  return `${String(base || "").replace(/\/+$/, "")}/mitsumori.html#order=${param}`;
 }
 
 /**

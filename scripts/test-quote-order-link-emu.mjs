@@ -117,7 +117,7 @@ function mailText(raw) {
   return all;
 }
 const lastText = () => mailText(sentMails[sentMails.length - 1] || "");
-const linkOf = (text) => { const m = /https:\/\/kjk\.tadakayo\.jp\/mitsumori\.html\?order=([A-Za-z0-9.\-]+)/.exec(text); return m ? m[1] : ""; };
+const linkOf = (text) => { const m = /https:\/\/kjk\.tadakayo\.jp\/mitsumori\.html#order=([A-Za-z0-9.\-]+)/.exec(text); return m ? m[1] : ""; };
 const pairsOf = (text) => OrderLink.parseQuoteOrderParam(linkOf(text));
 const PDF64 = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n", "latin1").toString("base64");
 const DELIVERY = { company: "テスト法人", officeName: "事業所", postalCode: "100-0001", address: "東京都千代田区1-1", contactName: "担当", phone: "0300000000" };

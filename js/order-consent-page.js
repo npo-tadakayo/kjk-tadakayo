@@ -91,15 +91,16 @@
         : "見積書の内容（品目・台数・金額）を変える場合は、「やめる」を押して、お見積もりの入力欄で選び直してください（新しい版のお見積書になります）。") + "</div>";
   }
 
-  // ===== 見積書メールのリンクから開いたとき（mitsumori.html?order=…・2026-12-04）=====
+  // ===== 見積書メールのリンクから開いたとき（mitsumori.html#order=…・2026-12-04）=====
   // サーバーの functions/quote-order-link.js と同じ規則（テストで照合）。見積もりIDは英数字、鍵は16進32文字、"." でつなぎ "-" で区切る
   var MAX_LINK_QUOTES = 20;
-  /** location.search から order= を読む。無い・形が違えば null */
-  function parseOrderParam(search) {
-    var m = /[?&]order=([^&#]*)/.exec(String(search || ""));
-    if (!m) return null;
+  /**
+   * order= の値（mitsumori.html の head の script が #order= ／旧 ?order= から取り出した、デコード前の文字列）を読む。形が違えば null
+   */
+  function parseOrderParam(raw) {
+    if (raw == null) return null;
     var v;
-    try { v = decodeURIComponent(m[1]).trim(); } catch (e) { return null; }
+    try { v = decodeURIComponent(String(raw)).trim(); } catch (e) { return null; }
     if (!v || v.length > 2000) return null;
     var parts = v.split("-");
     if (parts.length > MAX_LINK_QUOTES) return null;
@@ -122,8 +123,8 @@
     paperNote: "紙の承諾書でのご発注をご希望の場合も、お見積書のメールにご返信ください。",
     doneEmail: "ご登録のメールアドレス",
   };
-  // 新しい連絡先（電話番号・アドレス）は書かない（ページの他のエラーと同じ）
-  var LINK_CONTACT = "お手数ですが、お見積書のメールにご返信いただくか、お電話でご連絡ください。";
+  // 電話はサポートデスクの番号だけ（タダカヨが対外的に書く番号はこれだけ・2026-11-16 決定）
+  var LINK_CONTACT = "お手数ですが、お見積書のメールにご返信いただくか、お電話（NPO法人タダカヨ 介護情報基盤伴走支援サポートデスク 050-8894-9502）でご連絡ください。";
 
   /**
    * リンクから開いたときに、発注を受けられない理由の文（サーバー getQuoteForOrder の code・acceptQuote の断りの code）。

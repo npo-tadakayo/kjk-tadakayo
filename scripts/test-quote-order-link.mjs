@@ -3,11 +3,13 @@
 //   ②判定: checkQuoteOrderLink（スイッチ・申込済み・古い版・期限切れ・案件なし・まとめ）＝ acceptQuote の承諾書の道と同じ規則
 //   ③メール文: スイッチがオフ（アドレスなし）は今までの文面と一字一句同じ。オンはアドレス・有効期限・紙の承諾書の案内
 //   ④公開ページの文: リンクから開いたときの断りの文は事業所向け（職員向けの言い回し・新しい連絡先を書かない）
+//   ⑥解析: 鍵（#order= と旧形式 ?order=）を Clarity・GA4 より前に取り出してアドレスから消す
 //   ⑤結線: 見積書のメールを送る全部の場所でアドレスを判定して渡す・getQuoteForOrder の本人確認とスイッチ・mitsumori.html の入口
 // 依存なし（Firestore は使わない。エミュレータでの通しは scripts/test-quote-order-link-emu.mjs）。
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
@@ -22,11 +24,11 @@ const t = (name, fn) => { try { fn(); n++; } catch (e) { console.error(`NG ${nam
 const TOK = "0123456789abcdef0123456789abcdef", TOK2 = "fedcba9876543210fedcba9876543210";
 
 // ===== ① アドレス =====
-t("アドレス: 1件・まとめの形（/mitsumori.html?order=ID.鍵[-ID.鍵]）", () => {
+t("アドレス: 1件・まとめの形（/mitsumori.html#order=ID.鍵[-ID.鍵]）＝鍵はフラグメント（サーバー・リファラーに出ない）", () => {
   assert.equal(L.quoteOrderLinkUrl("https://kjk.tadakayo.jp/", [{ quoteId: "AbC123", quoteToken: TOK }]),
-    `https://kjk.tadakayo.jp/mitsumori.html?order=AbC123.${TOK}`);
+    `https://kjk.tadakayo.jp/mitsumori.html#order=AbC123.${TOK}`);
   assert.equal(L.quoteOrderLinkUrl(L.LP_BASE_URL, [{ quoteId: "q1", quoteToken: TOK }, { quoteId: "q2", quoteToken: TOK2 }]),
-    `https://kjk.tadakayo.jp/mitsumori.html?order=q1.${TOK}-q2.${TOK2}`);
+    `https://kjk.tadakayo.jp/mitsumori.html#order=q1.${TOK}-q2.${TOK2}`);
   assert.equal(L.LP_BASE_URL, "https://kjk.tadakayo.jp");
 });
 t("アドレス: 形が違う・空・重複・多すぎは作らない（\"\"）", () => {
@@ -40,25 +42,24 @@ t("アドレス: サーバーの読み方とページの読み方が同じ（往
   const ok = [[{ quoteId: "AbC123", quoteToken: TOK }], [{ quoteId: "q1", quoteToken: TOK }, { quoteId: "q2", quoteToken: TOK2 }]];
   for (const pairs of ok) {
     const url = L.quoteOrderLinkUrl(L.LP_BASE_URL, pairs);
-    const search = url.slice(url.indexOf("?"));
-    assert.deepEqual(P.parseOrderParam(search), pairs);
-    assert.deepEqual(L.parseQuoteOrderParam(search.replace("?order=", "")), pairs);
-    assert.deepEqual(P.parseOrderParam("?t=abc&intent=order&" + search.slice(1) + "#x"), pairs, "ほかのパラメータと並んでも読める");
+    const raw = url.split("#order=")[1];
+    assert.deepEqual(P.parseOrderParam(raw), pairs);
+    assert.deepEqual(L.parseQuoteOrderParam(raw), pairs);
+    assert.deepEqual(P.parseOrderParam(encodeURIComponent(raw)), pairs, "符号化されていても読める");
   }
-  const bad = ["", "?order=", "?order=q1", `?order=q1.${TOK}-q1.${TOK2}`, `?order=q1.${TOK}-`, `?order=q_1.${TOK}`, `?order=q1.${TOK}x`,
-    `?order=q1.${TOK.slice(1)}`, `?order=${encodeURIComponent("<script>")}`, `?order=%E0%A4%A`, "?t=" + TOK,
-    "?order=" + Array.from({ length: 21 }, (_, i) => `q${i}.${TOK}`).join("-")];
-  for (const s of bad) {
-    assert.equal(P.parseOrderParam(s), null, s);
-    const v = /[?&]order=([^&#]*)/.exec(s);
-    if (v) { let d = null; try { d = decodeURIComponent(v[1]); } catch { d = "\u0000"; } assert.equal(L.parseQuoteOrderParam(d), null, s); }
+  const bad = ["", null, undefined, "q1", `q1.${TOK}-q1.${TOK2}`, `q1.${TOK}-`, `q_1.${TOK}`, `q1.${TOK}x`,
+    `q1.${TOK.slice(1)}`, encodeURIComponent("<script>"), "%E0%A4%A", "t=" + TOK,
+    Array.from({ length: 21 }, (_, i) => `q${i}.${TOK}`).join("-")];
+  for (const v of bad) {
+    assert.equal(P.parseOrderParam(v), null, String(v));
+    if (typeof v === "string") { let d = null; try { d = decodeURIComponent(v); } catch { d = "\u0000"; } assert.equal(L.parseQuoteOrderParam(d), null, v); }
   }
   assert.equal(P.MAX_LINK_QUOTES, L.MAX_LINK_QUOTES);
 });
 t("アドレス: 既存のパラメータ（?t= 継続・?intent=order）と名前が重ならない", () => {
   const h = read("mitsumori.html");
   assert.match(h, /get\('t'\)/); assert.match(h, /get\('intent'\) === 'order'/);
-  assert.ok(!/get\('order'\)/.test(h), "order= は parseOrderParam だけが読む");
+  assert.ok(!/get\('order'\)/.test(h), "order= は先頭の取り出しの script と parseOrderParam だけが読む");
 });
 
 // ===== ② 判定 =====
@@ -146,7 +147,8 @@ t("公開ページ: リンクの断りの文は事業所向け・新しい連絡
   for (const c of codes) {
     const s = P.linkStateText(c);
     assert.ok(s && !staffy.test(s), c + ": " + s);
-    assert.ok(!/@|\d{2,4}-\d{2,4}-\d{3,4}/.test(s), c);
+    assert.ok(!/@/.test(s), c);
+    for (const tel of s.match(/\d{2,4}-\d{2,4}-\d{3,4}/g) || []) assert.equal(tel, "050-8894-9502", c + ": 電話はサポートデスクだけ");
     seen.add(s);
   }
   assert.ok(seen.size >= 7, "理由ごとに文が違う");
@@ -202,9 +204,10 @@ t("結線: getQuoteForOrder（本人確認は accessToken・スイッチがオ�
   assert.ok(!/accessToken[^!=]*[,}]\s*$/m.test(g.slice(g.indexOf("const shown"))), "鍵を応答に入れない");
   assert.ok(!/contactEmail|contactName/.test(g), "連絡先を応答に入れない");
 });
-t("結線: mitsumori.html（?order= のときだけリンクの画面・発注は acceptQuote の承諾書の道・同意の印を送る）", () => {
+t("結線: mitsumori.html（#order= のときだけリンクの画面・発注は acceptQuote の承諾書の道・同意の印を送る）", () => {
   const h = read("mitsumori.html");
-  assert.match(h, /if \(\/\[\?&\]order=\/\.test\(location\.search\)\) startLinkOrder\(\);/);
+  assert.match(h, /if \(window\.__KJK_ORDER_PARAM != null\) startLinkOrder\(\);/);
+  assert.match(h, /OrderConsentPage\.parseOrderParam\(window\.__KJK_ORDER_PARAM\)/);
   assert.match(h, /if \(linkOrder\) \{ await submitLinkOrder\(\); return; \}/);
   const s = h.slice(h.indexOf("async function submitLinkOrder("), h.indexOf("/* ──────── 見積書の発行"));
   assert.match(s, /body\.consent = OrderConsentPage\.consentPayload\(orderConsent\.document\);/);
@@ -215,6 +218,65 @@ t("結線: mitsumori.html（?order= のときだけリンクの画面・発注�
   assert.match(h, /const GET_QUOTE_FOR_ORDER_URL = 'https:\/\/asia-northeast1-kjk-tadakayo\.cloudfunctions\.net\/getQuoteForOrder';/);
   assert.match(h, /body\.link-order-mode \.app-body, body\.link-order-mode \.app-header-actions \{ display: none !important; \}/);
   assert.match(h, /<section class="link-order" id="linkOrder" hidden/);
+});
+
+// ===== ⑥ 鍵をアクセス解析に渡さない（2026-12-04 レビュー指摘） =====
+const headScript = (() => {
+  const h = read("mitsumori.html");
+  const i = h.indexOf("kjkOrderLink");
+  const a = h.lastIndexOf("<script>", i), b = h.indexOf("</script>", i);
+  return { h, a, code: h.slice(a + "<script>".length, b) };
+})();
+t("解析: 鍵の取り出しの script は Clarity・GA4 より前（<head> の先頭）", () => {
+  const { h, a } = headScript;
+  const clarity = h.indexOf("<!-- Microsoft Clarity -->"), ga = h.indexOf("googletagmanager.com/gtag");
+  assert.ok(a > 0 && clarity > a && ga > a, "取り出し → Clarity → GA4 の順");
+  assert.equal(h.indexOf("<script"), a, "ページで最初の script");
+  assert.ok(a < h.indexOf("</head>"));
+  const fj = JSON.parse(read("firebase.json"));
+  const csps = JSON.stringify(fj).match(/script-src [^;]*/g) || [];
+  assert.ok(csps.length > 0 && csps.every((c) => c.includes("'unsafe-inline'")), "CSP（firebase.json）がインラインの script を許す");
+});
+function runHead({ pathname = "/mitsumori.html", search = "", hash = "", navType = "navigate", stored = null } = {}) {
+  const calls = [], store = new Map(stored == null ? [] : [["kjkOrderLink", stored]]);
+  const ctx = {
+    location: { pathname, search, hash },
+    history: { replaceState: (_s, _t, url) => calls.push(url) },
+    sessionStorage: { getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+    performance: { getEntriesByType: () => [{ type: navType }] },
+  };
+  ctx.window = ctx;
+  vm.runInNewContext(headScript.code, ctx);
+  return { param: ctx.__KJK_ORDER_PARAM, calls, store };
+}
+t("解析: #order= の値を取り出し、アドレスからフラグメントごと消す", () => {
+  const v = `q1.${TOK}-q2.${TOK2}`;
+  const r = runHead({ hash: "#order=" + v });
+  assert.equal(r.param, v);
+  assert.deepEqual(r.calls, ["/mitsumori.html"]);
+  assert.equal(r.store.get("kjkOrderLink"), v);
+});
+t("解析: 旧形式 ?order= も消す・ほかのパラメータ（?t= など）は残す", () => {
+  const v = `q1.${TOK}`;
+  const cases = [["?order=" + v, "/mitsumori.html"], ["?t=1&order=" + v, "/mitsumori.html?t=1"], ["?order=" + v + "&t=1", "/mitsumori.html?t=1"],
+    ["?a=1&order=" + v + "&b=2", "/mitsumori.html?a=1&b=2"]];
+  for (const [search, want] of cases) {
+    const r = runHead({ search });
+    assert.equal(r.param, v, search);
+    assert.deepEqual(r.calls, [want], search);
+    assert.ok(!/order=|#/.test(r.calls[0]), search);
+  }
+  const both = runHead({ search: "?t=1", hash: "#order=" + v });
+  assert.equal(both.param, v); assert.deepEqual(both.calls, ["/mitsumori.html?t=1"]);
+});
+t("解析: order が無いときはアドレスを触らない・読み込み直しのときだけ保存した値を使う", () => {
+  const none = runHead({ search: "?t=abc" });
+  assert.equal(none.param, undefined); assert.deepEqual(none.calls, []);
+  const v = `q1.${TOK}`;
+  const reload = runHead({ navType: "reload", stored: v });
+  assert.equal(reload.param, v); assert.equal(reload.store.get("kjkOrderLink"), v, "続けて読み込み直しても使える");
+  const fresh = runHead({ navType: "navigate", stored: v });
+  assert.equal(fresh.param, undefined, "普通に開き直したら使わない"); assert.equal(fresh.store.has("kjkOrderLink"), false, "そして消す");
 });
 
 console.log(`OK test-quote-order-link: ${n} 件合格`);
