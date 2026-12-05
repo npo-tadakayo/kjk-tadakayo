@@ -1905,7 +1905,7 @@ const MAX_ACCEPT_QUOTES = 20;
 
 // ===== Web の申込を承諾書の同意で受ける（承諾書のサイン＝発注 第2段・2026-11-12）=====
 // acceptQuote が、設定 appConfig/settings.orderByConsent がオンのときだけ呼ぶ（オフのときは下の従来の道のまま）。
-// 入力は従来の申込（1件 quoteId/quoteToken・まとめ quotes[]）に consent:{agreed:true, version:"1.2"} を足したもの。
+// 入力は従来の申込（1件 quoteId/quoteToken・まとめ quotes[]）に consent:{agreed:true, version:"1.3"} を足したもの。
 // 承諾書の記録（consentRequests/{128bit}・kind:"order"・signed.method "web_order"・署名者名・サーバー時刻・userAgent）と
 // 受注確定（見積もり accepted・acceptedVia consent_web・出荷の下書き・状態3・受注日）を1つのトランザクションで作る。
 // まとめ見積もりも承諾書1件・全事業所を一度に（1件でも通らなければ、どれも入らない）。見積もりが発行中・最新版・期限内であることは

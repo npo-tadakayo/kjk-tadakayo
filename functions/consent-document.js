@@ -9,6 +9,8 @@
 //   v1.2 … 発注書を兼ねる承諾書（題名・§6・§7 の書面の扱いの1文・同意文が v1.1 と違う。§7 は紙の発注では署名済みの紙を当法人が受け取るため・2026-11-12 司令塔判断）。⚠️ 条文は法人の決定待ち（設計書 §5・発4）
 //   v1.3 … v1.2 と同じ文面で、発行者の連絡先の電話だけを 050-1808-2999 → 050-8894-9502（サポートデスク）に替えた（2026-11-16 次田さん決定）。
 //          受付時間（平日10:00〜17:00）の記載は変えていない。v1.2 で署名済みの記録は発行時の文面（v1.2）のまま
+//   v1.1.1 … 伴走支援だけの承諾書の現行。v1.1 と同じ文面で、発行者の連絡先の電話だけを 050-1808-2999 → 050-8894-9502 に替えた
+//          （2026-12-05 次田さん決定・v1.3 と同じ理由）。v1.1 で発行・署名済みの依頼は発行時の文面（v1.1）のまま
 "use strict";
 
 const CONSENT_V1_1 = {
@@ -287,8 +289,15 @@ const CONSENT_V1_3 = {
     "電話 050-8894-9502（平日10:00〜17:00）／メール info@tadakayo.jp",
 };
 
-// 発注の承諾書（kind:"order"）に焼き込む版 ／ 伴走支援だけの承諾書（従来どおり）に焼き込む版
-const ORDER_CONSENT_DOCUMENT = CONSENT_V1_3;
-const SUPPORT_CONSENT_DOCUMENT = CONSENT_V1_1;
+// v1.1.1: v1.1 の電話だけを替えた版（ほかは一字一句 v1.1 と同じ。test-order-consent.mjs が確かめる）
+const CONSENT_V1_1_1 = {
+  ...CONSENT_V1_1,
+  version: "1.1.1",
+  issuer_detail: CONSENT_V1_1.issuer_detail.replace("電話 050-1808-2999", "電話 050-8894-9502"),
+};
 
-module.exports = { CONSENT_V1_1, CONSENT_V1_2, CONSENT_V1_3, ORDER_CONSENT_DOCUMENT, SUPPORT_CONSENT_DOCUMENT };
+// 発注の承諾書（kind:"order"）に焼き込む版 ／ 伴走支援だけの承諾書に焼き込む版
+const ORDER_CONSENT_DOCUMENT = CONSENT_V1_3;
+const SUPPORT_CONSENT_DOCUMENT = CONSENT_V1_1_1;
+
+module.exports = { CONSENT_V1_1, CONSENT_V1_1_1, CONSENT_V1_2, CONSENT_V1_3, ORDER_CONSENT_DOCUMENT, SUPPORT_CONSENT_DOCUMENT };

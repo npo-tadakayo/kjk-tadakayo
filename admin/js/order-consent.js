@@ -198,7 +198,7 @@ export function itemsText(items, nameOf = (sku) => PRODUCT_NAMES[sku] || sku) {
 /**
  * 印刷用の承諾書の HTML（新しいタブに書き込む。外部の読み込みなし）。
  * @param {object} p
- * @param {object} p.document  条文（admin/js/consent-document.js の CONSENT_DOCUMENT＝v1.2）
+ * @param {object} p.document  条文（admin/js/consent-document.js の CONSENT_DOCUMENT＝現行の版）
  * @param {object[]} p.quotes  見積もり（_id または id・estNo・version・officeName・corpName・items・amounts・validUntil）
  * @param {string} [p.printedYmd]
  * @param {(sku:string)=>string} [p.nameOf]

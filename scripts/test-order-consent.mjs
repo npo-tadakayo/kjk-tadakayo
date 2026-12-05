@@ -2,7 +2,7 @@
 // 設計: 06_介護情報基盤事業/docs/改善1_承諾書で発注_設計書_20261112.md
 //   ①条文: サーバーの正本（functions/consent-document.js）と画面の写し（admin/js/consent-document.js）が一字一句同じ。
 //          現行は v1.3（2026-11-16 連絡先の電話をサポートデスクに）。v1.2 も凍結庫にそのまま。
-//          v1.1 は凍結庫にそのまま（今まで現行だった文面と同じ）。伴走支援だけの承諾書は v1.1 のまま
+//          v1.1 は凍結庫にそのまま（今まで現行だった文面と同じ）。伴走支援だけの承諾書は v1.1.1（v1.1 の電話だけを替えた版・2026-12-05）
 //   ②判定の純粋関数（functions/accept-rules.js）の単体テスト
 //   ③練習モード用の写し（admin/js/order-consent-rules.js）が正本と同じ結果・同じ本文
 //   ④画面の判定（admin/js/order-consent.js・constants.js の nextActionFor・record-gaps.js）。スイッチが切れていれば今までどおり
@@ -55,12 +55,27 @@ t("条文 v1.3: v1.2 から変えたのは版と、連絡先の電話番号だ�
   assert.deepStrictEqual({ ...plain(b), version: a.version, issuer_detail: a.issuer_detail }, plain(a));
   assert.ok(!new RegExp("特定非営利活動法人" + "タダカヨ").test(JSON.stringify(b)), "法人名は NPO法人タダカヨ");
 });
-t("条文 v1.1: サーバーの写しと画面の凍結庫が一字一句同じ・伴走支援だけの承諾書は v1.1", () => {
+t("条文 v1.1: サーバーの写しと画面の凍結庫が一字一句同じ（過去版として引ける・凍結した文面は書き換えない）", () => {
   const v11 = AD.CONSENT_ARCHIVE.find((d) => d.version === "1.1");
   assert.deepStrictEqual(plain(v11), plain(CD.CONSENT_V1_1));
-  assert.equal(AD.SUPPORT_CONSENT_DOCUMENT, v11);
-  assert.equal(CD.SUPPORT_CONSENT_DOCUMENT, CD.CONSENT_V1_1);
+  assert.match(v11.issuer_detail, /電話 050-1808-2999（平日10:00〜17:00）/);
   assert.deepEqual(AD.CONSENT_ARCHIVE.map((d) => d.version), ["1.2", "1.1", "1.0"]);
+  const parsed = AD.parseEmbeddedDocument(plain(CD.CONSENT_V1_1)); // v1.1 で署名済みの記録はそのまま読める
+  assert.equal(parsed.version, "1.1");
+  assert.equal(parsed.issuer_detail, CD.CONSENT_V1_1.issuer_detail);
+});
+t("条文 v1.1.1（伴走支援だけの承諾書の現行）: サーバーと画面が一字一句同じ・v1.1 から変えたのは版と電話だけ", () => {
+  const a = CD.CONSENT_V1_1, b = CD.CONSENT_V1_1_1;
+  assert.deepStrictEqual(plain(AD.SUPPORT_CONSENT_DOCUMENT), plain(b));
+  assert.equal(CD.SUPPORT_CONSENT_DOCUMENT, b);
+  assert.equal(b.version, "1.1.1");
+  assert.equal(b.issuer_detail, a.issuer_detail.replace("電話 050-1808-2999", "電話 050-8894-9502"));
+  assert.match(b.issuer_detail, /電話 050-8894-9502（平日10:00〜17:00）／メール info@tadakayo\.jp$/);
+  assert.ok(!JSON.stringify(b).includes("050-1808-2999"), "伴走支援だけの承諾書に旧番号が残っている");
+  assert.deepStrictEqual({ ...plain(b), version: a.version, issuer_detail: a.issuer_detail }, plain(a));
+  assert.ok(!AD.CONSENT_ARCHIVE.some((d) => d.version === "1.1.1"), "現行の版を凍結庫に入れない");
+  assert.ok(!new RegExp("特定非営利活動法人" + "タダカヨ").test(JSON.stringify(b)), "法人名は NPO法人タダカヨ");
+  assert.equal(AD.parseEmbeddedDocument(plain(b)).version, "1.1.1"); // 焼き込んだ後に読み戻せる
 });
 t("条文 v1.1 は今まで（main）の現行の文面と同じ（凍結）", () => {
   // git が使えない環境では飛ばさずに失敗させない（ソースから main の文面を読む）
@@ -431,7 +446,7 @@ t("画面: スイッチが切れていれば従来のボタン・選択肢のま
   assert.match(kb, /blockedStatusOptions\(\{ from: c\.status, orderByConsent: orderOn\(\), isAdmin: isAdminUser, caseData: c \}\)/);
   assert.match(cd, /blockedStatusOptions\(\{ from: c\?\.status, orderByConsent: orderOn\(\), isAdmin, caseData: c \}\)/);
   const ca = read("admin/js/consent-admin.js");
-  assert.match(ca, /import \{ SUPPORT_CONSENT_DOCUMENT as CONSENT_DOCUMENT \} from "\/js\/consent-document\.js";/); // 伴走支援だけの承諾書は v1.1 のまま
+  assert.match(ca, /import \{ SUPPORT_CONSENT_DOCUMENT as CONSENT_DOCUMENT \} from "\/js\/consent-document\.js";/); // 伴走支援だけの承諾書は SUPPORT_CONSENT_DOCUMENT（v1.1.1）
 });
 t("練習DBへ写す設定に orderByConsent を入れない（本番のスイッチを練習へ持ち込まない）", () => {
   const seed = read("functions/practice-seed.js");
