@@ -58,7 +58,8 @@ let products = [];      // products コレクション全件（一度だけ取�
 let unsub = null;
 const sendingIds = new Set(); // 二重押し防止（再送中の quoteId）
 
-const PLAN_LABELS = { houmon: "訪問・通所・短期滞在系", kyojyu: "居住・入所系", other: "その他" };
+// PLAN_LABELS は service-types.js から import（#122 で import を足した際にここの重複宣言を消し忘れ、
+// SyntaxError で案件詳細ページ全体が止まっていた。2026-12-05 修正）
 
 const STATUS_META = {
   issued:     { label: "発行済み",     bg: "#E9EEF5", fg: "#2F5878" },
