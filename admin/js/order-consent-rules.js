@@ -228,7 +228,7 @@ function reviseConsentStale(kase, contentStale) {
 
 /**
  * Web の発注（見積もりページで承諾書に同意する・第2段）の入力の確認。acceptQuote がスイッチがオンのときだけ使う。
- * consent は {agreed:true, version:"1.2"}。画面に出した条文の版が、いまサーバーが焼き込む版（documentVersion）と違えば拒否する
+ * consent は {agreed:true, version:"1.3"}。画面に出した条文の版が、いまサーバーが焼き込む版（documentVersion）と違えば拒否する
  * （見せた文面と記録する文面が違う事故を防ぐ。ページを読み込み直してもらう）。文言は事業所に見せるもの。
  * @param {{consent:object, documentVersion:string, signedName:string}} p
  */

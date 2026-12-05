@@ -18,7 +18,7 @@ import {
   serverTimestamp,
 } from "/js/fs.js";
 import { isPracticeMode } from "/js/mode.js";
-// ここで発行する「伴走支援だけの承諾書」は v1.1 のまま（2026-11-12）。発注書を兼ねる v1.2 はサーバーが受注確定と同時に作る
+// ここで発行する「伴走支援だけの承諾書」は v1.1 の系統（2026-11-12。2026-12-05 から電話だけを替えた v1.1.1）。発注書を兼ねる v1.2 はサーバーが受注確定と同時に作る
 // （consentRequests の kind:"order"）。発注の承諾書がある案件では、このカードはその承諾書を「署名済み」として出す。
 import { SUPPORT_CONSENT_DOCUMENT as CONSENT_DOCUMENT } from "/js/consent-document.js";
 import { isOrderConsent, orderConsentLine, ORDER_RECEIVED_VIA, supportConsentBlocked,
