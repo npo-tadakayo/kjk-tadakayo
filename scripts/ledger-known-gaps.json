@@ -1,0 +1,15 @@
+{
+  "tax-floor-ship": { "zure": "M1/N4", "reason": "送料の税抜が四捨五入（600円→545円）。切り捨てなら546円" },
+  "tax-roundtrip-postage": { "zure": "M1/N4", "reason": "料金表43件中28件が 税抜→税込 で元の料金に戻らない（四捨五入のため）" },
+  "no-round-div-1_1": { "zure": "M1", "reason": "Math.round(x/1.1) が ship-fee-rules・simulator・supply に残っている", "max": 3 },
+  "prefecture-order": { "zure": "S1", "reason": "cases.js と schedule-core.js が都道府県を五十音順で並べている（公式順にする）" },
+  "new-user-trainee": { "zure": "P5", "reason": "ロールの既定値がまだ staff" },
+  "assignee-role-filter": { "zure": "P1", "reason": "担当営業の候補をロールで絞っていない（有効なユーザー全員が出る）" },
+  "cases-delete-admin": { "zure": "R1", "reason": "cases の個別ルールが無く、包括ルールで職員も削除できる" },
+  "snapshot-error-handler": { "zure": "W1", "reason": "cases.js・kanban.js の onSnapshot 4箇所にエラー用の引数が無い" },
+  "status-labels-single": { "zure": "M9", "reason": "report.js が STATUS_LABELS を独自に持っている" },
+  "simulator-no-price-literal": { "zure": "M3", "reason": "simulator.js に料金・上限額の直書きが残っている", "max": 5 },
+  "escape-fn-count": { "zure": "M7", "reason": "HTMLエスケープ関数がファイルごとに自前定義されている", "max": 47 },
+  "yen-fn-count": { "zure": "M5", "reason": "円の表示関数がファイルごとに自前定義されている", "max": 32 },
+  "partner-name-count": { "zure": "決定7", "reason": "「認定事業者」の呼び名が画面・書類に残っている（直すたびに max を下げる）", "max": 200 }
+}

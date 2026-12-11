@@ -1,0 +1,352 @@
+#!/usr/bin/env node
+// 「決め事がコードで守られているか」を CI で見張る（ラチェット方式）。
+//
+// 使い方（リポジトリ直下で）: node scripts/guard-ledger.mjs
+//   依存なし（fs・path・url だけ）。本番・エミュレータには繋がない。
+//
+// 判定（scripts/ledger-known-gaps.json に「今は崩れていてよいもの」を載せる）:
+//   ・既知でないチェックが失敗            → 赤（決め事が崩れた）
+//   ・既知のチェックが成功                → 赤（ズレが直った＝ledger-known-gaps.json から外す）
+//   ・件数型（count）は既知に max を持つ:  件数 > max は赤（増えた）／件数 < max も赤（max を下げる）／= は緑
+//     件数が 0 になったら既知から外す
+// 終了コード: 全部が PASS か既知 → 0 ／ 1つでも赤 → 1
+//
+// ズレID は docs/CRM_ズレ一覧.md の ID（この文書は別ブランチ）。
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const KNOWN_PATH = path.join(ROOT, "scripts", "ledger-known-gaps.json");
+const KNOWN = JSON.parse(fs.readFileSync(KNOWN_PATH, "utf8"));
+
+// ---------- ファイル走査の道具 ----------
+const TEXT_EXT = new Set([".js", ".mjs", ".html", ".json", ".css", ".md"]);
+const SKIP_DIR = new Set(["node_modules", ".git", "vendor"]);
+
+function walk(rel, exts = [".js", ".mjs"]) {
+  const out = [];
+  const abs = path.join(ROOT, rel);
+  if (!fs.existsSync(abs)) return out;
+  const rec = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (e.isDirectory()) { if (!SKIP_DIR.has(e.name)) rec(path.join(d, e.name)); }
+      else if (exts.includes(path.extname(e.name))) out.push(path.relative(ROOT, path.join(d, e.name)));
+    }
+  };
+  rec(abs);
+  return out;
+}
+function topFiles(exts) { // リポジトリ直下のファイルだけ（再帰しない）
+  return fs.readdirSync(ROOT, { withFileTypes: true })
+    .filter((e) => e.isFile() && exts.includes(path.extname(e.name))).map((e) => e.name);
+}
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+const lineOf = (src, idx) => src.slice(0, idx).split("\n").length;
+const codeFiles = () => [...walk("admin/js"), ...walk("js"), ...walk("functions")];
+
+/** ファイル群から正規表現（g）に合う箇所を集める: [{file,line,text}] */
+function grepFiles(files, re, { skipComment = false } = {}) {
+  const hits = [];
+  for (const f of files) {
+    const src = read(f);
+    const lines = src.split("\n");
+    lines.forEach((ln, i) => {
+      if (skipComment && ln.trim().startsWith("//")) return;
+      const m = ln.match(new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g"));
+      if (m) for (const x of m) hits.push({ file: f, line: i + 1, text: x });
+    });
+  }
+  return hits;
+}
+
+/**
+ * src[openIdx]（"("）から対応する ")" までを読み、引数（トップレベルのカンマ区切り）を返す。
+ * 文字列・テンプレートリテラル・コメント内の括弧は無視する。
+ */
+function callArgs(src, openIdx) {
+  const args = []; let depth = 0, start = openIdx + 1, i = openIdx;
+  const skipStr = (q) => { // 文字列の終わりまで進める（i は終わりの引用符の位置で止める）
+    for (i++; i < src.length; i++) {
+      if (src[i] === "\\") { i++; continue; }
+      if (q === "`" && src[i] === "$" && src[i + 1] === "{") { // テンプレート内の式
+        let d = 0;
+        for (i++; i < src.length; i++) {
+          if (src[i] === "{") d++;
+          else if (src[i] === "}") { d--; if (d === 0) break; }
+          else if (src[i] === '"' || src[i] === "'" || src[i] === "`") skipStr(src[i]);
+        }
+        continue;
+      }
+      if (src[i] === q) return;
+    }
+  };
+  for (; i < src.length; i++) {
+    const c = src[i];
+    if (c === '"' || c === "'" || c === "`") { skipStr(c); continue; }
+    if (c === "/" && src[i + 1] === "/") { while (i < src.length && src[i] !== "\n") i++; continue; }
+    if (c === "/" && src[i + 1] === "*") { i = src.indexOf("*/", i + 2); if (i < 0) break; i++; continue; }
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") {
+      depth--;
+      if (depth === 0) { const last = src.slice(start, i); if (last.trim()) args.push(last); return args; }
+    } else if (c === "," && depth === 1) { args.push(src.slice(start, i)); start = i + 1; }
+  }
+  return args;
+}
+/** src 中の `name(` 呼び出しをすべて拾う: [{idx,line,args}] */
+function findCalls(src, nameRe) {
+  const out = [];
+  const re = new RegExp(nameRe.source + "\\s*\\(", "g");
+  let m;
+  while ((m = re.exec(src))) {
+    const open = m.index + m[0].length - 1;
+    out.push({ idx: m.index, line: lineOf(src, m.index), args: callArgs(src, open) });
+  }
+  return out;
+}
+/** `function name(...) { ... }` の本体を取り出す（無ければ null） */
+function functionBody(src, name) {
+  const m = new RegExp(`function\\s+${name}\\s*\\(`).exec(src);
+  if (!m) return null;
+  const open = src.indexOf("{", src.indexOf(")", m.index));
+  let d = 0;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === "{") d++;
+    else if (src[i] === "}") { d--; if (d === 0) return { body: src.slice(open, i + 1), line: lineOf(src, m.index) }; }
+  }
+  return null;
+}
+const importMod = async (rel) => import(pathToFileURL(path.join(ROOT, rel)).href);
+
+// ---------- チェック定義 ----------
+// 返り値: bool型 → { ok, detail, hits }／ count型 → { count, hits }
+const checks = [];
+const bool = (id, zure, desc, run) => checks.push({ id, zure, desc, kind: "bool", run });
+const count = (id, zure, desc, run) => checks.push({ id, zure, desc, kind: "count", run });
+const at = (h) => `${h.file}:${h.line}`;
+
+// 決め事: 送料の税込→税抜は「消費税を切り捨て」（税抜＝税込−floor(税込×10/110)）。 ズレID: M1/N4
+// 緑にするには: ship-fee-rules.js の taxExclOf を、税込 − Math.floor(税込*10/110) に直す。
+// （ESM を import して実際に呼ぶ。import できなければ関数本体の正規表現で判定する）
+bool("tax-floor-ship", "M1/N4", "送料の税込→税抜は消費税を切り捨て（taxExclOf(600)=546）", async () => {
+  const f = "admin/js/ship-fee-rules.js";
+  try {
+    const m = await importMod(f);
+    const v = m.taxExclOf(600);
+    return { ok: v === 546, detail: `taxExclOf(600)=${v}（期待 546）`, hits: [{ file: f, line: lineOf(read(f), read(f).indexOf("export function taxExclOf")) }] };
+  } catch (e) {
+    // フォールバック: 本体が Math.floor を使い、Math.round(…/1.1) でないこと
+    const src = read(f); const fb = functionBody(src, "taxExclOf");
+    const ok = !!fb && /Math\.floor/.test(fb.body) && !/Math\.round/.test(fb.body);
+    return { ok, detail: `import 不可（${e.message.slice(0, 40)}）→正規表現で判定`, hits: fb ? [{ file: f, line: fb.line }] : [] };
+  }
+});
+
+// 決め事: 料金表の全料金 v は 税抜に直して税10%を足すと元に戻る（税込→税抜→税込の往復）。 ズレID: M1/N4
+// 緑にするには: taxExclOf を切り捨て方式に直す（tax-floor-ship と同じ直し）。
+bool("tax-roundtrip-postage", "M1/N4", "料金表（レターパック・ゆうパック）の全料金が 税込→税抜→税込 で元に戻る", async () => {
+  const f = "admin/js/supply-pricing.js";
+  const { taxExclOf } = await importMod("admin/js/ship-fee-rules.js");
+  const sp = await importMod(f);
+  const vals = [sp.LETTERPACK_FEE_DEF, ...Object.values(sp.YUPACK_ROWS_DEF || {}).flat()];
+  const bad = vals.filter((v) => { const t = taxExclOf(v); return t + Math.floor(t / 10) !== v; });
+  return { ok: bad.length === 0, detail: `${vals.length}件中 ${bad.length}件が戻らない${bad.length ? `（例 ${bad.slice(0, 3).join("・")}）` : ""}`, hits: [{ file: f, line: lineOf(read(f), read(f).indexOf("LETTERPACK_FEE_DEF")) }] };
+});
+
+// 決め事: 税抜への換算に Math.round(x/1.1) を使わない（切り捨てに統一）。 ズレID: M1
+// 緑にするには: Math.round(…/1.1) を税込−floor(税込*10/110) の共通関数に置き換え、件数を0にする。
+count("no-round-div-1_1", "M1", "Math.round( の中で /1.1 を使う箇所", async () => {
+  const hits = [];
+  for (const f of codeFiles()) {
+    const src = read(f);
+    for (const c of findCalls(src, /Math\.round/)) {
+      if (c.args.some((a) => /\/\s*1\.1(?![\d])/.test(a))) hits.push({ file: f, line: c.line });
+    }
+  }
+  return { count: hits.length, hits };
+});
+
+// 決め事: 都道府県の並びは localeCompare（五十音）でなく、北から南の公式順（area.js の PREFECTURES）。 ズレID: S1
+// 緑にするには: cases.js の都道府県リストと schedule-core.js の prefecturesOf を PREFECTURES の添字順で並べる。
+bool("prefecture-order", "S1", "都道府県の並びを localeCompare で決めていない（cases.js・schedule-core.js）", async () => {
+  const hits = [];
+  const f1 = "admin/js/cases.js"; const s1 = read(f1);
+  const re = /_area\?\.prefecture\)\s*\.filter\(Boolean\)\)\]([^;]*);/g; let m;
+  while ((m = re.exec(s1))) if (/localeCompare/.test(m[1])) hits.push({ file: f1, line: lineOf(s1, m.index) });
+  const f2 = "admin/js/schedule-core.js";
+  try {
+    const { prefecturesOf } = await importMod(f2);
+    const { PREFECTURES } = await importMod("admin/js/area.js");
+    const sample = [...PREFECTURES].reverse().slice(0, 12).map((prefecture) => ({ prefecture }));
+    const got = prefecturesOf(sample).join(",");
+    const want = [...PREFECTURES].filter((p) => sample.some((e) => e.prefecture === p)).join(",");
+    if (got !== want) hits.push({ file: f2, line: lineOf(read(f2), read(f2).indexOf("export function prefecturesOf")) });
+  } catch (_) { // import 不可なら正規表現
+    const fb = functionBody(read(f2), "prefecturesOf");
+    if (fb && /localeCompare/.test(fb.body)) hits.push({ file: f2, line: fb.line });
+  }
+  return { ok: hits.length === 0, detail: `${hits.length}箇所が五十音順`, hits };
+});
+
+// 決め事: 新しく作るユーザーのロールの既定は練習生（trainee）。 ズレID: P5
+// 緑にするには: users.js の `u.role||"staff"` を `u.role||"trainee"` に（users.html の selected も合わせる）。
+bool("new-user-trainee", "P5", "ユーザー編集のロール既定値が trainee", async () => {
+  const f = "admin/js/users.js"; const src = read(f);
+  const m = /\$\("uRole"\)\.value\s*=\s*u\.role\s*\|\|\s*["'](\w+)["']/.exec(src);
+  return { ok: !!m && m[1] === "trainee", detail: `既定値=${m ? m[1] : "不明"}`, hits: m ? [{ file: f, line: lineOf(src, m.index) }] : [] };
+});
+
+// 決め事: 担当営業の候補はロール（staff/admin 等）で絞る。 ズレID: P1
+// 緑にするには: case-detail.js の renderAssigneeSelect の filter に role の条件（例 u.role==="staff"||"admin"）を足す。
+bool("assignee-role-filter", "P1", "renderAssigneeSelect が role で候補を絞っている", async () => {
+  const f = "admin/js/case-detail.js"; const fb = functionBody(read(f), "renderAssigneeSelect");
+  if (!fb) return { ok: false, detail: "関数が見つからない", hits: [] };
+  const ok = findCalls(fb.body, /\.filter/).some((c) => c.args.some((a) => /\brole\b/.test(a)));
+  return { ok, detail: ok ? "role で絞っている" : "role で絞っていない", hits: [{ file: f, line: fb.line }] };
+});
+
+// 決め事: 案件（cases）の削除は管理者だけ。個別ルール match /cases/ で delete: if isAdmin()。 ズレID: R1
+// 緑にするには: firestore.rules に match /cases/{id} を足し、delete は isAdmin() だけにする（create/update は職員）。
+bool("cases-delete-admin", "R1", "firestore.rules に cases の個別ルールがあり、delete は管理者だけ", async () => {
+  const f = "firestore.rules"; const src = read(f);
+  const m = /match\s+\/cases\/\{[^}]*\}\s*\{/.exec(src);
+  if (!m) return { ok: false, detail: "match /cases/ の個別ルールが無い（全体の包括ルールで職員が削除できる）", hits: [{ file: f, line: lineOf(src, src.indexOf("match /{coll}/{document=**}")) }] };
+  let d = 0, end = src.length;
+  for (let i = m.index + m[0].length - 1; i < src.length; i++) {
+    if (src[i] === "{") d++; else if (src[i] === "}") { d--; if (d === 0) { end = i; break; } }
+  }
+  const body = src.slice(m.index, end);
+  const del = /allow\s+[^:;]*\bdelete\b[^:;]*:\s*if\s+([^;]+);/.exec(body);
+  const ok = !!del && /^\s*isAdmin\(\)\s*$/.test(del[1]);
+  return { ok, detail: del ? `delete の条件: ${del[1].trim()}` : "delete の許可が無い／書き方が違う", hits: [{ file: f, line: lineOf(src, m.index) }] };
+});
+
+// 決め事: onSnapshot には、必ずエラー用の3つ目の引数を付ける（落ちたまま黙らない）。 ズレID: W1
+// 緑にするには: cases.js・kanban.js の onSnapshot(ref, 成功, エラー) に、画面へエラーを出す関数を足す。
+bool("snapshot-error-handler", "W1", "cases.js・kanban.js の onSnapshot すべてにエラー用の引数がある", async () => {
+  const hits = []; let total = 0;
+  for (const f of ["admin/js/cases.js", "admin/js/kanban.js"]) {
+    const src = read(f);
+    for (const c of findCalls(src, /\bonSnapshot/)) {
+      if (/^\s*import/.test(src.slice(src.lastIndexOf("\n", c.idx) + 1, c.idx + 10))) continue;
+      total++;
+      if (c.args.length < 3) hits.push({ file: f, line: c.line });
+    }
+  }
+  return { ok: hits.length === 0, detail: `${total}箇所中 ${hits.length}箇所に無い`, hits };
+});
+
+// 決め事: ステータス名の表は constants.js の STATUS_LABELS だけ（二重管理しない）。 ズレID: M9
+// 緑にするには: report.js の独自の STATUS_LABELS を消し、constants.js から import する。
+bool("status-labels-single", "M9", "report.js が独自のステータス名の表を持たない", async () => {
+  const f = "admin/js/report.js"; const src = read(f);
+  const own = /\b(const|let|var)\s+STATUS_LABELS\s*=/.exec(src);
+  const imp = /import\s*\{[^}]*\bSTATUS_LABELS\b[^}]*\}\s*from\s*["'][^"']*constants\.js["']/.test(src);
+  return { ok: !own && imp, detail: own ? "独自の表を持っている" : (imp ? "" : "constants.js から import していない"), hits: own ? [{ file: f, line: lineOf(src, own.index) }] : [] };
+});
+
+// 決め事: シミュレータに料金を直書きしない（正本は料金設定）。 ズレID: M3
+// 緑にするには: simulator.js の 14500・6500・上限額（64000・55000・42000）を料金設定（appConfig）から読む。
+count("simulator-no-price-literal", "M3", "simulator.js の料金の直書き（14500・6500・64000・55000・42000）", async () => {
+  const f = "admin/js/simulator.js"; const hits = grepFiles([f], /(?<![\d,.])(14500|6500|64000|55000|42000)(?!\d)/g);
+  return { count: hits.length, hits };
+});
+
+// 決め事: HTMLエスケープ関数は1つに集約（共通ファイルに1つ）。 ズレID: M7
+// 緑にするには: 共通の escHtml を1つ作り、各ファイルの自前定義を import に置き換える（max を下げていく）。
+count("escape-fn-count", "M7", "HTMLエスケープ関数の定義数（admin/js・js）", async () => {
+  const hits = grepFiles([...walk("admin/js"), ...walk("js")],
+    /\bfunction\s+(esc|escHtml|escapeHtml|escAttr)\b|\b(const|let|var)\s+(esc|escHtml|escapeHtml|escAttr)\s*=/g);
+  return { count: hits.length, hits };
+});
+
+// 決め事: 円の表示関数は1つに集約。 ズレID: M5
+// 緑にするには: 共通の yen を1つ作り、各ファイルの自前定義を import に置き換える（max を下げていく）。
+count("yen-fn-count", "M5", "円の表示関数の定義数（admin/js・js・functions）", async () => {
+  const hits = grepFiles(codeFiles(), /\bfunction\s+(yen|fmtYen)\b|\b(const|let|var)\s+(yen|fmtYen)\s*=/g);
+  return { count: hits.length, hits };
+});
+
+// 決め事: 旧電話番号は対外的に使わない。連絡先はサポートデスクの番号だけ。 ズレID: D-NAME-02
+// 緑にするには: 旧番号が出たら、サポートデスクの番号に直す。（文字列は連結して作る＝表記チェックに引っかからないように）
+count("old-phone-zero", "D-NAME-02", "旧電話番号がコード（admin・js・functions・ルート直下の html）に0件", async () => {
+  const old = "050-6872" + "-9884";
+  const files = [...walk("admin", [...TEXT_EXT]), ...walk("js", [...TEXT_EXT]), ...walk("functions", [...TEXT_EXT]), ...topFiles([".html"])];
+  const hits = grepFiles(files, new RegExp(old.replace(/-/g, "[-‐ー−]"), "g"));
+  return { count: hits.length, hits };
+});
+
+// 決め事: 法人名は NPO法人タダカヨ。登記上の正式名称の別表記を使わない。 ズレID: D-NAME-01
+// 緑にするには: 見つかった箇所を「NPO法人タダカヨ」に直す。（文字列は連結して作る）
+count("corp-name", "D-NAME-01", "旧表記の法人名がコードと MANUAL.md に0件", async () => {
+  const bad = "特定非営利活動法人" + "タダカヨ";
+  const files = [...walk("admin", [...TEXT_EXT]), ...walk("js", [...TEXT_EXT]), ...walk("functions", [...TEXT_EXT]), ...topFiles([".html"]), "MANUAL.md"];
+  return { count: grepFiles(files, new RegExp(bad, "g")).length, hits: grepFiles(files, new RegExp(bad, "g")) };
+});
+
+// 決め事: 画面・書類での呼び名は決定7（「認定事業者」の件数を増やさない。直すたびに max を下げる）。 ズレID: 決定7
+// 緑にするには: 画面・書類の「認定事業者」を決定どおりの呼び名に直し、known の max を実測値まで下げる。
+count("partner-name-count", "決定7", "画面・書類に出る「認定事業者」の件数（コメント行を除く）", async () => {
+  const files = [...walk("admin", [".html"]), ...walk("admin/js"), ...walk("js"), ...topFiles([".html"]), "MANUAL.md"];
+  const hits = grepFiles(files, /認定事業者/g, { skipComment: true });
+  return { count: hits.length, hits };
+});
+
+// ---------- 実行と判定 ----------
+const fmtHits = (hits) => hits.slice(0, 3).map(at).join(", ") + (hits.length > 3 ? " ほか" : "");
+let red = 0, pass = 0, known = 0;
+const seen = new Set();
+
+// count 型の既知のズレは、上限 max（0以上の整数）が必須。無いと増えても減っても気づけない
+for (const c of checks) {
+  const k = KNOWN[c.id];
+  if (c.kind === "count" && k && !(Number.isInteger(k.max) && k.max >= 0)) {
+    red++; console.log(`FAIL  ledger-known-gaps.json の ${c.id} に上限 max（整数）が無い`);
+  }
+}
+
+for (const c of checks) {
+  seen.add(c.id);
+  const k = KNOWN[c.id];
+  let r;
+  try { r = await c.run(); } catch (e) { r = { crashed: true, detail: e.message }; }
+  const head = `[${c.zure}] ${c.id}: ${c.desc}`;
+
+  // チェック自体が動かなかったときは、既知のズレでも必ず赤（ファイルの改名などで見張りが黙って死ぬのを防ぐ）
+  if (r.crashed || (c.kind === "count" && !Number.isFinite(r.count))) {
+    red++; console.log(`FAIL  ${head} — チェックが動かなかった（${r.detail ?? "件数が数値でない"}）。ファイル名や書き方が変わったなら、チェックを直す`);
+    continue;
+  }
+
+  if (c.kind === "bool") {
+    const where = r.hits?.length ? ` 場所: ${fmtHits(r.hits)}` : "";
+    if (!k) {
+      if (r.ok) { pass++; console.log(`PASS  ${head}${r.detail ? ` (${r.detail})` : ""}`); }
+      else { red++; console.log(`FAIL  ${head} — 決め事が崩れた。${r.detail}${where}`); }
+    } else if (r.ok) {
+      red++; console.log(`FAIL  ${head} — ズレが直ったので ledger-known-gaps.json から ${c.id} を外す`);
+    } else { known++; console.log(`既知  ${head} — ${r.detail}${where}`); }
+  } else {
+    const n = r.count; const where = r.hits?.length ? ` 場所: ${fmtHits(r.hits)}` : "";
+    if (!k) {
+      if (n === 0) { pass++; console.log(`PASS  ${head} (0件)`); }
+      else { red++; console.log(`FAIL  ${head} — ${n}件ある（0件が決め事）${where}`); }
+    } else if (n === 0) {
+      red++; console.log(`FAIL  ${head} — 0件になったので ledger-known-gaps.json から ${c.id} を外す`);
+    } else if (n > k.max) {
+      red++; console.log(`FAIL  ${head} — 増えた: ${n}件（既知の上限 ${k.max}）${where}`);
+    } else if (n < k.max) {
+      red++; console.log(`FAIL  ${head} — 減った: ${n}件（既知の上限 ${k.max}）。ledger-known-gaps.json の ${c.id} の max を ${n} に下げる`);
+    } else { known++; console.log(`既知  ${head} — ${n}件（上限 ${k.max} と同じ）${where}`); }
+  }
+}
+
+for (const id of Object.keys(KNOWN)) {
+  if (!seen.has(id)) { red++; console.log(`FAIL  ledger-known-gaps.json に、チェックの無い id がある: ${id}（外す）`); }
+}
+
+console.log(`\n集計: PASS ${pass} ／ 既知のズレ ${known} ／ 赤 ${red}（全${checks.length}チェック）`);
+if (red) { console.log("→ 赤あり。決め事が崩れたか、ledger-known-gaps.json の更新が要ります。"); process.exit(1); }
+console.log("→ OK（崩れなし）。");

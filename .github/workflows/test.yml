@@ -1,0 +1,48 @@
+# CRM の自動テスト（2026-12-12 第1段・docs/CRM改良_やり直さない進め方_計画_20261211.md）
+#
+# PR を出すたび・main に入るたびに、次の4つを動かす。どれか1つでも落ちたら赤になる。
+#   1. 料金表のコピーが正本と同じか（scripts/check-pricing-sync.sh）
+#   2. 画面と Functions で共有する判定のコピーが同じか（scripts/check-shared-sync.sh）
+#   3. エミュレータの要らないテスト（scripts/test-all.sh --no-emu）
+#   4. 決め事の見張り（scripts/guard-ledger.mjs）
+#      決め事台帳（docs/CRM_決め事台帳.md）の決め事がコードで守られているかを確かめる。
+#      まだ直していないズレは scripts/ledger-known-gaps.json に載せてあり、それ以外が崩れたら赤になる。
+#      ズレを直したら、同じ PR で known-gaps から外す（外し忘れも赤になる）。
+#
+# エミュレータが要るテスト（17本・Java が要る）は、ここではまだ動かさない（第1段の次のPR）。
+# 本番（kjk-tadakayo）には繋がない。秘密の値は使わない。
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  # PR は新しい push で古い実行を打ち切る。main は全コミットの結果を残すため打ち切らない
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # 第三者の Action はタグでなくコミットの SHA で固定する（タグの付け替えで中身が変わるのを防ぐ）
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: 料金表のコピーが正本と同じか
+        run: bash scripts/check-pricing-sync.sh
+      - name: 画面と Functions で共有する判定のコピーが同じか
+        run: bash scripts/check-shared-sync.sh
+      - name: エミュレータの要らないテスト
+        run: bash scripts/test-all.sh --no-emu
+      - name: 決め事の見張り
+        run: node scripts/guard-ledger.mjs
