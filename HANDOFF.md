@@ -12,6 +12,17 @@
 - **気をつけること**: 活動・Chat の時刻は UTC 表示がある（12/11 15:07Z＝12/12 00:07 JST）。請求書の送付は「まとめて送る」前提だったのに #789 だけ先に送った（#748 は直後に送付）。**複数の請求書は1通にまとめるか、先に確認する**。
 - **残り**: 承諾書の条文「伴走支援を受けることに承諾します」・支払い選択肢名「伴走支援の後にお支払い」は未変更（別セッションが `consent-document.js` を変更中）。#789 の旧 v1 の発注リンクは、版が古い見積を弾く作りだが実リンクでは未確認。Preview `noacc-1211`・`noacc-ship-1211` は7日で失効（承認済みドメインに残る）。
 
+## 📝 2026-12-11 CRM改良の第0段（PR #130・文書だけ・コード変更なし）
+- 何度も改修してズレが出ているため、**「決め事台帳 → 自動の見張り（CI・テスト） → 決まりを1か所に集める → 画面の改良」の順で進める**と決めた。計画は `docs/CRM改良_やり直さない進め方_計画_20261211.md`（7章に12/11の決定13件以上）
+- 決め事の正本: `docs/CRM_決め事台帳.md`（CRMの動きに関わる決め事だけ）。コードとのズレ: `docs/CRM_ズレ一覧.md`（最新 main で48件照合・直っていたもの0件）。画面の改良案: `docs/CRM改良_迷わない画面_提案_20261211.md`（案A〜L）
+- 次にやること: **第1段**（テストを GitHub Actions で自動実行・決め事を確かめるテストを先に書く・画面を操作するテスト3画面）
+- 要対応（案件）: **#577 八代草（熊本県八代市・11/21 LP 相談）**が練習生の担当のまま「受付」で止まっている（11/22 以降更新なし）。ロールの調整は 2-4 の改修のあとにまとめて行うと決めたので、連絡だけ先に誰かに頼む
+- 未決事項（CRMの外・決め事台帳には載せない）:
+  - 利用規約への機器販売の追記と専門家の確認／伴走支援FAQを誰に出すか（スタッフだけか事業所にも）／認定パートナーの領収証の注意書き
+  - 「Windows 11のみ」の表記の残り（解説動画PART0の台本・字幕、導入ステップ比較・全体像HTML、共有ドライブの「介護WEBサービス操作マニュアル（統合版）」が初版のまま）
+  - 介護情報基盤スライド v0.1 の穴埋め（日付・会場・登壇者・開始日・QR）
+  - サトウ株式会社（沖縄15事業所）: 11/4 時点で金城様の返事待ち・書類の提出期限の回答を保留（その後の状況は未確認）
+
 ## 📝 2026-12-11 見積もりに「伴走支援費なし（カードリーダーのみ）」を追加（PR #128・**本番反映済み**）
 
 - **本番反映（12/11・JST）**: ①Functions 7本を名指しで更新（`staffCreateQuote`・`reviseQuote`・`staffAcceptQuote`・`acceptQuote`・`setQuoteDiscount`・`getQuoteForOrder`・`webhookMitsumori`）→ ②Preview `noacc-1211`（admin・lp）で配信物が手元と一致を確認 → ③admin（version `59c1ed3db8cf2554`）・lp を live へ。承認済みドメインは正常時の4件そろい。
@@ -1098,12 +1109,14 @@ Firebase Auth の認可ドメインを **15件 → 5件**にした。プレビ�
 - **html2pdf は「そのときの画面幅のレイアウト」をそのまま写す**（2026-09-06 見積書で発生）。`mitsumori.html` の `.est-doc` は `@media (max-width:820px)` で `width:100%` になるため、狭い窓でPDF化するとA4に収まらず左が切れて2ページになった。**A4幅をインラインで固定した複製**（`quotePrintableClone()`・インラインは @media より優先）を渡して解決。`html2canvas.windowWidth` を渡してもCSSのメディアクエリ評価は変わらないので効かない
 - 🔴 **`authorizedDomains` を `updateMask` で PATCH するときは一覧の丸ごと置き換えになる。必ず GET してから和集合で送る**（2026-11-09 に一覧を空にして、本番で3日間ログインできなくなった）。手で curl を打たず `node scripts/auth-domains.mjs add <ドメイン>`（計画表示）→ 次田さんの指示のあと `--yes` を使う。スクリプトは GET → 正常時の4件を必ず含む和集合で PATCH → 読み戻して確認まで行い、`remove` でも4件は消せない。今の状態を見るだけなら `node scripts/auth-domains.mjs check`（欠けていれば終了コード2）
 - **プレビューチャンネルでログインするには、そのアドレスを承認済みドメインに足す必要がある**（localhost も未登録）。上の `auth-domains.mjs add` で足す（`deploy-hosting.mjs --channel` は終了時に足すためのコマンドを表示する）。既に登録済みのチャンネル名（`sess-edit` 等）を再利用すると手間が省ける。使い終わったプレビューのアドレスは `auth-domains.mjs remove` で消す
-- **Functions デプロイは `NODE_OPTIONS=--max-old-space-size=8192 FUNCTIONS_DISCOVERY_TIMEOUT=180`** を付ければ Drive 上からでも通る（node_modules 読込 58秒・既定10秒で落ちる。2026-09-06 は CLI が Node ヒープ不足で落ちたのでヒープも広げる）。`zsh -ic 'gcp tadakayo && …'` で1回にまとめる。**成否は `gcloud functions describe … --format="value(updateTime)"` で確認**（`| tail` を挟むと exit code 0 に見える）
+- **Functions デプロイ（2026-12-11 に古い手順と新しい手順を1つにまとめた）**: Drive 上の作業フォルダは `functions/node_modules` の読み込みが遅く、Firebase CLI の既定の10秒制限に間に合わない（`Cannot determine backend specification. Timeout after 10000`）。
+  - **基本はローカルディスクの作業ツリー（`~/work/…`。`git worktree add` で作る）から出す**
+  - Drive 上から出すときは `NODE_OPTIONS=--max-old-space-size=8192 FUNCTIONS_DISCOVERY_TIMEOUT=180` を付ける（2026-09-06 はこれで通った）
+  - どちらも `zsh -ic 'gcp tadakayo && …'` で1回にまとめる。`login:use` を設定していないフォルダでは `--account yoshinao-tsukuda@tadakayo.jp` を付ける（無いと279アカウントで `iam.serviceAccounts.ActAs` 403）
+  - **成否は `gcloud functions describe … --format="value(updateTime)"` で確認**（`| tail` を挟むと exit code 0 に見える）
 - **Playwright MCP のブラウザ（user-data-dir `~/Library/Caches/ms-playwright-mcp/`）に CRM のログインセッションが残っている**（2026-09-06・次田芳尚でログイン）。実機テストはまず `browser_navigate` で本番 URL を開いて試す。ログイン画面が出たら Google のポップアップで次田さんがサインインする必要がある（Claude は資格情報を入力しない）
 - **AppleScript から Chrome に流す JS は分離ワールド**（ページの `window` が見えない）。ページの値が要るときは inline `<script>` を注入して `document.body.dataset` 経由で受け取る。ログイン済み窓が無いときは Playwright MCP も Google 認証を通せない（資格情報入力は不可）→ **ローカルハーネス＋Firestore エミュレータ**で検証する（2026-09-06 実施。ルールの境界テストは `firebase emulators:start --only firestore --project demo-kjk` に REST で当てる）
-- **Functions デプロイは Drive 上から不可**: `functions/node_modules` の読込に **12分23秒**（ローカルなら0.1秒）かかり、Firebase CLI の10秒制限に間に合わない（`Cannot determine backend specification. Timeout after 10000`）。手順は ①`rsync -a --exclude node_modules functions/ <ローカル>/functions/` ②`.firebaserc` コピー＋`firebase.json` は `{"functions":{"source":"functions"}}` ③`npm ci --omit=dev` ④`deploy --only "functions:名前" --account yoshinao-tsukuda@tadakayo.jp`。**`--account` 必須**（一時ディレクトリは `login:use` 未設定＝279アカウントで `iam.serviceAccounts.ActAs` 403）
-- **push手順**: origin は `npo-tadakayo/kjk-tadakayo`。gh のアクティブが `ytsukuda4470` だと403 → `gh auth switch -u tsuku-29` → push
-- ⚠️ **タダカヨ側の認証情報がセッション中に消えることがある**（2026-08-12 に firebase CLI と gh の両方で発生）。gh は `tsuku-29` が候補から消えて `gh auth switch -u tsuku-29` が「no accounts matched」になり、push が ytsukuda4470 名義で403になった。**復旧は `gh auth login`（ブラウザ＝次田さん操作）**。firebase CLI も同様に279へ入れ替わる（→ Issue #3）。同じ根っこ（279作業と共有の認証ストアが上書きされる）と見られる
+- **push・PR の手順（2026-12-11 書き換え）**: origin は `npo-tadakayo/kjk-tadakayo`。**`gh auth switch` は使わない**（マシン全体の切り替えで、並行中の279の作業を壊す）。タダカヨの gh は `GH_CONFIG_DIR=~/.config/gh-tadakayo` に分けてある。push はその場だけ gh に向ける: `GH_CONFIG_DIR="$HOME/.config/gh-tadakayo" git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin <ブランチ>`。PR も `GH_CONFIG_DIR=… gh pr create …`。正本は親の `タダカヨ_project/CLAUDE.md`「アカウント切替」の節（認証が壊れたときの再ログイン手順もそこ）
 - **firebase MCP は使わない**（279 の tougou-db に接続）。kjk-tadakayo の Firestore は**タダカヨのADCトークンで REST 直叩き**（`CLOUDSDK_ACTIVE_CONFIG_NAME=tadakayo` → `gcloud auth print-access-token` → `firestore.googleapis.com/v1/projects/kjk-tadakayo/...`）
 - **デプロイは rule05 二段階**: `hosting:channel:deploy {ch} --only admin` → curl検証 → `hosting:clone …:live`（live 昇格は自動承認でブロックされるため次田さんが実行）
 - 帳票ページ（supply-print / report）は crm.css を読まない独立CSS。ブランド色を変える時は両方直す
