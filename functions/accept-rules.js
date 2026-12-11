@@ -195,6 +195,8 @@ function orderConsentQuoteEntry(q) {
       ...(num(a.pmDiscount) > 0 ? { pmDiscount: num(a.pmDiscount) } : {}),
       // カードリーダーは事業所が自分で購入した見積もり（2026-11-28）の購入額。入っているときだけ焼き込む
       ...(num(a.ownReaderIncl) > 0 ? { ownReaderIncl: num(a.ownReaderIncl) } : {}),
+      // 伴走支援費なし（カードリーダーのみ・2026-12-10）の印。入っているときだけ焼き込む
+      ...(a.noAccompany === true ? { noAccompany: true } : {}),
     },
   };
 }

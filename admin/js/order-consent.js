@@ -216,7 +216,7 @@ export function buildOrderConsentPrintHtml({ document: d, quotes, printedYmd = "
         <td>${escH(Number(q.amounts && q.amounts.ownReaderIncl) > 0
           // カードリーダーは事業所が自分で購入（0台・2026-11-28）。品目の欄に購入済みと伴走支援費だけであることを書く
           ? `カードリーダーは事業所で購入済み（${yenH(q.amounts.ownReaderIncl)}・税込）・接続サポート等経費（伴走支援費）のみ`
-          : itemsText(q.items, nameOf))}</td>
+          : (q.amounts && q.amounts.noAccompany === true) ? `${itemsText(q.items, nameOf)}（接続サポート等経費（伴走支援費）なし・カードリーダーのみ）` : itemsText(q.items, nameOf))}</td>
         <td class="num">${yenH(q.amounts && q.amounts.totalIncl)}<br><span class="sub">自己負担 ${yenH(q.amounts && q.amounts.selfPay)}</span></td>
       </tr>`).join("");
   const sections = (d && Array.isArray(d.sections) ? d.sections : [])

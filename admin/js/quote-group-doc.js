@@ -182,7 +182,7 @@ export function renderQuoteGroupDocHtml(data) {
       <td><div class="qgdoc-office">${esc(q.officeName || r.kase?.officeName || "（事業所名未登録）")}${stTag}</div>
           <div class="qdoc-sub-note">${esc(q.estNo || "—")}（第${esc(q.version ?? 1)}版）${service ? `　／　${esc(service)}` : ""}</div></td>
       <td>${esc(PLAN_SHORT[q.plan] || q.plan || "—")}</td>
-      <td class="c">${units}台${extra ? `<div class="qdoc-sub-note" style="color:#b27800">＋対象外${extra}台</div>` : ""}${Number(a.ownReaderIncl) > 0 ? `<div class="qdoc-sub-note">${esc(ownReaderNoteText(a.ownReaderIncl))}・${SUPPORT_FEE_LABEL}のみ</div>` : ""}</td>
+      <td class="c">${units}台${extra ? `<div class="qdoc-sub-note" style="color:#b27800">＋対象外${extra}台</div>` : ""}${Number(a.ownReaderIncl) > 0 ? `<div class="qdoc-sub-note">${esc(ownReaderNoteText(a.ownReaderIncl))}・${SUPPORT_FEE_LABEL}のみ</div>` : ""}${a.noAccompany === true ? `<div class="qdoc-sub-note">接続サポート等経費（伴走支援費）なし・カードリーダーのみ</div>` : ""}</td>
       <td class="r">${yen(a.totalIncl)}</td>
       <td class="r">−${yen(a.grantAmt)}</td>
       <td class="r ${Number(a.selfPay) === 0 ? "zero" : "self"}">${yen(a.selfPay)}</td>
@@ -254,7 +254,7 @@ export function renderQuoteGroupDocHtml(data) {
       <div class="qdoc-totals-wrap">
         <div class="qdoc-totals">
           <div class="qdoc-total-row sub"><span>補助対象パート 機器小計（税込・定価）</span><span>${yen(T.readers)}</span></div>
-          <div class="qdoc-total-row sub"><span>${SUPPORT_FEE_LABEL}・税込</span><span>${yen(T.accompanyFee)}</span></div>
+          ${T.accompanyFee === 0 && rows.every((r) => r.quote.amounts?.noAccompany === true) ? "" : `<div class="qdoc-total-row sub"><span>${SUPPORT_FEE_LABEL}・税込</span><span>${yen(T.accompanyFee)}</span></div>`}
           ${discountRow}
           ${pmRow}
           ${extraRow}
@@ -269,8 +269,9 @@ export function renderQuoteGroupDocHtml(data) {
         ・助成区分：<strong>${esc(plansUsed)}</strong>。助成金は<strong>事業所ごと</strong>に、各事業所さまが申請します（タダカヨは申請手続きの支援を行います。代行はいたしません）。<br>
         ・本書の金額はすべて消費税10%を含む税込金額で、添付の各見積書（${esc(estNoRange(rows))}）の最新版を合計したものです。各見積書の内容が変わったときは本書も変わります。<br>
         ・本書の有効期限は、含まれる見積書のうち最も早い期限（<strong>${esc(ymdJp(valid)) || "—"}</strong>）に合わせています。<br>
-        ・お申し込みは事業所ごとに承ります。申し込み後も、支援の日程調整の際に台数や機種の変更ができます。
+        ・お申し込みは事業所ごとに承ります。${rows.every((r) => r.quote.amounts?.noAccompany === true) ? "" : "申し込み後も、支援の日程調整の際に台数や機種の変更ができます。"}
         ${rows.some((r) => Number(r.quote.amounts?.ownReaderIncl) > 0) ? `<br>・カードリーダーを事業所さまで購入済みの事業所は、${SUPPORT_FEE_LABEL}のみのお見積もりです（カードリーダーは含みません）。` : ""}
+        ${rows.some((r) => r.quote.amounts?.noAccompany === true) ? `<br>・カードリーダーのみ（${SUPPORT_FEE_LABEL}なし）の事業所は、${SUPPORT_FEE_LABEL}を含まないお見積もりです。` : ""}
         ${hasAccepted ? `<br>・${allAccepted ? "すべての事業所" : "「申込済み」の事業所"}はお申し込みを受け付けています。` : ""}
       </div>
     </div>`;

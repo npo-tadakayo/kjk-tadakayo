@@ -103,6 +103,29 @@
       totalIncl: accFeeIncl, grantAmt: accFeeIncl, selfPay: 0, ownReaderIncl: own,
     };
   }
+  // ===== 伴走支援費なし（カードリーダーのみ・訪問支援なし）の見積もり（2026-12-10）=====
+  // 伴走支援（接続サポート等）は別の見積もり・別の機会で済んでいる事業所（例: 同法人の居宅で実施済みの通所）が、
+  // カードリーダーだけを受け取る場合。伴走支援費は0円。機器代（税込・定価）が経費の総額になる。
+  // 助成金の交付額は 要綱 第4条「経費の総額と助成限度額の少ない方（1,000円未満切り捨て）」。
+  // 端数（例: リーダー3台 43,500円 → 43,000円）は「金額調整」（特別割引）で落とし、自己負担を0円にする（2026-12-10 次田さん決定）。
+  // 補助対象外の追加台数は付けない（リーダーのみ）。戻り値は computeAmounts と同じ形に noAccompany:true を足したもの。
+  const GRANT_UNIT = 1000;
+  function computeReaderOnlyAmounts(planKey, btQty, usbQty) {
+    const plan = PLANS[planKey];
+    if (!plan) throw new Error(`unknown plan: ${planKey}`);
+    btQty = Number(btQty) || 0; usbQty = Number(usbQty) || 0;
+    const btSubtotal = BT_PRICE * btQty, usbSubtotal = USB_PRICE * usbQty;
+    const devSubsidyIncl = btSubtotal + usbSubtotal;
+    const grantAmt = Math.floor(Math.min(plan.limit, devSubsidyIncl) / GRANT_UNIT) * GRANT_UNIT;
+    const discount = devSubsidyIncl - grantAmt;
+    return {
+      plan, btQty, usbQty, btExtra: 0, usbExtra: 0, subsidyTotal: btQty + usbQty, extraTotal: 0,
+      btSubtotal, usbSubtotal, devSubsidyIncl, accFeeIncl: 0,
+      subsidyPartSubtotal: devSubsidyIncl, discount, subsidyPartTotal: grantAmt,
+      btExtraSubtotal: 0, usbExtraSubtotal: 0, extraPartTotal: 0,
+      totalIncl: grantAmt, grantAmt, selfPay: 0, noAccompany: true,
+    };
+  }
   // 見積もりの入力（台数、または「事業所が購入」＋金額）を確かめて金額を出す。画面の計算は信じず、サーバー
   // （staffCreateQuote・reviseQuote）と練習の代役がここを通す。d … { btQty, usbQty, btExtra, usbExtra, ownReader, ownReaderIncl }
   // 戻り値 { ok:true, calc, ownReader } ／ { ok:false, error }
@@ -110,6 +133,7 @@
     const plan = PLANS[planKey];
     if (!plan) return { ok: false, error: "プランの指定が不正です" };
     const x = d || {};
+    if (x.ownReader === true && x.noAccompany === true) return { ok: false, error: "「カードリーダーは事業所が自分で購入」と「伴走支援費なし（カードリーダーのみ）」は同時に選べません" };
     if (x.ownReader === true) {
       // 台数は1つずつ0か確かめる（合計で見ると 1 と −1 で0になってしまう・2026-11-28 レビュー中3）。未入力（空）は0とみなす
       const nonZero = ["btQty", "usbQty", "btExtra", "usbExtra"].some((k) => x[k] != null && x[k] !== "" && Number(x[k]) !== 0);
@@ -121,6 +145,16 @@
         return { ok: false, error: `カードリーダーの金額が助成金の上限（¥${plan.limit.toLocaleString("ja-JP")}）以上のため、伴走支援費が0円になります。この見積もりは作れません` };
       }
       return { ok: true, calc, ownReader: true };
+    }
+    if (x.noAccompany === true) {
+      // 「伴走支援費なし（リーダーのみ）」と「事業所が購入」は同時に選べない（上の ownReader の分岐で先に処理済み）。追加台数は付けない
+      const extra = ["btExtra", "usbExtra"].some((k) => x[k] != null && x[k] !== "" && Number(x[k]) !== 0);
+      if (extra) return { ok: false, error: "「伴走支援費なし（カードリーダーのみ）」のときは、補助対象外の追加台数は付けられません（0台にしてください）" };
+      const bt = Number(x.btQty) || 0, usb = Number(x.usbQty) || 0;
+      if (!Number.isInteger(bt) || !Number.isInteger(usb) || bt < 0 || usb < 0) return { ok: false, error: "カードリーダーの台数は0以上の整数で入れてください" };
+      if (bt + usb < 1) return { ok: false, error: "補助対象のカードリーダーを1台以上にしてください" };
+      if (bt + usb > plan.maxQty) return { ok: false, error: `${plan.label}の補助対象は最大${plan.maxQty}台です` };
+      return { ok: true, calc: computeReaderOnlyAmounts(planKey, bt, usb), ownReader: false, noAccompany: true };
     }
     const calc = computeAmounts(planKey, x.btQty, x.usbQty, x.btExtra, x.usbExtra);
     if (calc.subsidyTotal < 1) return { ok: false, error: "補助対象のカードリーダーを1台以上にしてください" };
@@ -161,6 +195,7 @@
       totalIncl: calc.totalIncl, grantAmt: calc.grantAmt, selfPay: calc.selfPay,
     };
     if (Number(calc.ownReaderIncl) > 0) a.ownReaderIncl = Number(calc.ownReaderIncl);
+    if (calc.noAccompany === true) a.noAccompany = true; // 伴走支援費なし（リーダーのみ・2026-12-10）。無い見積もりの形は今までと同じ
     return a;
   }
   // 保存済みの見積もり（plan・items・amounts）の値引き前の金額を、料金の正本で出し直す（値引き・見積書の照合用）
@@ -174,10 +209,11 @@
       if (it.sku === SKU.BT) { bt += Number(it.subsidyQty) || 0; btx += Number(it.extraQty) || 0; }
       else { usb += Number(it.subsidyQty) || 0; usbx += Number(it.extraQty) || 0; }
     }
+    if (q && q.amounts && q.amounts.noAccompany === true) return computeReaderOnlyAmounts(q.plan, bt, usb);
     return computeAmounts(q && q.plan, bt, usb, btx, usbx);
   }
 
-  return { PLANS, BT_LABEL, USB_LABEL, BT_PRICE, USB_PRICE, ACCOMPANY_FEE, SKU, usbSku, computeAmounts, buildItems,
+  return { PLANS, BT_LABEL, USB_LABEL, BT_PRICE, USB_PRICE, ACCOMPANY_FEE, SKU, usbSku, computeAmounts, computeReaderOnlyAmounts, buildItems,
     parseOwnReaderIncl, computeOwnReaderAmounts, calcFromInput, quoteAmounts, calcOfSavedQuote,
     OWN_READER_FLOOR, OWN_READER_BASIS_MAX, cleanOwnReaderBasis, checkOwnReaderPolicy };
 });

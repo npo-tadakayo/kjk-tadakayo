@@ -193,7 +193,7 @@ t("見積もりカード: 管理者だけ・setQuoteDiscount・下限の確認�
 });
 t("出荷の画面: 値引きの行を引き継ぐ・保存前に照合・管理者だけ setShipmentDiscount", () => {
   const js = read("admin/js/supply.js"), html = read("admin/supply.html");
-  assert.match(js, /\.concat\(subsidyExtraItems\(\), manualSupportItems\(\)\)\.concat\(pmDiscountItems\(\)\);/);
+  assert.match(js, /\.concat\(subsidyExtraItems\(\), manualSupportItems\(\), noAccompanyAdjustItems\(productItems\)\)\.concat\(pmDiscountItems\(\)\);/);
   assert.equal((js.match(/const pe=pmSaveError\(items\); if\(pe\)\{ alert\(pe\); return; \}/g) || []).length, 2, "新規・修正の両方の保存で照合していない");
   assert.match(js, /checkPmRows\(items, editingShip \? \(editingShip\.pmDiscount\|\|null\) : null\)/);
   assert.match(js, /httpsCallable\(functions, "setShipmentDiscount"\)/);

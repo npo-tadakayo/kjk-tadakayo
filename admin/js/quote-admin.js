@@ -97,11 +97,12 @@ function itemsLine(items, amounts, basis = "") {
   if (own > 0) return `${esc(ownReaderNoteText(own))}・伴走支援費のみ（タダカヨから出すカードリーダーは0台）`
     + (basis ? `<div style="font-size:12px;color:var(--color-ink-muted)">購入額の根拠: ${esc(basis)}</div>` : "");
   if (!Array.isArray(items) || !items.length) return "—";
+  const noAcc = amounts?.noAccompany === true; // 伴走支援費なし（カードリーダーのみ・2026-12-10）
   return items.map((it) => {
     const subsidyQty = Number(it?.subsidyQty) || 0;
     const extraQty = Number(it?.extraQty) || 0;
     return `${productDisplayName(it?.sku)}：補助対象 ${subsidyQty}台＋追加 ${extraQty}台`;
-  }).join("、");
+  }).join("、") + (noAcc ? "（伴走支援費なし・カードリーダーのみ）" : "");
 }
 
 function pdfCell(q) {
@@ -528,6 +529,41 @@ function ownReaderBlockHtml(prefix, own, basis = "") {
             </div>
           </div>`;
 }
+// ---- 「伴走支援費なし（カードリーダーのみ・訪問支援なし）」の入力欄（作る・変更するの両方で使う・2026-12-10）----
+// 同じ法人の別の事業所で伴走支援を済ませ、カードリーダーだけを受け取る事業所の見積もり。伴走支援費は0円。
+// 金額はこの画面では計算しない（保存時にサーバーの calcFromInput が出す）。補助対象外の追加台数は付けられないので0台に固定する
+function noAccompanyBlockHtml(prefix, on) {
+  return `
+          <div style="border:1px solid var(--color-border);border-radius:8px;padding:10px 12px;display:grid;gap:6px">
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;min-height:44px">
+              <input type="checkbox" id="${prefix}NoAcc" ${on ? "checked" : ""}> 伴走支援費なし（カードリーダーのみ・訪問支援なし）
+            </label>
+            <p style="font-size:12px;color:var(--color-ink-muted);margin:0;line-height:1.7">
+              伴走支援（接続サポート）を別の見積もりで済ませている事業所向け。上の補助対象の台数だけで見積もります（伴走支援費は0円）。<br>
+              合計は助成金の交付額（1,000円未満切り捨て）にそろえ、端数は「金額調整」で落とします（自己負担は0円）。補助対象外の追加台数は付けられません。
+            </p>
+          </div>`;
+}
+function wireNoAccompany(prefix, extraIds) {
+  const cb = document.getElementById(`${prefix}NoAcc`);
+  const own = document.getElementById(`${prefix}Own`);
+  if (!cb) return;
+  const apply = () => {
+    for (const id of extraIds) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      if (cb.checked) el.value = "0";
+      el.disabled = cb.checked || (own && own.checked);
+    }
+  };
+  cb.addEventListener("change", () => {
+    if (cb.checked && own && own.checked) { own.checked = false; own.dispatchEvent(new Event("change")); }
+    apply();
+  });
+  // 「事業所が購入」を入れたら、こちらは外す（同時には選べない）
+  if (own) own.addEventListener("change", () => { if (own.checked && cb.checked) cb.checked = false; });
+  apply();
+}
 function wireOwnReader(prefix, qtyIds) {
   const cb = document.getElementById(`${prefix}Own`);
   const apply = () => {
@@ -647,6 +683,7 @@ function openRevise(quoteId) {
             </div>
           </div>
           ${ownReaderBlockHtml("rv", q.amounts?.ownReaderIncl, q.ownReaderBasis || "")}
+          ${noAccompanyBlockHtml("rv", q.amounts?.noAccompany === true)}
           <div>
             <label class="form-label" for="rvConn">USBの口の形</label>
             <select class="form-control" id="rvConn">
@@ -671,6 +708,7 @@ function openRevise(quoteId) {
       </div>
     </div>`;
   wireOwnReader("rv", ["rvBt", "rvBtx", "rvUsb", "rvUsbx", "rvConn"]);
+  wireNoAccompany("rv", ["rvBtx", "rvUsbx"]);
   document.getElementById("reviseCancel").addEventListener("click", closeRevise);
   document.getElementById("reviseSubmit").addEventListener("click", submitRevise);
   document.getElementById("reviseModal").addEventListener("click", (e) => {
@@ -694,6 +732,7 @@ async function submitRevise() {
   const reason = (document.getElementById("rvReason").value || "").trim();
   if (!reason) { show("変更の理由をご入力ください（あとから経緯を追えるようにするためです）"); return; }
   const own = document.getElementById("rvOwn").checked;
+  const noAcc = !own && document.getElementById("rvNoAcc").checked; // 伴走支援費なし（カードリーダーのみ・2026-12-10）
   const ownAmt = own ? ownReaderAmountOf("rv") : null;
   if (own && ownAmt == null) { show("事業所が購入したカードリーダーの金額（税込）を、1円以上の整数で入れてください"); return; }
   if (own && ownReaderFloorError("rv")) { show(ownReaderFloorError("rv")); return; }
@@ -707,6 +746,7 @@ async function submitRevise() {
       quoteId: revising._id, plan,
       ...(own ? { btQty: 0, usbQty: 0, btExtra: 0, usbExtra: 0, usbConnector: null, ownReader: true, ownReaderIncl: ownAmt,
         ownReaderBasis: String(document.getElementById("rvOwnBasis").value || "").trim() }
+        : noAcc ? { btQty: bt, usbQty: usb, btExtra: 0, usbExtra: 0, usbConnector: document.getElementById("rvConn").value || null, noAccompany: true }
         : { btQty: bt, usbQty: usb, btExtra: num("rvBtx"), usbExtra: num("rvUsbx"), usbConnector: document.getElementById("rvConn").value || null }),
       reason, sendMail: document.getElementById("rvMail").checked,
     });
@@ -877,6 +917,7 @@ function openCreate() {
             </div>
           </div>
           ${ownReaderBlockHtml("cq", 0)}
+          ${noAccompanyBlockHtml("cq", false)}
           <div>
             <label class="form-label" for="cqConn">USBの口の形</label>
             <select class="form-control" id="cqConn">
@@ -902,6 +943,7 @@ function openCreate() {
       </div>
     </div>`;
   wireOwnReader("cq", ["cqBt", "cqBtx", "cqUsb", "cqUsbx", "cqConn"]);
+  wireNoAccompany("cq", ["cqBtx", "cqUsbx"]);
   document.getElementById("createCancel").addEventListener("click", closeCreate);
   document.getElementById("createSubmit").addEventListener("click", submitCreate);
   document.getElementById("createModal").addEventListener("click", (e) => {
@@ -932,6 +974,7 @@ async function submitCreate() {
   const plan = document.getElementById("cqPlan").value;
   const bt = num("cqBt"), usb = num("cqUsb");
   const own = document.getElementById("cqOwn").checked;
+  const noAcc = !own && document.getElementById("cqNoAcc").checked; // 伴走支援費なし（カードリーダーのみ・2026-12-10）
   const ownAmt = own ? ownReaderAmountOf("cq") : null;
   if (own && ownAmt == null) { show("事業所が購入したカードリーダーの金額（税込）を、1円以上の整数で入れてください"); return; }
   if (own && ownReaderFloorError("cq")) { show(ownReaderFloorError("cq")); return; }
@@ -945,6 +988,7 @@ async function submitCreate() {
       caseId: ctx.caseId, plan,
       ...(own ? { btQty: 0, usbQty: 0, btExtra: 0, usbExtra: 0, usbConnector: null, ownReader: true, ownReaderIncl: ownAmt,
         ownReaderBasis: String(document.getElementById("cqOwnBasis").value || "").trim() }
+        : noAcc ? { btQty: bt, usbQty: usb, btExtra: 0, usbExtra: 0, usbConnector: document.getElementById("cqConn").value || null, noAccompany: true }
         : { btQty: bt, usbQty: usb, btExtra: num("cqBtx"), usbExtra: num("cqUsbx"), usbConnector: document.getElementById("cqConn").value || null }),
       note: (document.getElementById("cqNote").value || "").trim(),
       sendMail: document.getElementById("cqMail").checked,

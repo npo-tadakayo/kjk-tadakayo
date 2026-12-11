@@ -31,6 +31,8 @@ const num = (v) => Number(v) || 0;
 // 伴走支援費（support-fee）と値引き（discount＝伴走支援費から引いている性格）は B、それ以外は A。
 // 送料は明細の行ではなく shippingFee に入っているので、ここには来ない（X は receiptRowsFromShipment が税基準を合わせて足す）
 export function usageOfItem(i) {
+  // 伴走支援費なし（カードリーダーのみ・2026-12-10）の金額調整は、引く元が伴走支援費ではなくカードリーダー代なので A（B に入れると B がマイナスになる）
+  if (i && i.sku === "discount" && i.noAccompany === true) return "A";
   return B_SKUS.includes(String((i && i.sku) || "")) ? "B" : "A";
 }
 
@@ -53,7 +55,7 @@ export function receiptRowsFromShipment(s) {
     if (sku === "support-fee") return { kind: "B", name: displaySupportFeeName(i) || SUPPORT_FEE_LABEL, note, qty, price };
     // 値引き（金額調整）は伴走支援費から引いている性格なのでBに入れる。
     // これでA＋B＝実際にお支払いいただいた額＝助成金の申請対象額になる
-    if (sku === "discount") return { kind: "B", name: i.name || "値引き", note: "", qty, price };
+    if (sku === "discount") return { kind: i.noAccompany === true ? "A" : "B", name: i.name || "値引き", note: "", qty, price };
     return { kind: "A",
       name: i.sku ? `カードリーダー（型名: ${i.sku}・マイナ資格確認アプリ対応）` : (i.name || "カードリーダー"),
       note, qty, price };
@@ -111,10 +113,12 @@ export function guideAmountsFromShipment(d) {
   const items = (d && d.items) || [];
   const incl = taxFnsOf(priceIsTaxIncluded(d)).incl;
   const line = (i) => num(i.qty) * num(i.unitPrice);
+  // nonStock の行は A に数えない。ただし伴走支援費なしの金額調整（A・マイナスの行）は金額だけ A に足す（台数・機種名には数えない）
   const aItems = items.filter((i) => usageOfItem(i) === "A" && !i.nonStock);
+  const aAdjust = items.filter((i) => usageOfItem(i) === "A" && i.nonStock && i.sku === "discount");
   const bItems = items.filter((i) => usageOfItem(i) === "B");
   return {
-    aIncl: incl(aItems.reduce((n, i) => n + line(i), 0)),
+    aIncl: incl(aItems.concat(aAdjust).reduce((n, i) => n + line(i), 0)),
     bIncl: incl(bItems.reduce((n, i) => n + line(i), 0)),
     units: aItems.reduce((n, i) => n + num(i.qty), 0),
     readerName: [...new Set(aItems.map((i) => i.sku).filter(Boolean))].join("／"),
@@ -168,7 +172,7 @@ export function shipmentSubsidyAmounts(s, receipt = null, counts = null) {
   const btRows = readers.filter((i) => i.sku === BT_SKU), usbRows = readers.filter((i) => i.sku !== BT_SKU);
   const btQty = btRows.reduce((a, i) => a + num(i.qty), 0), usbQty = usbRows.reduce((a, i) => a + num(i.qty), 0);
   const units = btQty + usbQty;
-  const aRowsQty = rows.filter((r) => r.kind === "A").reduce((a, r) => a + num(r.qty), 0);
+  const aRowsQty = rows.filter((r) => r.kind === "A" && num(r.price) >= 0).reduce((a, r) => a + num(r.qty), 0);
 
   let split = "none", reason = "", subsidyUnits = units, extraUnits = 0, aSubsidy = totals.A, aExtra = 0;
   const extraBt = counts ? btQty - num(counts.bt) : 0, extraUsb = counts ? usbQty - num(counts.usb) : 0;
@@ -188,7 +192,7 @@ export function shipmentSubsidyAmounts(s, receipt = null, counts = null) {
     //   出荷の明細が正本のときは、機種ごとに出荷の行の単価（それぞれ1種類のときだけ）
     let pBt, pUsb, priceReason;
     if (fromReceipt) {
-      const ps = [...new Set(rows.filter((r) => r.kind === "A" && num(r.qty) > 0).map((r) => num(r.price)))];
+      const ps = [...new Set(rows.filter((r) => r.kind === "A" && num(r.qty) > 0 && num(r.price) > 0).map((r) => num(r.price)))];
       pBt = pUsb = ps.length === 1 ? ps[0] : null;
       priceReason = "領収証のカードリーダーの行の単価が1種類でないため、対象外の分の金額を区別できません";
     } else {
