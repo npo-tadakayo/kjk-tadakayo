@@ -162,14 +162,19 @@ async function runRole(browser, roleKey) {
     const addRecord = page.getByRole("button", { name: "対応記録を追加" });
     if (role === "viewer") {
       await check(role, "案件詳細", "閲覧のみの帯が出る", () => waitText(page, "body", [VIEWER_BAR]));
+      // 描画を待つ目印: 「対応記録を追加」は必ず描かれる。描かれる前に確かめると、ボタン0個で素通りしてしまう（偽の緑）
+      await check(role, "案件詳細", "「対応記録を追加」が描かれる", () => addRecord.first().waitFor({ state: "visible", timeout: WAIT }));
       for (const name of ["対応記録を追加", "連絡先を直す", "重複として対象外にする"]) {
         await check(role, "案件詳細", `「${name}」が押せない`, async () => {
           const loc = page.getByRole("button", { name, exact: true });
           const n = await loc.count();
+          let seen = 0;
           for (let i = 0; i < n; i++) {
             const b = loc.nth(i);
-            if (await b.isVisible()) await waitDisabled(b);
+            if (await b.isVisible()) { seen++; await waitDisabled(b); }
           }
+          // 「対応記録を追加」は必ずあるはず。ほかの2つは案件の状態で出ないことがある
+          if (name === "対応記録を追加") assert(seen > 0, "ボタンが見つからない（確かめずに通るのを防ぐ）");
         });
       }
     } else {
@@ -239,7 +244,9 @@ try {
   console.log(`admin/ を ${BASE}/ で配信`);
   const exe = process.env.CHROME_EXE;
   browser = await chromium.launch(exe ? { executablePath: exe } : {});
-  for (const role of (process.env.UI_ROLES || "admin,staff,trainee,viewer").split(",")) {
+  const roles = (process.env.UI_ROLES || "admin,staff,trainee,viewer").split(",").map((r) => r.trim()).filter(Boolean);
+  if (!roles.length || roles.some((r) => !USERS[r])) throw new Error(`UI_ROLES が正しくない: ${process.env.UI_ROLES}`);
+  for (const role of roles) {
     console.log(`== ${role}（${USERS[role].email}）`);
     await runRole(browser, role);
   }

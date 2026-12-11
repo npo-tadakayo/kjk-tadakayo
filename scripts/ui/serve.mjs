@@ -15,7 +15,9 @@ const TYPES = {
 export function startServer(root, port) {
   const rootAbs = path.resolve(root);
   const server = http.createServer((req, res) => {
-    let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
+    let p;
+    try { p = decodeURIComponent(new URL(req.url, "http://x").pathname); } catch (_) { res.writeHead(400); res.end(); return; }
+    if (p.includes("\0")) { res.writeHead(400); res.end(); return; }
     if (p.endsWith("/")) p += "index.html";
     let file = path.join(rootAbs, p);
     if (!file.startsWith(rootAbs + path.sep)) { res.writeHead(403); res.end(); return; }
