@@ -44,7 +44,14 @@ const SCREEN_WORDS = { cases: "案件一覧", detail: "案件詳細", supply: "�
 // ===== ログイン（Auth エミュレータのポップアップ: Add new account → メール → Sign in） =====
 async function login(ctx, page, user) {
   await page.goto(`${BASE}/index.html?emu=1`);
-  const [popup] = await Promise.all([ctx.waitForEvent("page", { timeout: WAIT }), page.click("#loginBtn")]);
+  // ボタンのクリック処理は、Firebase の部品（gstatic から読む）の読み込み後に付く。CI では遅く、早く押すと何も起きない
+  // （12/12 CI で1回、ポップアップ待ちのタイムアウト）。読み込みが落ち着くのを待ち、出なければ押し直す（最大3回）
+  await page.waitForLoadState("networkidle", { timeout: WAIT }).catch(() => {});
+  let popup = null;
+  for (let i = 0; i < 3 && !popup; i++) {
+    [popup] = await Promise.all([ctx.waitForEvent("page", { timeout: 8000 }).catch(() => null), page.click("#loginBtn")]);
+  }
+  if (!popup) throw new Error("ログインのポップアップが3回押しても開かない");
   await popup.waitForLoadState();
   if (!popup.url().startsWith("http://localhost:9099/") && !popup.url().startsWith("http://127.0.0.1:9099/")) {
     throw new Error(`ログインのポップアップがエミュレータではない: ${popup.url().slice(0, 60)}`);
