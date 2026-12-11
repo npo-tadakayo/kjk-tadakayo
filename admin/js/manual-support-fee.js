@@ -8,12 +8,16 @@
 //   { sku:"support-fee", name:"伴走支援費", qty:1, unitPrice:<税込・整数円>, nonStock:true,
 //     manual:true, manualBy:<メール>, manualAt:<ISO>, priorBuyerReaderCost:<任意・整数円>, manualMemo:<任意> }
 // 自動の行は manual が無い。伴走支援費の行（sku "support-fee"）は、自動・任意を問わず1出荷に最大1行。
-
-import { SUPPORT_FEE_LABEL } from "./support-fee-names.js";
+//
+// 2026-12-12（決定19・ズレ一覧 R3・CRM改良 2-1b）: Functions の見張り（functions/below-standard-watch.js）も標準額の判定にこのファイルを使う。
+// functions/manual-support-fee.mjs にバイト単位で同じコピーを置く（scripts/check-shared-sync.sh が一致を確かめる）。
+// そのため import は持たない（pm-discount.js と同じ）。品名の初期値は正本 support-fee-names.js の SUPPORT_FEE_LABEL の写しで、
+// 一致は scripts/test-support-fee-names.mjs が確かめる。
 
 export const SUPPORT_FEE_SKU = "support-fee";
 // 品名の初期値（請求書・領収証に出る＝事業所向けの呼び名。2026-11-15 に「伴走支援費」から変更。保存済みの行の品名は書き換えない）
-export const DEFAULT_MANUAL_NAME = SUPPORT_FEE_LABEL;
+// ＝ support-fee-names.js の SUPPORT_FEE_LABEL と同じ文字列（上の注記のとおり import せず写す）
+export const DEFAULT_MANUAL_NAME = "接続サポート等経費（伴走支援費）";
 export const MAX_NAME_LENGTH = 60;
 export const MAX_MEMO_LENGTH = 200;
 
@@ -171,6 +175,8 @@ export function checkSupportFeeRows(items, { planLimit, readerSkus } = {}) {
 // 任意の行の「入力できる上限」（助成区分の上限 − 先方購入費 − この出荷のカードリーダー代）が、伴走支援費の標準額。
 // それより低い額は値引きと同じなので、管理者だけが入れられ、理由（メモ）が要る（editor が好きな額に下げられる抜け道をふさぐ）。
 // ⚠️ 任意の行は画面（supply.js）が Firestore に直接書く。サーバー側にこの判定を通る書き込みの道は無い（限界・ENGINEERING_NOTES §C15）。
+//    2026-12-12（決定19）: 止めはしないが、管理者以外が標準額より下げて保存したら Functions の onShipmentBelowStandard が
+//    この関数で同じ判定をして記録し（_belowStandardLog）、管理者に Chat で知らせる。
 // unchanged … 修正で開いた出荷の保存済みの行と金額・先方購入費が同じ（前から入っている額をそのまま保存する）なら問わない
 export function belowStandardCheck({ amount, priorBuyerReaderCost, planLimit, readerCost, isAdmin, memo, unchanged } = {}) {
   const amt = parseYen(amount);

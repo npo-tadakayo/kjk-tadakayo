@@ -118,11 +118,68 @@ service cloud.firestore {
     //   読み取り・作成・更新は末尾の「その他すべて」のまま（登録職員が読む・isEditor が書く）。
     //   末尾の「その他すべて」は cases の delete だけを対象から外す（create・update は外さない）。
     //   案件の下のサブコレクション（2026-12-12 時点で使っていない）の削除は、管理者だけにせず今までどおり isEditor のまま（下の match）。
+    // 2026-12-12 決定3・ズレ一覧 R2（CRM改良 2-1b）: 承諾書のサイン＝発注のスイッチ appConfig/settings.orderByConsent がオンのあいだ、
+    //   受注前の案件の status を受注確定より先（ORDER_GATED_TO＝3,5,6,7,8,9,10,11,12）へ変える update は管理者だけ。
+    //   それまでは画面（admin/js/order-consent.js の statusChangeGuard・blockedStatusOptions。case-detail.js・kanban.js）だけで止めていた。
+    //   判定は画面と同じ（order-consent.js の isBeforeOrder・hasActiveOrder の写し。直すときは両方を直す）:
+    //     受注前＝status が 1・2（無い・0・数字でないときは 1 と読む＝画面の Number(from) || 1）、
+    //            または 4・13 で有効な受注が無い（有効な受注＝orderedAt がある／それが無く shipCancelRevert があれば無効／それも無く orderConsentToken があれば有効）
+    //     比べるのは書き込む前の案件（resource.data）。同じ書き込みで orderedAt を足しても受注前のまま扱う（画面も開いたときの案件で判定する）
+    //   status が変わらない update・スイッチがオフ（文書が無い・true 以外）・管理者は今まで通り。管理者が理由を書く動きは画面のまま（ルールでは理由を求めない）。
+    //   承諾書の署名で受注になる流れは Functions（Admin SDK）が書くので、このルールの対象外。
+    //   出荷のキャンセルで案件を確認中（2）に戻す書き込み（supply.js・ship-cancel-case.js）は、行き先が 2 なので止まらない。
+    //   練習DB（firestore.practice.rules）は変えない。
+    //   新規作成（create）も同じ: スイッチがオンのあいだ、最初から 3,5〜12 で作れるのは管理者だけ（画面が作るのは 1〔新規〕と 2〔複製〕だけ。
+    //   LP・見積もりからの作成は Functions なので対象外）。2026-12-12 独立レビュー前の確認で、作成から回り込めると分かったため足した。
+    //   残る限界: スタッフが先に orderedAt だけを書き、そのあと状態を進めると通る（統合で受注日を引き継ぐ正規の書き込みがあるので
+    //   orderedAt の書き込みは止めない）。開発者ツールなどで意図して2回書く場合に限るので、ズレ一覧 R2 に限界として残す。
+    function caseStatusNum(v) {
+      return (v is int || v is float) ? v
+        : ((v is string && v.matches('^[0-9]+$')) ? int(v) : 0);
+    }
+    function caseFromStatus(d) {
+      return caseStatusNum(d.get('status', 0)) == 0 ? 1 : caseStatusNum(d.get('status', 0));
+    }
+    // JS の !!x と同じ（null・false・0・空文字は偽。タイムスタンプ・文字列・地図は真）
+    function jsTruthy(v) {
+      return v != null && v != false && v != 0 && v != '';
+    }
+    function caseHasActiveOrder(d) {
+      return jsTruthy(d.get('orderedAt', null))
+        || (!jsTruthy(d.get('shipCancelRevert', null)) && jsTruthy(d.get('orderConsentToken', null)));
+    }
+    function caseBeforeOrder(d) {
+      return caseFromStatus(d) in [1, 2]
+        || (caseFromStatus(d) in [4, 13] && !caseHasActiveOrder(d));
+    }
+    function orderByConsentOn() {
+      return exists(/databases/$(database)/documents/appConfig/settings)
+        && get(/databases/$(database)/documents/appConfig/settings).data.get('orderByConsent', false) == true;
+    }
+    // 読み取り（get）の少ない順に並べる: status が変わらない → 行き先が対象外 → 受注前でない → スイッチがオフ → 管理者
+    function caseStatusChangeAllowed() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status'])
+        || !(caseStatusNum(request.resource.data.get('status', 0)) in [3, 5, 6, 7, 8, 9, 10, 11, 12])
+        || !caseBeforeOrder(resource.data)
+        || !orderByConsentOn()
+        || isAdmin();
+    }
+    // 2026-12-12 決定3（2-1b）: cases の update もここで決める（末尾の「その他すべて」の update の対象から cases を外した）。
+    //   update は今まで通り isEditor に、上の状態の変更の条件を足しただけ。
+    function caseCreateAllowed() {
+      return !(caseStatusNum(request.resource.data.get('status', 0)) in [3, 5, 6, 7, 8, 9, 10, 11, 12])
+        || !orderByConsentOn()
+        || isAdmin();
+    }
     match /cases/{caseId} {
+      allow create: if isEditor() && caseCreateAllowed();
+      allow update: if isEditor() && caseStatusChangeAllowed();
       allow delete: if isAdmin();
     }
+    // 案件の下のサブコレクション（2026-12-12 時点で使っていない）の update・delete は今まで通り isEditor
+    //   （2-1b で「その他すべて」の update の対象から cases を外したので、create・update もここで戻す）
     match /cases/{caseId}/{subColl}/{rest=**} {
-      allow delete: if isEditor();
+      allow create, update, delete: if isEditor();
     }
 
     // 認定事業所からの発注（受注）
@@ -299,6 +356,14 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // 標準額より安い伴走支援費の出荷の記録（2026-12-12 決定19・ズレ一覧 R3・CRM改良 2-1b）。
+    // 書き込みは Functions の onShipmentBelowStandard（Admin SDK）だけ。だれが・どの出荷を・いくらにしたか（値引きの判断の記録）。
+    // 読めるのは管理者だけ（職員が記録を消したり書き換えたりできないように）。_notifyLog と違い、自動削除（data-purge.js）の対象にしない。
+    match /_belowStandardLog/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     // それ以外（案件・事業所・在庫・発注・出荷・設定・カウンタ等）は登録スタッフのみ
     //
     // ⚠ 2026-10-20 修正: Firestore のルールは「どれか1つの match が許せば通る」。この「その他すべて」は
@@ -317,13 +382,18 @@ service cloud.firestore {
     //    2026-12-12（決定3・ズレ一覧 R1）: cases は delete だけを対象から外す（完全削除は管理者だけ・上の個別 match）。create・update は今までどおりここ。
     //      coll == "cases" は案件の下のサブコレクション（cases/{id}/... ）にも当たるので、delete は上の個別 match で isEditor に戻している。
     //    読み取り（read）は変えない。users を登録職員が全員分読めるのはここの read による（意図どおり・決定17）。
+    //    2026-12-12（決定3・ズレ一覧 R2・2-1b）: cases は update も対象から外す（状態の変更の条件つき・上の個別 match）。create は今まで通りここ。
+    //      サブコレクション（cases/{id}/...）の update は上の個別 match で isEditor に戻している。
+    //    2026-12-12（決定19・ズレ一覧 R3・2-1b）: _belowStandardLog（標準額より安い伴走支援費の出荷の記録・Functions だけが書く）は読み書きとも対象から外す。
     match /{coll}/{document=**} {
-      // _notifyLog・_rateLimit は読みも管理者に絞る（ここで読めてしまうと個別 match の「管理者だけ」が素通りになる）
-      allow read: if isRegistered() && !(coll in ["_notifyLog", "_rateLimit"]);
-      allow create, update: if isEditor()
-        && !(coll in ["users", "leadTokens", "products", "partners", "supportBadges", "supportEvaluations", "appConfig", "_notifyLog", "_rateLimit", "learningProgress", "consentSignedFiles"]);
+      // _notifyLog・_rateLimit・_belowStandardLog は読みも管理者に絞る（ここで読めてしまうと個別 match の「管理者だけ」が素通りになる）
+      allow read: if isRegistered() && !(coll in ["_notifyLog", "_rateLimit", "_belowStandardLog"]);
+      allow create: if isEditor()
+        && !(coll in ["users", "leadTokens", "products", "partners", "cases", "supportBadges", "supportEvaluations", "_belowStandardLog", "appConfig", "_notifyLog", "_rateLimit", "learningProgress", "consentSignedFiles"]);
+      allow update: if isEditor()
+        && !(coll in ["users", "leadTokens", "products", "partners", "cases", "supportBadges", "supportEvaluations", "_belowStandardLog", "appConfig", "_notifyLog", "_rateLimit", "learningProgress", "consentSignedFiles"]);
       allow delete: if isEditor()
-        && !(coll in ["users", "leadTokens", "products", "partners", "cases", "supportBadges", "supportEvaluations", "appConfig", "_notifyLog", "_rateLimit", "learningProgress", "consentSignedFiles"]);
+        && !(coll in ["users", "leadTokens", "products", "partners", "cases", "supportBadges", "supportEvaluations", "_belowStandardLog", "appConfig", "_notifyLog", "_rateLimit", "learningProgress", "consentSignedFiles"]);
     }
   }
 }
