@@ -683,6 +683,7 @@ async function saveArrival(){
 // 案件から出荷を作ったときに、その案件のIDを保存するため覚えておく
 // （請求書メールの宛先や、支援報告書の紐付けに使う）
 let prefillCaseId = null;
+let prefillNoAcc = null;   // 案件の最新の見積もりが「伴走支援費なし」のとき {plan}（案件から新規出荷を作る間だけ・2026-12-11）
 let receivingPO = null;
 function closeReceiveModal(){ document.getElementById("receiveModal").classList.remove("open"); receivingPO=null; }
 // 入荷はどの保管場所に入れるかで在庫の置き場所が変わるので、確認ダイアログではなく場所を選ばせる
@@ -1685,6 +1686,19 @@ function subsidyPatch(){
                       usb: parseInt(document.getElementById("shipSubsidyUsb").value,10)||0 } }
     : { subsidyCategory: "", subsidyQty: { bt:0, usb:0 } };
 }
+// 案件の見積もりが「伴走支援費なし」のときの出荷の印と区分・補助対象台数（見積もりから作る出荷と同じ形。2026-12-11）
+function noAccShipPatch(items){
+  const EP=window.EstimatePricing;
+  if(!prefillNoAcc || subsidyEnabled() || manualEnabled() || !EP) return {};
+  const max=EP.PLANS[prefillNoAcc.plan]?.maxQty||0;
+  let bt=0, usb=0;
+  for(const i of items){
+    const q=Number(i.qty)||0;
+    if(i.sku===EP.SKU.BT) bt+=q; else if(i.sku===EP.SKU.USB_A || i.sku===EP.SKU.USB_C) usb+=q;
+  }
+  const useBt=Math.min(bt,max), useUsb=Math.min(usb,Math.max(0,max-useBt));
+  return { noAccompany:true, subsidyCategory:prefillNoAcc.plan, subsidyQty:{ bt:useBt, usb:useUsb } };
+}
 function subsidyPlanMissing(){
   if(!subsidyEnabled()) return false;
   const EP=window.EstimatePricing;
@@ -1958,13 +1972,15 @@ function resolveShipItems(){
 // 請求書が見積書と合わなくなる。台数を直したときは、料金の正本（computeReaderOnlyAmounts）で出し直す。
 // 自動・任意の伴走支援費を入れたとき（subsidyEnabled・manualEnabled）は、そちらが金額調整を持つので出さない
 function noAccompanyAdjustItems(productItems){
-  if(!editingShip || subsidyEnabled() || manualEnabled()) return [];
-  const its=editingShip.items||[];
+  // 案件から新規に作る出荷（prefillNoAcc）は、まだ editingShip が無いので同じ形の仮の出荷で判定する（2026-12-11）
+  const cur = editingShip || (prefillNoAcc ? { noAccompany:true, subsidyCategory:prefillNoAcc.plan, items:[] } : null);
+  if(!cur || subsidyEnabled() || manualEnabled()) return [];
+  const its=cur.items||[];
   if(its.some(i=>i && i.sku==="support-fee")) return [];            // 伴走支援費の行がある出荷は対象外
   // 印: 出荷の noAccompany（2026-12-10 以降の出荷）、または印つきの金額調整の行
   const oldRows=its.filter(i=>i && i.sku==="discount" && !i.pm && i.noAccompany===true);
-  if(editingShip.noAccompany!==true && !oldRows.length) return [];
-  const EP=window.EstimatePricing, plan=editingShip.subsidyCategory;
+  if(cur.noAccompany!==true && !oldRows.length) return [];
+  const EP=window.EstimatePricing, plan=cur.subsidyCategory;
   if(EP && typeof EP.computeReaderOnlyAmounts==="function" && EP.PLANS[plan]){
     let bt=0, usb=0;
     for(const i of productItems){
@@ -2031,6 +2047,7 @@ function openShip(existing){
   editingShip = existing || null;
   shipQtyFeeAnswer = null; // 台数変更で送料を0円にするかの答えは、開くたびに聞き直す
   prefillCaseId = null;   // 案件から開いた場合は prefillShipFromCase が開いた後に入れ直す
+  prefillNoAcc = null;
   const s = editingShip;
   itemRows("shipItems");
   document.getElementById("shipStockWarn").style.display="none";
@@ -2301,6 +2318,7 @@ async function saveShip(){
       email:normalizeEmail(document.getElementById("shipEmail").value),
       ...(prefillCaseId ? { caseId: prefillCaseId } : {}),
       ...subsidyPatch(),
+      ...noAccShipPatch(items),
       ...(noGoods ? { noGoods: true } : {}),
       items, createdAt:serverTimestamp(), createdBy:currentUser.displayName||currentUser.email };
     if(alreadyShipped){
@@ -2534,7 +2552,18 @@ async function prefillShipFromCase(caseId){
     // TAKE4 の3件（SH-2026-0029〜0031）が、チェックを入れ忘れてカードリーダー代だけの請求書になったため。
     // 区分は案件の subsidyCategory、補助対象台数は上で入れた数量から自動（refreshSubsidyAutoDefaults）。
     const EP=window.EstimatePricing;
-    if(EP && c.subsidyCategory && EP.PLANS[c.subsidyCategory]
+    // 最新の見積もりが「伴走支援費なし（カードリーダーのみ）」なら、伴走支援費を自動で入れない（入れると請求書が見積書より高くなる）。
+    // 金額調整の行は保存時に noAccompanyAdjustItems が台数から出す。出荷にも noAccompany の印を持たせる（2026-12-11）
+    let noAccQuote=false;
+    if(c.latestQuoteId && c.subsidyCategory && EP && EP.PLANS[c.subsidyCategory]){
+      try{
+        const qs=await getDoc(doc(db,"quotes",c.latestQuoteId));
+        noAccQuote = qs.exists() && qs.data().amounts?.noAccompany===true && qs.data().status==="issued";
+      }catch(_){}
+    }
+    if(noAccQuote){
+      prefillNoAcc={ plan:c.subsidyCategory };
+    }else if(EP && c.subsidyCategory && EP.PLANS[c.subsidyCategory]
        && document.getElementById("shipSubsidyWrap").style.display!=="none"){
       document.getElementById("shipSubsidyOn").checked=true;
       document.getElementById("shipSubsidyBody").style.display="";
@@ -2542,7 +2571,9 @@ async function prefillShipFromCase(caseId){
       refreshSubsidyAutoDefaults();
     }
     updateShipTotal();
-    toast("案件情報を取り込みました。数量・住所・USB品番と、伴走支援費の内訳をご確認ください");
+    toast(prefillNoAcc
+      ? "案件情報を取り込みました。この案件の見積もりは「伴走支援費なし（カードリーダーのみ）」なので、伴走支援費は入れていません（金額調整は保存時に付きます）。数量・住所をご確認ください"
+      : "案件情報を取り込みました。数量・住所・USB品番と、伴走支援費の内訳をご確認ください");
   }catch(e){ alert(`取り込み失敗: ${e.message}`); }
 }
 
