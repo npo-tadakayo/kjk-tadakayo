@@ -23,3 +23,4 @@ images/tadakayo_logo_remove.png
 
 # 報告書ビルダーの中間HTML（PDFは 00_outbox/_リリース記録/ に置く）
 scripts/report.html
+scripts/**/node_modules/

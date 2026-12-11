@@ -1,0 +1,9 @@
+{
+  "name": "kjk-emu-run",
+  "private": true,
+  "description": "エミュレータのテスト（ルール3本・test-ship-cancel-emu）が使う部品。CI では EMU_RUN_DIR に写して npm ci する（版は固定）",
+  "dependencies": {
+    "@firebase/rules-unit-testing": "5.0.2",
+    "firebase": "12.19.0"
+  }
+}

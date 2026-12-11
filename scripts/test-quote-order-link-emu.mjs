@@ -2,7 +2,7 @@
 // 本番には繋がない（demo- プロジェクト・外への通信は止める・Gmail は送ったことにして中身を控えるだけ）。
 //
 //   A. スイッチがオフ: スタッフが作った見積もりのメール（saveQuotePdf）は今までの文面（アドレスなし）。getQuoteForOrder は中身を返さない
-//   B. スイッチがオン: 再送（resendQuoteMail）のメールにアドレス。アドレスから getQuoteForOrder → 見積もりの内容と条文 v1.2。鍵違いは 404
+//   B. スイッチがオン: 再送（resendQuoteMail）のメールにアドレス。アドレスから getQuoteForOrder → 見積もりの内容と今の版（functions/consent-document.js の ORDER_CONSENT_DOCUMENT）の条文。鍵違いは 404
 //   C. そのアドレスの見積もりで acceptQuote（承諾書の道）→ 受注確定・承諾書の記録（web_order）。もう一度開くと already（承諾書のアドレス）。
 //      申込済みの見積もりの再送メールにはアドレスを載せない
 //   D. 改版（reviseQuote）: 古い版のアドレスは同意できない（getQuoteForOrder ng・acceptQuote も断る）。新しい版のお知らせメールに新しいアドレス
@@ -46,6 +46,8 @@ globalThis.fetch = async (url, opts) => {
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FN_DIR = path.join(REPO, "functions");
 const require = createRequire(path.join(FN_DIR, "index.js"));
+// 承諾書の今の版は Functions の正本から読む（版を直書きすると、改版のたびにこのテストだけ古くなる。2026-12-12 v1.3 で実際に起きた）
+const CUR_CONSENT = require(path.join(FN_DIR, "consent-document.js")).ORDER_CONSENT_DOCUMENT.version;
 const { GoogleAuth } = require("google-auth-library");
 GoogleAuth.prototype.getClient = async function () {
   return {
@@ -122,7 +124,7 @@ const pairsOf = (text) => OrderLink.parseQuoteOrderParam(linkOf(text));
 const PDF64 = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n", "latin1").toString("base64");
 const DELIVERY = { company: "テスト法人", officeName: "事業所", postalCode: "100-0001", address: "東京都千代田区1-1", contactName: "担当", phone: "0300000000" };
 const acceptBody = (pair, o = {}) => ({ quoteId: pair.quoteId, quoteToken: pair.quoteToken, agreedName: "発注 太郎", agreedPolicy: true,
-  payMethod: "after", delivery: DELIVERY, consent: { agreed: true, version: "1.2" }, ...o });
+  payMethod: "after", delivery: DELIVERY, consent: { agreed: true, version: CUR_CONSENT }, ...o });
 const latestQuoteOfCase = async (caseId) => {
   const s = await db.collection("quotes").where("caseId", "==", caseId).get();
   return s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.version || 0) - (a.version || 0))[0];
@@ -181,8 +183,8 @@ await setSwitch(true);
 
   const g = await http("getQuoteForOrder", { quotes: pairs });
   const e = (g.body.entries || [])[0] || {};
-  check("getQuoteForOrder: ok・条文 v1.2 の全文・見積もりの内容（見積番号・金額）", g.body.status === "ok" && g.body.orderByConsent === true
-    && g.body.consentDocument && g.body.consentDocument.version === "1.2" && Array.isArray(g.body.consentDocument.sections)
+  check("getQuoteForOrder: ok・今の版の条文の全文・見積もりの内容（見積番号・金額）", g.body.status === "ok" && g.body.orderByConsent === true
+    && g.body.consentDocument && g.body.consentDocument.version === CUR_CONSENT && Array.isArray(g.body.consentDocument.sections)
     && e.estNo === q.estNo && e.amounts && e.amounts.totalIncl === q.amounts.totalIncl && !!e.validUntil, JSON.stringify(g.body).slice(0, 300));
   check("getQuoteForOrder: 鍵・連絡先を応答に入れない", !JSON.stringify(g.body).includes(q.accessToken) && !JSON.stringify(g.body).includes("office9001@"));
 
@@ -258,7 +260,7 @@ section("F. まとめ見積もり: 1通のメールに1つのアドレス → �
   const g = await http("getQuoteForOrder", { quotes: pairs });
   check("getQuoteForOrder（まとめ）: ok・2件", g.body.status === "ok" && g.body.entries.length === 2, JSON.stringify(g.body).slice(0, 200));
   const a = await http("acceptQuote", { quotes: pairs, deliveryMode: "each", delivery: {}, agreedName: "発注 花子", agreedPolicy: true,
-    payMethod: "after", consent: { agreed: true, version: "1.2" } });
+    payMethod: "after", consent: { agreed: true, version: CUR_CONSENT } });
   check("acceptQuote（まとめ）: ok・2件", a.status === 200 && a.body.status === "ok" && a.body.results.length === 2, JSON.stringify(a.body));
   const cs = await consentsOf("G1");
   check("承諾書は1件に2事業所", cs.length === 1 && cs[0].quotes.length === 2 && cs[0].caseIds.includes("G2"), JSON.stringify(cs.map((c) => c.caseIds)));
