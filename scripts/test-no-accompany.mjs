@@ -233,8 +233,8 @@ t("出荷の明細: 伴走支援費の行を作らず、金額調整（−500）
 t("供給管理（出荷の修正）: 台数を直しても金額調整が消えず、台数に合わせて出し直される（請求書が見積書と合う）", () => {
   const sup = read("admin/js/supply.js");
   const body = extract(sup, "function noAccompanyAdjustItems(", "function pmDiscountItems(");
-  const run = (ship, items, auto = false, manual = false) => new vm.Script(`(function(editingShip, subsidyEnabled, manualEnabled, window){ ${body}; return noAccompanyAdjustItems; })`)
-    .runInThisContext()(ship, () => auto, () => manual, { EstimatePricing: P })(items);
+  const run = (ship, items, auto = false, manual = false) => new vm.Script(`(function(editingShip, subsidyEnabled, manualEnabled, window, prefillNoAcc){ ${body}; return noAccompanyAdjustItems; })`)
+    .runInThisContext()(ship, () => auto, () => manual, { EstimatePricing: P }, null)(items);
   const ship = { subsidyCategory: "houmon", items: [{ sku: "cir415a-01", qty: 3, unitPrice: 14500 }, { sku: "discount", name: "金額調整", qty: 1, unitPrice: -500, nonStock: true, noAccompany: true }] };
   assert.deepEqual(run(ship, [{ sku: "cir415a-01", qty: 3 }]).map((i) => i.unitPrice), [-500]);   // 43,500 → 43,000
   assert.deepEqual(run(ship, [{ sku: "cir415a-01", qty: 2 }]), []);                               // 29,000 は端数なし → 金額調整なし
@@ -251,14 +251,34 @@ t("供給管理（出荷の修正）: 台数を直しても金額調整が消え
 t("供給管理: 出荷そのものの印（noAccompany）があれば、端数の出ない台数（金額調整の行なし）から3台に直しても金額調整が付く", () => {
   const sup = read("admin/js/supply.js");
   const body = extract(sup, "function noAccompanyAdjustItems(", "function pmDiscountItems(");
-  const run = (ship, items) => new vm.Script(`(function(editingShip, subsidyEnabled, manualEnabled, window){ ${body}; return noAccompanyAdjustItems; })`)
-    .runInThisContext()(ship, () => false, () => false, { EstimatePricing: P })(items);
+  const run = (ship, items) => new vm.Script(`(function(editingShip, subsidyEnabled, manualEnabled, window, prefillNoAcc){ ${body}; return noAccompanyAdjustItems; })`)
+    .runInThisContext()(ship, () => false, () => false, { EstimatePricing: P }, null)(items);
   const ship = { noAccompany: true, subsidyCategory: "houmon", items: [{ sku: "cir415a-01", qty: 2, unitPrice: 14500 }] };
   assert.deepEqual(run(ship, [{ sku: "cir415a-01", qty: 3 }]).map((i) => i.unitPrice), [-500]);
   // 補助対象の上限（3台）を超えた分は対象外: 5台に直しても金額調整は3台分（−500）
   assert.deepEqual(run(ship, [{ sku: "cir415a-01", qty: 5 }]).map((i) => i.unitPrice), [-500]);
   // 伴走支援費の行がある出荷には出さない
   assert.deepEqual(run({ ...ship, items: [...ship.items, { sku: "support-fee", qty: 1, unitPrice: 50000 }] }, [{ sku: "cir415a-01", qty: 3 }]), []);
+});
+t("案件から手で作る新規出荷: 見積もりが伴走支援費なしなら、伴走支援費を自動で入れず、金額調整と noAccompany・区分・補助対象台数が付く（請求書が43,000円になる）", () => {
+  const sup = read("admin/js/supply.js");
+  const adj = extract(sup, "function noAccompanyAdjustItems(", "function pmDiscountItems(");
+  const patch = extract(sup, "function noAccShipPatch(", "function subsidyPlanMissing(");
+  const mk = (pre, auto = false, manual = false) => new vm.Script(`(function(editingShip, subsidyEnabled, manualEnabled, window, prefillNoAcc){ ${adj}; ${patch}; return { adjust: noAccompanyAdjustItems, patch: noAccShipPatch }; })`)
+    .runInThisContext()(null, () => auto, () => manual, { EstimatePricing: P }, pre);
+  const three = [{ sku: "cir415a-01", qty: 3 }];
+  const f = mk({ plan: "houmon" });
+  assert.deepEqual(f.adjust(three).map((i) => i.unitPrice), [-500]);
+  assert.equal(f.adjust(three)[0].noAccompany, true);
+  assert.deepEqual(f.patch(three), { noAccompany: true, subsidyCategory: "houmon", subsidyQty: { bt: 3, usb: 0 } });
+  assert.deepEqual(f.adjust([{ sku: "cir415a-01", qty: 2 }]), []);                       // 端数の出ない台数は金額調整なし（印は付く）
+  assert.equal(f.patch([{ sku: "cir415a-01", qty: 2 }]).noAccompany, true);
+  assert.deepEqual(f.patch([{ sku: "cir415a-01", qty: 5 }]).subsidyQty, { bt: 3, usb: 0 }); // 上限超えは補助対象外
+  // 印が無い（ふつうの案件）・伴走支援費を手で入れた場合は何もしない
+  const none = mk(null);
+  assert.deepEqual(none.adjust(three), []); assert.deepEqual(none.patch(three), {});
+  const withFee = mk({ plan: "houmon" }, true);
+  assert.deepEqual(withFee.adjust(three), []); assert.deepEqual(withFee.patch(three), {});
 });
 const SA = await import(adminUrl("subsidy-amounts.js"));
 t("領収証・助成金申請の手順の振り分け: 伴走支援費なしの金額調整は A に入れる（A＝43,000・B＝0）。ありは今までと同じ（B にマイナス）", () => {
