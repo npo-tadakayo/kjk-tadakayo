@@ -256,7 +256,8 @@ await check(G, "trainee は自分の role を書き換えられない", false, (
 await check(G, "未認証でも consentRequests を get できる（従来どおり）", true, () => getDoc(doc(prod(null), "consentRequests/tok1")));
 await check(G, "未認証でも leadTokens を get できる（従来どおり）", true, () => getDoc(doc(prod(null), "leadTokens/lt1")));
 await check(G, "trainee も consentRequests を get できる（URLを知る人＝未認証と同じ）", true, () => getDoc(doc(prod(TRAINEE), "consentRequests/tok1")));
-await check(G, "trainee も products を読める（認証済みなら誰でも＝従来どおり）", true, () => getDoc(doc(prod(TRAINEE), "products/sku1")));
+// 2026-12-12 2-1a（決定16・R8）: 商品を読めるのは登録職員と有効な認定パートナーだけ。練習生は読めない（それまでは認証済みなら誰でも）
+await check(G, "trainee は products を読めない（2-1a 決定16）", false, () => getDoc(doc(prod(TRAINEE), "products/sku1")));
 await check(G, "trainee は products に書けない", false, () => setDoc(doc(prod(TRAINEE), "products/sku1"), { name: "x" }));
 
 // 倉庫（2026-10-24 docs/倉庫メニュー_設計_20261024.md §9.1）: 本番DBは自分の users だけ。他は Callable（warehouse*）経由
@@ -282,8 +283,9 @@ await check(G, "staff は shipments に書ける（倉庫追加後も従来ど�
 await check(G, "staff は products を読める（従来どおり）", true, () => getDoc(doc(prod(STAFF), "products/sku1")));
 await check(G, "viewer は products を読める（従来どおり）", true, () => getDoc(doc(prod(VIEWER), "products/sku1")));
 await check(G, "role 未設定の登録者は offices を読める（従来どおり）", true, () => getDoc(doc(prod(LEGACY), "offices/o1")));
-await check(G, "users の無い認証済み（パートナー等）は products を読める（従来どおり）", true, () => getDoc(doc(prod("p1@example.com"), "products/sku1")));
-await check(G, "未登録の @tadakayo.jp も products を読める（従来どおり）", true, () => getDoc(doc(prod(UNREG), "products/sku1")));
+// 2026-12-12 2-1a（決定16・R8）: p1@example.com は partners に文書はあるが active でない＝有効な認定パートナーではないので読めない
+await check(G, "users の無い認証済みで有効な認定パートナーでない人は products を読めない（2-1a 決定16）", false, () => getDoc(doc(prod("p1@example.com"), "products/sku1")));
+await check(G, "未登録の @tadakayo.jp は products を読めない（2-1a 決定16）", false, () => getDoc(doc(prod(UNREG), "products/sku1")));
 
 // 未登録・未認証
 await check(G, "未登録の @tadakayo.jp は cases を読めない", false, () => getDoc(doc(prod(UNREG), "cases/c1")));
