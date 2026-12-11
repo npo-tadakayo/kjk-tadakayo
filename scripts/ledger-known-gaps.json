@@ -5,7 +5,6 @@
   "prefecture-order": { "zure": "S1", "reason": "cases.js と schedule-core.js が都道府県を五十音順で並べている（公式順にする）" },
   "new-user-trainee": { "zure": "P5", "reason": "ロールの既定値がまだ staff" },
   "assignee-role-filter": { "zure": "P1", "reason": "担当営業の候補をロールで絞っていない（有効なユーザー全員が出る）" },
-  "cases-delete-admin": { "zure": "R1", "reason": "cases の個別ルールが無く、包括ルールで職員も削除できる" },
   "snapshot-error-handler": { "zure": "W1", "reason": "cases.js・kanban.js の onSnapshot 4箇所にエラー用の引数が無い" },
   "status-labels-single": { "zure": "M9", "reason": "report.js が STATUS_LABELS を独自に持っている" },
   "simulator-no-price-literal": { "zure": "M3", "reason": "simulator.js に料金・上限額の直書きが残っている", "max": 5 },

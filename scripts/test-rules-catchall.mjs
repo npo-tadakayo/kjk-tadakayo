@@ -6,8 +6,10 @@
 //   ・supportBadges は追加だけ（訂正・削除は管理者）。supportEvaluations は削除が管理者だけ
 //   ・2026-11-13: バッジの追加・評価の作成と上書きは、トレーナー名簿の人だけ（名簿の文書が無いあいだは初期4名を氏名で照合）。
 //     バッジの付与者（grantedById）は自分のメールだけ
-//   ・それ以外の業務データ（案件・出荷・商品・認定事業者・発注の取り込み・見積・承諾書）は従来どおり書ける
+//   ・それ以外の業務データ（案件・出荷・発注の取り込み・見積・承諾書）は従来どおり書ける
 //   ・閲覧のみ（viewer）・未登録は従来どおり
+//   ・2026-12-12 2-1a: 案件の削除は管理者だけ（決定3）／商品・認定パートナーの書き込みは管理者だけ。
+//     スタッフは商品の在庫の数・認定パートナーの発注案内の記録だけ（決定15）／商品を読めるのは登録職員と有効な認定パートナーだけ（決定16）
 //
 // 実行手順（依存はリポジトリに入れない。本番に繋がらない demo- プロジェクトIDで動かす）
 //   mkdir -p <作業用>/rules-test && cd <作業用>/rules-test && npm init -y && npm i @firebase/rules-unit-testing firebase
@@ -17,7 +19,7 @@
 //   （RULES_FILE を変更前のルールにすると、変わった項目だけが落ちることを比べられる）
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
-import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, serverTimestamp } from "firebase/firestore";
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, serverTimestamp, increment, arrayUnion } from "firebase/firestore";
 
 const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8080").split(":");
 const env = await initializeTestEnvironment({
@@ -128,11 +130,10 @@ await t("admin は評価を消せる", () => yes(deleteDoc(doc(as(ADMIN), "suppo
 console.log("それ以外の業務データ（従来どおり）");
 await t("staff は案件を書ける", () => yes(updateDoc(doc(as(STAFF), "cases", "c1"), { status: 2 })));
 await t("staff は案件の下のサブコレクションも書ける", () => yes(setDoc(doc(as(STAFF), "cases", "c1", "notes", "n1"), { a: 1 })));
-await t("staff は出荷・商品・認定事業者・見積・承諾書を書ける", async () => {
+// 2026-12-12 2-1a: 商品・認定パートナーは管理者だけになった（決定15）。下の「2-1a」の節で確かめる。ここは残りの業務データだけ
+await t("staff は出荷・見積・承諾書を書ける", async () => {
   const db = as(STAFF);
   await yes(setDoc(doc(db, "shipments", "s1"), { a: 1 }));
-  await yes(setDoc(doc(db, "products", "p1"), { a: 1 }));
-  await yes(setDoc(doc(db, "partners", "x@example.jp"), { active: true }));
   await yes(setDoc(doc(db, "quotes", "q1"), { a: 1 }));
   await yes(setDoc(doc(db, "consentRequests", "r1"), { status: "pending" }));
 });
@@ -155,6 +156,93 @@ await t("warehouse は自分の role・locationIds を書き換えられない",
 await t("warehouse は users を一覧できない", () => no(getDocs(collection(as(WH), "users"))));
 await t("warehouse は自分の users を読める", () => yes(getDoc(doc(as(WH), "users", WH))));
 await t("staff は倉庫の人の users を読める（従来どおり）", () => yes(getDoc(doc(as(STAFF), "users", WH))));
+
+// =====================================================================
+// 2026-12-12 CRM改良 2-1a（権限・ルール）: 計画書7章 決定3・15・16（ズレ一覧 R1・R4・R8）
+// =====================================================================
+const TRAINEE = "trainee@tadakayo.jp", PARTNER_OFF = "partner-off@example.jp";
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, "users", TRAINEE), { role: "trainee", active: true, name: "練習生" });
+  await setDoc(doc(db, "partners", PARTNER_OFF), { active: false, partnerName: "停止中" });
+  await setDoc(doc(db, "partners", "pa@example.jp"), { active: true, partnerName: "テストA" });
+  await setDoc(doc(db, "products", "sku-a"), { name: "カードリーダー", price: 10000, stock: 5, stockByLocation: { L1: 5 }, stockInTransit: 0 });
+  for (const id of ["cd1", "cd2", "cd3"]) await setDoc(doc(db, "cases", id), { status: 1 });
+  await setDoc(doc(db, "cases", "cd1", "notes", "n1"), { a: 1 });
+  await setDoc(doc(db, "sessions", "ss1"), { caseId: "cd1" });
+  await setDoc(doc(db, "activities", "ac1"), { caseId: "cd1" });
+});
+
+console.log("2-1a 案件の完全削除（cases の delete）は管理者だけ（決定3・R1）");
+await t("staff は案件を削除できない", () => no(deleteDoc(doc(as(STAFF), "cases", "cd1"))));
+await t("viewer は案件を削除できない", () => no(deleteDoc(doc(as(VIEWER), "cases", "cd1"))));
+await t("trainee は案件を削除できない", () => no(deleteDoc(doc(as(TRAINEE), "cases", "cd1"))));
+await t("admin は案件を削除できる", () => yes(deleteDoc(doc(as(ADMIN), "cases", "cd2"))));
+await t("staff の案件の更新は今まで通り通る", () => yes(updateDoc(doc(as(STAFF), "cases", "cd3"), { status: 2, updatedAt: serverTimestamp() })));
+await t("staff の案件の新規作成は今まで通り通る", () => yes(setDoc(doc(as(STAFF), "cases", "cd-new"), { status: 1 })));
+await t("staff は案件の下のサブコレクションの文書を消せる（今まで通り・管理者だけにしない）", () => yes(deleteDoc(doc(as(STAFF), "cases", "cd1", "notes", "n1"))));
+await t("staff は cases 以外（sessions・activities）を消せる（今まで通り）", async () => {
+  await yes(deleteDoc(doc(as(STAFF), "sessions", "ss1")));
+  await yes(deleteDoc(doc(as(STAFF), "activities", "ac1")));
+});
+
+console.log("2-1a 商品 products の書き込み（決定15・R4）");
+await t("staff は在庫の数だけ更新できる（stock・stockByLocation）", () =>
+  yes(updateDoc(doc(as(STAFF), "products", "sku-a"), { stock: increment(1), "stockByLocation.L1": increment(1) })));
+await t("staff は移動中の在庫だけ更新できる（stockInTransit・stockByLocation）", () =>
+  yes(updateDoc(doc(as(STAFF), "products", "sku-a"), { stockInTransit: increment(1), "stockByLocation.L1": increment(-1) })));
+await t("staff は在庫＋updatedAt の更新もできる", () =>
+  yes(updateDoc(doc(as(STAFF), "products", "sku-a"), { stock: increment(-1), updatedAt: serverTimestamp() })));
+await t("staff は在庫＋価格の更新はできない", () =>
+  no(updateDoc(doc(as(STAFF), "products", "sku-a"), { stock: increment(1), price: 1 })));
+await t("staff は価格だけの更新もできない", () => no(updateDoc(doc(as(STAFF), "products", "sku-a"), { price: 1 })));
+await t("staff は商品を登録できない", () => no(setDoc(doc(as(STAFF), "products", "sku-new"), { name: "x", price: 1, stock: 0 })));
+await t("staff は商品を削除できない", () => no(deleteDoc(doc(as(STAFF), "products", "sku-a"))));
+await t("viewer は在庫だけの更新もできない", () => no(updateDoc(doc(as(VIEWER), "products", "sku-a"), { stock: increment(1) })));
+await t("admin は商品の登録・価格の変更・削除ができる", async () => {
+  const db = as(ADMIN);
+  await yes(setDoc(doc(db, "products", "sku-b"), { name: "新商品", price: 2000, stock: 0 }));
+  await yes(updateDoc(doc(db, "products", "sku-b"), { price: 2500, stock: increment(3) }));
+  await yes(deleteDoc(doc(db, "products", "sku-b")));
+});
+
+console.log("2-1a 商品 products の読み取り（決定16・R8）");
+for (const [who, label] of [[STAFF, "staff"], [ADMIN, "admin"], [VIEWER, "viewer"], [PARTNER, "有効な認定パートナー"]]) {
+  await t(`${label} は商品を読める・一覧できる`, async () => {
+    await yes(getDoc(doc(as(who), "products", "sku-a")));
+    await yes(getDocs(collection(as(who), "products")));
+  });
+}
+for (const [who, label] of [[TRAINEE, "trainee"], [WH, "warehouse"], [NOREG, "未登録の @tadakayo.jp"], [PARTNER_OFF, "停止中の認定パートナー"], ["someone@example.jp", "名簿にいない外部の人"]]) {
+  await t(`${label} は商品を読めない・一覧できない`, async () => {
+    await no(getDoc(doc(as(who), "products", "sku-a")));
+    await no(getDocs(collection(as(who), "products")));
+  });
+}
+await t("未認証は商品を読めない", () => no(getDoc(doc(anon(), "products", "sku-a"))));
+
+console.log("2-1a 認定パートナー partners の書き込み（決定15・R4）");
+const guidePatch = () => ({
+  guideSentAt: "2026-12-12",
+  guideMailLog: arrayUnion({ to: "pa@example.jp", cc: "", subject: "ご案内", sentAt: "2026-12-12", sentBy: "職員" }),
+  updatedAt: serverTimestamp(),
+});
+await t("staff は発注案内の送信の記録を書ける（guideSentAt・guideMailLog・updatedAt）", () => yes(updateDoc(doc(as(STAFF), "partners", "pa@example.jp"), guidePatch())));
+await t("staff は停止・有効化（active の変更）ができない", () => no(updateDoc(doc(as(STAFF), "partners", "pa@example.jp"), { active: false })));
+await t("staff は発注案内の記録と一緒に active を変えられない", () => no(updateDoc(doc(as(STAFF), "partners", "pa@example.jp"), { ...guidePatch(), active: false })));
+await t("staff は編集（名前の変更）ができない", () => no(updateDoc(doc(as(STAFF), "partners", "pa@example.jp"), { partnerName: "x", updatedAt: serverTimestamp() })));
+await t("staff は新しく登録できない", () => no(setDoc(doc(as(STAFF), "partners", "new@example.jp"), { active: true, partnerName: "x" })));
+await t("staff は削除できない", () => no(deleteDoc(doc(as(STAFF), "partners", "pa@example.jp"))));
+await t("viewer は発注案内の記録も書けない", () => no(updateDoc(doc(as(VIEWER), "partners", "pa@example.jp"), guidePatch())));
+await t("admin は登録・編集・停止・削除ができる", async () => {
+  const db = as(ADMIN);
+  await yes(setDoc(doc(db, "partners", "new2@example.jp"), { active: true, partnerName: "新" }, { merge: true }));
+  await yes(updateDoc(doc(db, "partners", "new2@example.jp"), { partnerName: "新2", updatedAt: serverTimestamp() }));
+  await yes(updateDoc(doc(db, "partners", "new2@example.jp"), { active: false }));
+  await yes(deleteDoc(doc(db, "partners", "new2@example.jp")));
+});
+await t("staff は認定パートナーを読める（今まで通り）", () => yes(getDocs(collection(as(STAFF), "partners"))));
+await t("認定パートナーは自分の登録を読める（今まで通り）", () => yes(getDoc(doc(as(PARTNER), "partners", PARTNER))));
 
 await env.cleanup();
 console.log(`合計: ${pass}/${pass + fail} 合格`);

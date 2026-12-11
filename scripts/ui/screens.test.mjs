@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
-import { seed, USERS, CASES, OFFICES, PROJECT } from "./seed.mjs";
+import { seed, USERS, CASES, OFFICES, PARTNER, PROJECT } from "./seed.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ADMIN = path.resolve(HERE, "..", "..", "admin");
@@ -227,6 +227,27 @@ async function runRole(browser, roleKey) {
     await check(role, "出荷・請求", "「新規出荷」が押せる", async () => {
       await page.locator("#newShipBtn").waitFor({ state: "attached", timeout: WAIT });
       assert(await page.locator("#newShipBtn").isEnabled(), "押せない");
+    });
+  }
+  // パートナー管理タブ（2026-12-12 2-1a・決定15）: 登録・編集・停止/有効化・削除は管理者だけ。スタッフには「発注案内」「宛名」だけ
+  if (role === "admin" || role === "staff") {
+    await check(role, "出荷・請求", role === "admin"
+      ? "パートナー管理タブに「編集」「停止」「削除」「認定事業者を追加」が出る（管理者）"
+      : "パートナー管理タブに「編集」「停止」「削除」「認定事業者を追加」が出ない（「発注案内」「宛名」は出る）", async () => {
+      await page.click('button.tab[data-tab="partners"]');
+      await waitText(page, "#partnersBody", [PARTNER.partnerName]);
+      const row = page.locator("#partnersBody tr", { hasText: PARTNER.partnerName });
+      assert(await row.locator(".guide-partner").isVisible(), "「発注案内」が出ていない");
+      assert(await row.locator("a", { hasText: "宛名" }).isVisible(), "「宛名」が出ていない");
+      const shown = {
+        編集: await row.locator(".edit-partner").isVisible(),
+        停止: await row.locator(".toggle-partner").isVisible(),
+        削除: await row.locator(".del-partner").isVisible(),
+        認定事業者を追加: await page.locator("#newPartnerBtn").isVisible(),
+      };
+      const want = role === "admin";
+      const wrong = Object.entries(shown).filter(([, v]) => v !== want).map(([k]) => k);
+      assert(wrong.length === 0, `${want ? "出ていない" : "出ている"}: ${wrong.join("・")}`);
     });
   }
   await noErrors("supply");

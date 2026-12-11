@@ -4346,6 +4346,8 @@ async function shipFromOrder(o){
 }
 
 // ===== パートナー管理 =====
+// 2026-12-12 2-1a（決定15）: 登録・編集・停止/有効化・削除は管理者だけ（firestore.rules と合わせる）。
+// 管理者以外には「編集」「停止/有効化」「削除」と「認定事業者を追加」を出さない。「発注案内」「宛名」は残す
 let partnersCache = [];
 function renderPartners(partners){
   partnersCache = partners;
@@ -4359,11 +4361,11 @@ function renderPartners(partners){
       <td style="font-size:12px">${contacts||"—"}</td>
       <td>${p.active!==false?'<span class="badge badge-3">有効</span>':'<span class="badge badge-4">停止</span>'}</td>
       <td style="white-space:nowrap">
-        <button class="btn btn-secondary edit-partner" data-email="${esc(p._id)}" style="font-size:12px;padding:4px 8px"><i class="ti ti-edit"></i>編集</button>
+        ${isAdminUser?`<button class="btn btn-secondary edit-partner" data-email="${esc(p._id)}" style="font-size:12px;padding:4px 8px"><i class="ti ti-edit"></i>編集</button>`:""}
         <button class="btn btn-secondary guide-partner" data-email="${esc(p._id)}" style="font-size:12px;padding:4px 8px"><i class="ti ti-mail-forward"></i>発注案内${p.guideSentAt?`（済 ${esc(p.guideSentAt.slice(5).replace("-","/"))}）`:""}</button>
         <a class="btn btn-secondary" href="/supply-print.html?type=plabel&pid=${encodeURIComponent(p._id)}" target="_blank" rel="noopener" style="font-size:12px;padding:4px 8px"><i class="ti ti-mail-fast"></i>宛名</a>
-        <button class="btn btn-secondary toggle-partner" data-email="${esc(p._id)}" data-active="${p.active!==false}" style="font-size:12px;padding:4px 8px">${p.active!==false?"停止":"有効化"}</button>
-        <button class="btn btn-danger del-partner" data-email="${esc(p._id)}" data-name="${esc(p.partnerName||"")}" style="font-size:12px;padding:4px 8px"><i class="ti ti-trash"></i></button>
+        ${isAdminUser?`<button class="btn btn-secondary toggle-partner" data-email="${esc(p._id)}" data-active="${p.active!==false}" style="font-size:12px;padding:4px 8px">${p.active!==false?"停止":"有効化"}</button>
+        <button class="btn btn-danger del-partner" data-email="${esc(p._id)}" data-name="${esc(p.partnerName||"")}" style="font-size:12px;padding:4px 8px"><i class="ti ti-trash"></i></button>`:""}
       </td>
     </tr>`;
   }).join("");
@@ -4755,6 +4757,7 @@ onAuthStateChanged(auth, async (user)=>{
   document.getElementById("doImportBtn").addEventListener("click",runImport);
   // パートナー名簿
   document.getElementById("newPartnerBtn").addEventListener("click",()=>openPartnerModal(null));
+  if(!isAdminUser) document.getElementById("newPartnerBtn").style.display = "none"; // 新規登録は管理者だけ（2026-12-12 2-1a。.btn は display を持つので hidden 属性では消えない）
   document.getElementById("closePartnerBtn").addEventListener("click",()=>document.getElementById("partnerModal").classList.remove("open"));
   document.getElementById("cancelPartnerBtn").addEventListener("click",()=>document.getElementById("partnerModal").classList.remove("open"));
   document.getElementById("savePartnerBtn").addEventListener("click",savePartner);

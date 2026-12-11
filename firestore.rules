@@ -30,12 +30,6 @@ service cloud.firestore {
         && userData().active == true
         && !(userData().get('role', '') in ['trainee', 'warehouse']);
     }
-    // 倉庫の人か（users に登録があり role が warehouse）。products の読み取りから外すのに使う
-    function isWarehouseUser() {
-      return isAuthenticated()
-        && exists(/databases/$(database)/documents/users/$(request.auth.token.email))
-        && userData().get('role', '') == 'warehouse';
-    }
     function isAdmin() {
       return isRegistered() && userData().role == 'admin';
     }
@@ -55,6 +49,9 @@ service cloud.firestore {
     }
 
     // ユーザー（ロール）管理: 本人は自分の登録を読める／管理は管理者のみ
+    // ※ 読み取りの実際の効き方（2026-12-12 決定17・ズレ一覧 N1）: 下の read は「本人と管理者」だが、末尾の「その他すべて」の
+    //   read（isRegistered）と OR で効くため、登録職員（練習生・倉庫を除く）は users を全員分読める。これは意図どおり
+    //   （担当の候補・伺える地域のメンション・トレーナー一覧が使う）。練習生・倉庫・未登録の人は、本人の分だけ読める。
     // 例外: 本人は自分の onboardingDismissedAt だけ書ける（ホームの「はじめての方へ」カードを
     // 閉じた記録・2026-09-14追加）。role/active等それ以外のフィールドは引き続き管理者のみ。
     // 例外2: 本人は自分の serviceAreas・serviceAreasUpdatedAt（伺える地域）だけ書ける（2026-12-03 追加）。
@@ -89,17 +86,43 @@ service cloud.firestore {
         );
     }
 
-    // 商品マスタ: 認証済みは閲覧可（パートナーのカタログ参照）／編集は登録スタッフ
-    // 倉庫の人は直接読めない（単価が入っているため。倉庫の在庫は warehouseList が台数だけ返す・2026-10-24）
+    // 商品マスタ（単価入り）
+    // 2026-12-12 決定16（ズレ一覧 R8）: 読めるのは登録職員（isRegistered＝練習生・倉庫を除く）と、有効な認定パートナー本人（isPartner）だけ。
+    //   それまでは認証済みなら誰でも読めた（練習生・未登録の @tadakayo.jp・名簿にない外部の人も）。
+    //   倉庫の人は isRegistered から外れるので読めない（倉庫の在庫は warehouseList が台数だけ返す・2026-10-24 のまま）。
+    // 2026-12-12 決定15（ズレ一覧 R4）: 登録・削除・価格など在庫以外の変更は管理者だけ（画面と合わせる）。
+    //   スタッフ（isEditor）は在庫の数の更新だけ＝変わる項目が stock・stockByLocation・stockInTransit・updatedAt だけのとき
+    //   （admin/js/supply.js の入出庫・入荷・移動・出荷・キャンセルの戻し。stockPatch ほか）。
+    //   末尾の「その他すべて」の書き込みの対象からも外す（外さないとスタッフの書き込みが素通りになる）。
     match /products/{sku} {
-      allow read: if isAuthenticated() && !isWarehouseUser();
-      allow write: if isEditor();
+      allow read: if isRegistered() || isPartner();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (isEditor()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["stock", "stockByLocation", "stockInTransit", "updatedAt"]));
     }
 
-    // 認定事業所名簿: 本人は自分の登録を読める／管理は登録スタッフ
+    // 認定事業所（認定パートナー）名簿: 本人は自分の登録を読める／登録職員は読める（読み取りは変えない）
+    // 2026-12-12 決定15（ズレ一覧 R4・12/12 次田さん決定）: 登録・編集・停止/有効化・削除は管理者だけ（画面と合わせる）。
+    //   スタッフ（isEditor）に残すのは発注案内メールの送信の記録だけ＝変わる項目が guideSentAt・guideMailLog・updatedAt だけの update
+    //   （admin/js/supply.js の sendGuideMail）。末尾の「その他すべて」の書き込みの対象からも外す。
     match /partners/{email} {
       allow read: if isRegistered() || (isAuthenticated() && request.auth.token.email == email);
-      allow write: if isEditor();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (isEditor()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["guideSentAt", "guideMailLog", "updatedAt"]));
+    }
+
+    // 案件（2026-12-12 決定3・ズレ一覧 R1）: 完全削除（cases の delete）は管理者だけ。画面は admin/js/case-detail.js の hardDeleteCase。
+    //   読み取り・作成・更新は末尾の「その他すべて」のまま（登録職員が読む・isEditor が書く）。
+    //   末尾の「その他すべて」は cases の delete だけを対象から外す（create・update は外さない）。
+    //   案件の下のサブコレクション（2026-12-12 時点で使っていない）の削除は、管理者だけにせず今までどおり isEditor のまま（下の match）。
+    match /cases/{caseId} {
+      allow delete: if isAdmin();
+    }
+    match /cases/{caseId}/{subColl}/{rest=**} {
+      allow delete: if isEditor();
     }
 
     // 認定事業所からの発注（受注）
@@ -290,11 +313,17 @@ service cloud.firestore {
     //    職員が書くのでここのまま（除外しない）。
     //    読み取りは従来どおり（担当営業の候補などで職員が users を読んでいるため、ここでは変えない）。
     //    partnerOrders は職員の発注ファイル取り込み（supply.js）がここの書き込みに頼っているので対象外にしない。
+    //    2026-12-12（決定15・ズレ一覧 R4）: products・partners も書き込みの対象から外す（管理者だけ・スタッフは在庫の数／発注案内の記録だけ。上の個別 match）。
+    //    2026-12-12（決定3・ズレ一覧 R1）: cases は delete だけを対象から外す（完全削除は管理者だけ・上の個別 match）。create・update は今までどおりここ。
+    //      coll == "cases" は案件の下のサブコレクション（cases/{id}/... ）にも当たるので、delete は上の個別 match で isEditor に戻している。
+    //    読み取り（read）は変えない。users を登録職員が全員分読めるのはここの read による（意図どおり・決定17）。
     match /{coll}/{document=**} {
       // _notifyLog・_rateLimit は読みも管理者に絞る（ここで読めてしまうと個別 match の「管理者だけ」が素通りになる）
       allow read: if isRegistered() && !(coll in ["_notifyLog", "_rateLimit"]);
-      allow write: if isEditor()
-        && !(coll in ["users", "leadTokens", "supportBadges", "supportEvaluations", "appConfig", "_notifyLog", "_rateLimit", "learningProgress", "consentSignedFiles"]);
+      allow create, update: if isEditor()
+        && !(coll in ["users", "leadTokens", "products", "partners", "supportBadges", "supportEvaluations", "appConfig", "_notifyLog", "_rateLimit", "learningProgress", "consentSignedFiles"]);
+      allow delete: if isEditor()
+        && !(coll in ["users", "leadTokens", "products", "partners", "cases", "supportBadges", "supportEvaluations", "appConfig", "_notifyLog", "_rateLimit", "learningProgress", "consentSignedFiles"]);
     }
   }
 }

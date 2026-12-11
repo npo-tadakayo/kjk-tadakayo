@@ -44,6 +44,9 @@ export const CASES = {
 
 export const SHIPMENT = { id: "ui-ship-1", case: CASES.A };
 
+// 有効な認定パートナー（2026-12-12 2-1a: パートナー管理タブのボタンの出し分けを確かめる。ダミー）
+export const PARTNER = { email: "test-partner@example.com", partnerName: "テストパートナーA" };
+
 // JS の値を Firestore REST の Value に直す（使う型だけ）
 function val(v) {
   if (v === null || v === undefined) return { nullValue: null };
@@ -140,6 +143,12 @@ export async function seed() {
     caseId: sc.id, officeId: sc.office.id, officeName: sc.office.officeName, corpName: sc.office.corpName,
     shipType: "direct", status: "shipped", items: [{ sku: "UI-TEST-SKU", qty: 1, unitPrice: 1000 }],
     shippingFee: 0, createdAt: daysAgo(2), updatedAt: daysAgo(2), shippedAt: daysAgo(2),
+  });
+
+  put(`partners/${PARTNER.email}`, {
+    email: PARTNER.email, partnerName: PARTNER.partnerName, corpName: "テスト法人P", postal: "000-0000",
+    address: "東京都テスト区3-3-3", phone: "050-0000-0000", contactEmail: PARTNER.email, contacts: [],
+    active: true, createdAt: daysAgo(3), updatedAt: daysAgo(3),
   });
 
   await req("POST", `http://${FS}/v1/${base}:commit`, { writes: docs });
