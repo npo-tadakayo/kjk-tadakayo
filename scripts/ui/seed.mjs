@@ -1,0 +1,152 @@
+// 画面テスト用のダミーデータをエミュレータに入れる（scripts/ui・2026-12-12）
+//
+// ・つなぐのはローカルのエミュレータだけ（Firestore 127.0.0.1:8080・Auth 127.0.0.1:9099）。
+//   プロジェクトIDは demo-kjk 以外を受け付けない（demo- で始まるIDはエミュレータ専用で本番への経路を持たない）。
+// ・入れる前に Firestore（本番DB・練習DBの両方）と Auth を空にする。何度動かしても同じ状態から始まる。
+// ・ルールを通さずに書く（エミュレータの管理者用トークン "Bearer owner"）。画面の動きはルールどおりに確かめる。
+// ・実在の人名・事業所名・電話番号は使わない。メールは CRM がログインを @tadakayo.jp に限っているため
+//   uitest-*@tadakayo.jp（エミュレータの中だけのダミー）にする。
+//
+// 単体でも動く: node scripts/ui/seed.mjs（エミュレータが起動していること）
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const PROJECT = "demo-kjk";
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const FS = process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8080";
+const AUTH = process.env.FIREBASE_AUTH_EMULATOR_HOST || "127.0.0.1:9099";
+
+function assertLocal() {
+  if (PROJECT !== "demo-kjk") throw new Error("seed: プロジェクトIDが demo-kjk ではない");
+  for (const h of [FS, AUTH]) {
+    if (!/^(127\.0\.0\.1|localhost):\d+$/.test(h)) throw new Error(`seed: エミュレータの宛先がローカルではない: ${h}`);
+  }
+}
+
+export const USERS = {
+  admin:   { email: "uitest-admin@tadakayo.jp",   name: "テスト管理者",   role: "admin" },
+  staff:   { email: "uitest-staff@tadakayo.jp",   name: "テスト職員",     role: "staff" },
+  trainee: { email: "uitest-trainee@tadakayo.jp", name: "テスト練習生",   role: "trainee" },
+  viewer:  { email: "uitest-viewer@tadakayo.jp",  name: "テスト閲覧者",   role: "viewer" },
+};
+
+export const OFFICES = {
+  A: { id: "ui-office-a", corpName: "テスト法人A", officeName: "テスト事業所A", address: "東京都テスト区1-1-1" },
+  B: { id: "ui-office-b", corpName: "テスト法人B", officeName: "テスト事業所B", address: "大阪府テスト市2-2-2" },
+};
+
+export const CASES = {
+  A: { id: "ui-case-a", caseNumber: 1, office: OFFICES.A, status: 3 },
+  B: { id: "ui-case-b", caseNumber: 2, office: OFFICES.B, status: 7 },
+};
+
+export const SHIPMENT = { id: "ui-ship-1", case: CASES.A };
+
+// JS の値を Firestore REST の Value に直す（使う型だけ）
+function val(v) {
+  if (v === null || v === undefined) return { nullValue: null };
+  if (v instanceof Date) return { timestampValue: v.toISOString() };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(val) } };
+  if (typeof v === "boolean") return { booleanValue: v };
+  if (typeof v === "number") return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+  if (typeof v === "object") return { mapValue: { fields: fields(v) } };
+  return { stringValue: String(v) };
+}
+function fields(o) { return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, val(v)])); }
+
+async function req(method, url, body) {
+  const r = await fetch(url, {
+    method,
+    headers: { "Content-Type": "application/json", Authorization: "Bearer owner" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!r.ok) throw new Error(`seed: ${method} ${url} → ${r.status} ${await r.text()}`);
+  return r;
+}
+
+// ルールを読み込ませる。
+// 本番は DB ごとにルールが違う（(default)＝firestore.rules／practice＝firestore.practice.rules）が、
+// Firestore エミュレータは DB ごとのルールを持てない（1つのルールを全DBに当てる）。そこで画面テストでは
+//   本番DBのルール（そのまま）＋ 練習DBのルールの中身（database == "practice" のときだけ効くように絞る）
+// を1つにして読み込ませる。Firestore のルールは「どれか1つの match が許せば通る」ので、
+//   ・(default) は本番DBのルールそのもの（練習DBの分は database 条件で効かない）
+//   ・practice は練習DBのルール ＋ 本番DBのルールの許可（練習DBに users は無いので実質同じ）
+// になる。元のルールファイルは書き換えない（ここで文字列として組み立てるだけ）。
+export function mergedRules(repoRoot) {
+  const read = (f) => fs.readFileSync(path.join(repoRoot, f), "utf8");
+  const main = read("firestore.rules");
+  const prac = read("firestore.practice.rules");
+  const open = "match /databases/{database}/documents {";
+  const i = prac.indexOf(open);
+  if (i < 0 || !main.includes(open)) throw new Error("seed: ルールの形が想定と違う（match /databases/{database}/documents が無い）");
+  // 練習DBのルールの中身（最後の2つの } ＝ documents と service の閉じを除く）
+  let body = prac.slice(i + open.length);
+  body = body.replace(/\}\s*\}\s*$/, "");
+  if (!/function isTadakayoStaff\(\)\s*\{\s*return /.test(body)) throw new Error("seed: 練習DBのルールに isTadakayoStaff() が無い");
+  body = body.replace(/isTadakayoStaff\(\)/g, "uiPracticeStaff()")
+    .replace(/function uiPracticeStaff\(\)\s*\{\s*return /, "function uiPracticeStaff() {\n      return database == 'practice' && ");
+  // 練習DBの users・_notifyLog の if false はそのまま残る（本番のルールと OR になるだけ）
+  const j = main.lastIndexOf("}", main.lastIndexOf("}") - 1); // documents の閉じ
+  return main.slice(0, j) + "\n    // ===== ここから練習DB（scripts/ui/seed.mjs が足した・database == 'practice' のときだけ） =====\n"
+    + body + "\n  " + main.slice(j);
+}
+
+export async function loadRules(repoRoot) {
+  assertLocal();
+  const content = mergedRules(repoRoot);
+  await req("PUT", `http://${FS}/emulator/v1/projects/${PROJECT}:securityRules`,
+    { rules: { files: [{ name: "firestore.rules", content }] } });
+}
+
+export async function clearAll() {
+  assertLocal();
+  for (const db of ["(default)", "practice"]) {
+    await req("DELETE", `http://${FS}/emulator/v1/projects/${PROJECT}/databases/${db}/documents`);
+  }
+  await req("DELETE", `http://${AUTH}/emulator/v1/projects/${PROJECT}/accounts`);
+}
+
+export async function seed() {
+  await loadRules(REPO);
+  await clearAll();
+  const base = `projects/${PROJECT}/databases/(default)/documents`;
+  const now = new Date();
+  const daysAgo = (n) => new Date(now.getTime() - n * 86400000);
+  const docs = [];
+  const put = (path, data) => docs.push({ update: { name: `${base}/${path}`, fields: fields(data) } });
+
+  for (const u of Object.values(USERS)) {
+    put(`users/${u.email}`, { role: u.role, active: true, name: u.name });
+  }
+  for (const o of Object.values(OFFICES)) {
+    put(`offices/${o.id}`, {
+      corpName: o.corpName, officeName: o.officeName, address: o.address,
+      phone: "050-0000-0000", createdAt: daysAgo(10), updatedAt: daysAgo(10),
+    });
+  }
+  for (const c of Object.values(CASES)) {
+    put(`cases/${c.id}`, {
+      caseNumber: c.caseNumber, officeId: c.office.id, officeName: c.office.officeName, corpName: c.office.corpName,
+      contactName: "テスト 担当", contactEmail: "contact@example.com", contactPhone: "050-0000-0000",
+      source: "manual", status: c.status, assignedUserId: USERS.staff.email, assignedUserName: USERS.staff.name,
+      referralSource: null, receivedAt: daysAgo(5 + c.caseNumber), updatedAt: daysAgo(1), cardReaders: [],
+      subsidyCategory: null, expectedSubsidyAmount: null, lostReason: null, orderedAt: null, completedAt: null,
+    });
+  }
+  const sc = SHIPMENT.case;
+  put(`shipments/${SHIPMENT.id}`, {
+    caseId: sc.id, officeId: sc.office.id, officeName: sc.office.officeName, corpName: sc.office.corpName,
+    shipType: "direct", status: "shipped", items: [{ sku: "UI-TEST-SKU", qty: 1, unitPrice: 1000 }],
+    shippingFee: 0, createdAt: daysAgo(2), updatedAt: daysAgo(2), shippedAt: daysAgo(2),
+  });
+
+  await req("POST", `http://${FS}/v1/${base}:commit`, { writes: docs });
+  return { docs: docs.length };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  seed().then((r) => console.log(`seed: ${r.docs} 件を入れた（project=${PROJECT}）`))
+    .catch((e) => { console.error(e.message); process.exit(1); });
+}

@@ -1,0 +1,9 @@
+{
+  "name": "kjk-crm-ui-test",
+  "private": true,
+  "type": "module",
+  "description": "CRM の画面テスト（エミュレータ＋Playwright）。本番には繋がない",
+  "dependencies": {
+    "playwright": "1.66.0"
+  }
+}

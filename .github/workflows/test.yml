@@ -11,6 +11,7 @@
 #
 # 2つ目のジョブ emulator で、エミュレータが要るテスト（17本・Java が要る）を動かす。
 #   部品の版はすべて固定（firebase-tools・scripts/emu-run/package-lock.json・functions/package-lock.json）。
+# 3つ目のジョブ ui で、主要3画面（案件一覧・案件詳細・出荷/請求）を4ロールで実際のブラウザで操作する（scripts/ui/README.md）。
 #   プロジェクトIDは demo- で始まるものだけ（test-all.sh が使う demo-kjk など）。本番には繋がない。
 # 本番（kjk-tadakayo）には繋がない。秘密の値は使わない。
 name: test
@@ -79,3 +80,29 @@ jobs:
         env:
           EMU_RUN_DIR: ${{ runner.temp }}/kjk-emu-run
         run: bash scripts/test-all.sh --emu-only
+
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FIREBASE_TOOLS_VERSION: "15.13.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: firebase-tools を入れる（版を固定）
+        run: npm install -g --no-audit --no-fund "firebase-tools@${FIREBASE_TOOLS_VERSION}"
+      - name: Playwright とブラウザ（chromium）を入れる（lock どおり）
+        working-directory: scripts/ui
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps --only-shell chromium
+      - name: 画面テスト（3画面×4ロール）
+        run: bash scripts/ui/run.sh
