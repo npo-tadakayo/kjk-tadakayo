@@ -1380,7 +1380,9 @@ function shipmentItemsFromQuote(q) {
   }
   const discount = Number(q.amounts?.discount) || 0;
   if (discount > 0) {
-    items.push({ sku: "discount", name: "金額調整", qty: 1, unitPrice: -discount, nonStock: true });
+    // 伴走支援費なし（カードリーダーのみ・2026-12-10）の金額調整には noAccompany:true の印を付ける。供給管理の「送付先・数量を直す」で
+    // 開いても、台数に合わせてこの行を出し直せるようにするため（伴走支援費の行が無いので、印が無いと修正の保存で行が消える）
+    items.push({ sku: "discount", name: "金額調整", qty: 1, unitPrice: -discount, nonStock: true, ...(q.amounts?.noAccompany === true ? { noAccompany: true } : {}) });
   }
   // 伴走支援費の PM 値引き（2026-11-13）。金額調整の行の下に1行（sku "discount"・pm:true）。行の名前は pm-discount.mjs の定数
   // 値引きの記録（q.pmDiscount: 誰が・理由）が無い見積もりからは、記録の無い値引きの行を作らない（2026-11-13 レビュー低-3。
@@ -1453,7 +1455,7 @@ function acceptMailText({ q, agreedName, payKey, delivery, preferredDate, consen
       `お届け先: ${[d.postalCode ? "〒" + d.postalCode : "", d.company, d.officeName, d.address].filter(Boolean).join(" ")}\n` +
       (preferredDate ? `ご希望日: ${preferredDate}\n` : "") +
       (w.consentLine ? `\n${w.consentLine}\n` : "") +
-      `\nこのあと担当スタッフから、${ownReaderLine(q) ? "" : "カードリーダーの発送と"}伴走支援の日程についてご連絡します。\n` +
+      `\nこのあと担当スタッフから、${afterContactText(q)}。\n` +
       `${w.changeNote}\n` +
       `お気づきの点は、このメールへの返信でお知らせください。\n\n` +
       `NPO法人タダカヨ 介護情報基盤伴走支援事業\nkjk-staff@tadakayo.jp`,
@@ -1474,7 +1476,7 @@ function acceptMailTextGroup({ items, agreedName, payKey, preferredDate, consent
       `お支払い: ${PAY_LABELS[payKey]}\n` +
       (preferredDate ? `ご希望日: ${preferredDate}\n` : "") +
       (w.consentLine ? `\n${w.consentLine}\n` : "") +
-      `\nこのあと担当スタッフから、${items.every((r) => ownReaderLine(r.q)) ? "" : "カードリーダーの発送と"}伴走支援の日程についてご連絡します。\n` +
+      `\nこのあと担当スタッフから、${afterContactText(items.map((r) => r.q))}。\n` +
       `${w.changeNote}\n` +
       `お気づきの点は、このメールへの返信でお知らせください。\n\n` +
       `NPO法人タダカヨ 介護情報基盤伴走支援事業\nkjk-staff@tadakayo.jp`,
@@ -1487,6 +1489,18 @@ function acceptMailTextGroup({ items, agreedName, payKey, preferredDate, consent
 function ownReaderLine(q) {
   const own = Number(q && q.amounts && q.amounts.ownReaderIncl) || 0;
   return own > 0 ? `カードリーダー: 事業所さまでご購入済み（¥${fmtNum(own)}・税込）。タダカヨからのご請求は接続サポート等経費（伴走支援費）のみです` : "";
+}
+// 伴走支援費なし（カードリーダーのみ・2026-12-10）の見積もりか。確認メールの「伴走支援の日程」の一文を外すために使う
+function isNoAccompany(q) {
+  return !!(q && q.amounts && q.amounts.noAccompany === true);
+}
+// 確認メールの「このあと〜ご連絡します」の中身。伴走支援費なしの見積もりは、伴走支援の日程の話を出さない
+function afterContactText(qs) {
+  const list = Array.isArray(qs) ? qs : [qs];
+  const allOwn = list.every((q) => ownReaderLine(q));
+  const allNoAcc = list.every((q) => isNoAccompany(q));
+  if (allNoAcc) return "カードリーダーの発送についてご連絡します";
+  return `${allOwn ? "" : "カードリーダーの発送と"}伴走支援の日程についてご連絡します`;
 }
 // 受付の Chat の最後の1行（手配の案内）。すべて物の出荷なし（カードリーダーは事業所で購入済み）なら手配は要らないので ""（2026-11-28）
 function acceptChatSupplyLine(outs) {
@@ -1606,6 +1620,8 @@ function acceptTxWrite(tx, st, { delivery, payKey, preferredDate, note, agreedPo
   // 伴走支援費の PM 値引き（2026-11-13）: 見積もりの値引きの記録を出荷にも同じ形で持たせる（出荷の修正で行と記録を照合するため）
   const pmMeta = Number(q.amounts?.pmDiscount) > 0 && q.pmDiscount && Number(q.pmDiscount.amount) === Number(q.amounts.pmDiscount) ? q.pmDiscount : null;
   if (pmMeta) orderFields.pmDiscount = pmMeta;
+  // 伴走支援費なし（カードリーダーのみ・2026-12-10）の印を出荷にも持たせる（端数が出ない台数は金額調整の行が無く、行だけでは見分けられない）
+  if (q.amounts?.noAccompany === true) orderFields.noAccompany = true;
   // 値引きを黙って消さない（2026-11-13 レビュー中-1・低-3）: ①使い直す出荷に値引きの行があり、見積もりに値引きが無い
   // ②見積もりの金額に値引きがあるのに記録（誰が・理由）が無い → どちらも対応記録に残す（書き込みは下の活動と同じ tx）
   const pmNotes = [];
@@ -2326,7 +2342,7 @@ exports.reviseQuote = onCall(
     const me = await requireStaff(request, { allow: "editor" }); // 登録・有効・ロール（設計 §4）＋練習生（trainee）の拒否（2026-10-20 テストモード）を1か所で
     const email = request.auth?.token?.email || "";
     if (!email.endsWith("@tadakayo.jp")) throw new HttpsError("permission-denied", "このアプリの利用権限がありません");
-    const { quoteId, plan, btQty, usbQty, btExtra, usbExtra, usbConnector, reason, sendMail, ownReader, ownReaderIncl, ownReaderBasis } = request.data || {};
+    const { quoteId, plan, btQty, usbQty, btExtra, usbExtra, usbConnector, reason, sendMail, ownReader, ownReaderIncl, ownReaderBasis, noAccompany } = request.data || {};
     if (!quoteId) throw new HttpsError("invalid-argument", "quoteId は必須です");
     if (!reason || !String(reason).trim()) throw new HttpsError("invalid-argument", "変更の理由をご入力ください（あとから経緯を追えるようにするためです）");
 
@@ -2336,7 +2352,7 @@ exports.reviseQuote = onCall(
 
     const planKey = ["houmon", "kyojyu", "other"].includes(plan) ? plan : base.plan;
     // 金額はサーバーで出す（料金の正本 estimate-pricing.js の calcFromInput。0台＋事業所が購入した金額の見積もりもここ・2026-11-28）
-    const ci = Pricing.calcFromInput(planKey, { btQty, usbQty, btExtra, usbExtra, ownReader, ownReaderIncl });
+    const ci = Pricing.calcFromInput(planKey, { btQty, usbQty, btExtra, usbExtra, ownReader, ownReaderIncl, noAccompany: noAccompany === true });
     if (!ci.ok) throw new HttpsError("invalid-argument", ci.error);
     const calc = ci.calc;
     // 0台で伴走支援費が ¥15,000 を下回るときは管理者だけ・購入額の根拠が必須（2026-11-28 次田さん決定）
@@ -2399,7 +2415,7 @@ function quoteAmountsOf(calc) {
 function quoteItemsSummary(items, amounts) {
   const own = Number(amounts && amounts.ownReaderIncl) || 0;
   const list = (Array.isArray(items) ? items : []).map((i) => `${i.sku}×${(Number(i.subsidyQty) || 0) + (Number(i.extraQty) || 0)}`).join("・");
-  return own > 0 ? `カードリーダーは事業所で購入（¥${fmtNum(own)}）` : list;
+  return own > 0 ? `カードリーダーは事業所で購入（¥${fmtNum(own)}）` : (amounts && amounts.noAccompany === true ? `${list}（伴走支援費なし）` : list);
 }
 // 出荷の状態を確認（下書きなら作り直す・確定後は触らない）し、承諾書の取り直しの印を決める。
 // items・amounts は新しい版のもの（承諾書に焼き込んだ内容と比べる）
@@ -2500,6 +2516,7 @@ async function writeQuoteVersion({ base, planKey, calc, items, amounts, cardRead
       // 伴走支援費ブロックの復元に使う補助区分・台数も新しい版に合わせる（2026-10-21 レビュー指摘 2）
       subsidyCategory: planKey || null, subsidyQty: Flow.subsidyQtyFromItems(items, Pricing.SKU.BT),
       pmDiscount: admin.firestore.FieldValue.delete(),
+      noAccompany: amounts && amounts.noAccompany === true ? true : admin.firestore.FieldValue.delete(), // 伴走支援費なしの印（2026-12-10）
       ...shipExtra,
       updatedAt: now, updatedBy: email,
     });
@@ -2729,7 +2746,7 @@ exports.staffCreateQuote = onCall(
     const me = await requireStaff(request, { allow: "editor" }); // 登録・有効・ロール（設計 §4）＋練習生（trainee）の拒否（2026-10-20 テストモード）を1か所で
     const email = request.auth?.token?.email || "";
     if (!email.endsWith("@tadakayo.jp")) throw new HttpsError("permission-denied", "このアプリの利用権限がありません");
-    const { caseId, plan, btQty, usbQty, btExtra, usbExtra, usbConnector, note, sendMail, ownReader, ownReaderIncl, ownReaderBasis } = request.data || {};
+    const { caseId, plan, btQty, usbQty, btExtra, usbExtra, usbConnector, note, sendMail, ownReader, ownReaderIncl, ownReaderBasis, noAccompany } = request.data || {};
     if (!caseId) throw new HttpsError("invalid-argument", "caseId は必須です");
 
     const caseSnap = await db.collection("cases").doc(String(caseId)).get();
@@ -2739,7 +2756,7 @@ exports.staffCreateQuote = onCall(
     const planKey = ["houmon", "kyojyu", "other"].includes(plan) ? plan : null;
     if (!planKey) throw new HttpsError("invalid-argument", "プランの指定が不正です");
     // 金額はサーバーで出す（料金の正本 estimate-pricing.js の calcFromInput。0台＋事業所が購入した金額の見積もりもここ・2026-11-28）
-    const ci = Pricing.calcFromInput(planKey, { btQty, usbQty, btExtra, usbExtra, ownReader, ownReaderIncl });
+    const ci = Pricing.calcFromInput(planKey, { btQty, usbQty, btExtra, usbExtra, ownReader, ownReaderIncl, noAccompany: noAccompany === true });
     if (!ci.ok) throw new HttpsError("invalid-argument", ci.error);
     const calc = ci.calc;
     // 0台で伴走支援費が ¥15,000 を下回るときは管理者だけ・購入額の根拠が必須（2026-11-28 次田さん決定）
@@ -2810,7 +2827,7 @@ exports.staffCreateQuote = onCall(
     batch.set(db.collection("activities").doc(), {
       caseId: kase.id, type: "memo", occurredAt: now, userId: request.auth.uid, userName: email,
       subject: `見積もりを作成（${estNo}・v${version}・スタッフ）`,
-      body: `プラン: ${calc.plan.label}\n構成: ${ci.ownReader ? `カードリーダーは事業所が自分で購入（¥${fmtNum(calc.ownReaderIncl)}・税込）・伴走支援費のみ ¥${fmtNum(calc.accFeeIncl)}` : cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ")}${connector ? `（USB ${connector === "C" ? "Type-C" : "Type-A"}）` : ""}\n合計（税込）: ¥${fmtNum(calc.totalIncl)}／自己負担: ¥${fmtNum(calc.selfPay)}`
+      body: `プラン: ${calc.plan.label}\n構成: ${ci.ownReader ? `カードリーダーは事業所が自分で購入（¥${fmtNum(calc.ownReaderIncl)}・税込）・伴走支援費のみ ¥${fmtNum(calc.accFeeIncl)}` : cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ") + (ci.noAccompany ? "（伴走支援費なし・カードリーダーのみ）" : "")}${connector ? `（USB ${connector === "C" ? "Type-C" : "Type-A"}）` : ""}\n合計（税込）: ¥${fmtNum(calc.totalIncl)}／自己負担: ¥${fmtNum(calc.selfPay)}`
         + (basis ? `\n購入額の根拠: ${basis}` : "")
         + (pol.belowFloor ? `\n⚠ 伴走支援費 ¥${fmtNum(calc.accFeeIncl)} は ¥${fmtNum(Pricing.OWN_READER_FLOOR)} を下回ります（管理者が作成）` : "")
         + (note ? `\nメモ: ${String(note).trim()}` : ""),
@@ -2824,7 +2841,7 @@ exports.staffCreateQuote = onCall(
       const yen = (n) => `¥${fmtNum(Number(n || 0))}`;
       const crSummary = ci.ownReader
         ? `カードリーダーは事業所さまでご購入済み（¥${fmtNum(calc.ownReaderIncl)}・税込）。${SUPPORT_FEE_LABEL}のみ`
-        : cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ");
+        : cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ") + (ci.noAccompany ? `（${SUPPORT_FEE_LABEL}なし・カードリーダーのみ）` : "");
       const until = daysFromNow(30).toDate().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
       try {
         // スイッチがオンなら、承諾書に同意して発注できるアドレスも載せる（2026-12-04。オフは今の文面のまま）

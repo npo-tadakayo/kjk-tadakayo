@@ -3,6 +3,18 @@
 > 📁 **2026-09-13 に、9/11 までの完了済みの作業記録を `HANDOFF_ARCHIVE.md` へ移した**（承諾書・㉔セッション・メール送信元・Formspree・見積もり改修の一次/二次・申込モーダルの不具合）。
 > 経緯を追うときはそちらを見る。
 
+## 📝 2026-12-10 見積もりに「伴走支援費なし（カードリーダーのみ）」を追加（ブランチ `claude/quote-no-support-fee-6b3e56`・**未コミット／未デプロイ**）
+
+- 発端: 雪の華（株式会社ライズリング・江別市）の通所 #789 は、カードリーダー3台のみで訪問支援なし（伴走支援は同法人の居宅 #748 に12/7実施済み）。CRM の見積は伴走支援費50,000円が必ず付き（64,000円）、実態と合わなかった。**#789 の既存見積 EST-2026-0573（64,000円・発行済み・メール送信済み）の取り消しと小林様への連絡は、本番反映のあとに元のセッション（06_介護情報基盤事業）が行う**
+- 次田さん決定（12/10）: 端数（リーダー3台 43,500円 → 交付額は要綱第4条の1,000円未満切り捨てで43,000円）は**特別割引（金額調整）−500円で落とし、合計43,000・助成金43,000・自己負担0**
+- 中身: `quotes.amounts.noAccompany: true` の印。正本 `functions/estimate-pricing.js` に `computeReaderOnlyAmounts`、`calcFromInput` の `noAccompany`（追加台数は付けられない・事業所購入との同時指定は拒否）。`quoteAmounts`・`calcOfSavedQuote` が印を通す。`staffCreateQuote`・`reviseQuote` が受け取る。出荷の明細は伴走支援費の行なし＋金額調整（`noAccompany:true` の印つき）。供給管理の出荷の修正は `noAccompanyAdjustItems` で金額調整を台数に合わせて出し直す（無いと修正の保存で消える）。見積書・まとめ見積書・承諾書（焼き込み・印刷・署名済みページ）・オンライン発注ページ・確認メールは伴走支援費の行・文言を出さない。画面は見積もり作成／変更のモーダルに排他のチェックボックス
+- **承諾書の条文（`consent-document.js`）は変えていない**（別セッションの未コミット変更があるため）。条文は「伴走支援および機器購入の発注」の一般文のまま。表（品目・金額）で「カードリーダーのみ」と分かる。条文の改訂が要るかは次田さんの判断待ち
+- 変えていない: 伴走支援費ありの見積もり・0台（事業所が購入）の金額と形（456通りの全組み合わせを `scripts/fixtures/pricing-regression.json`＝0172ac9 の出力と照合）。値引き（PM）は伴走支援費が無いので入れられない。Web 見積もりページ（mitsumori.html の計算）は触っていない（スタッフが作る見積もりだけの機能）
+- 独立レビュー（Claude の別エージェント・同日）の高・中を同じ変更で直した: 領収証・助成金申請の手順の A/B（`admin/js/subsidy-amounts.js`。金額調整を B に入れると B がマイナスになる→伴走支援費なしは A）／出荷そのものに `noAccompany` の印（端数なしの台数から3台に直しても金額調整が付く・補助対象の上限台数を超えた分は対象外）
+- 既知の別件: `scripts/test-quote-order-link-emu.mjs` は承諾書 v1.2 を固定で期待しており、main の v1.3（#125）で落ちる（この変更と無関係）
+- テスト: `scripts/test-no-accompany.mjs`（21件）・`scripts/test-no-accompany-emu.mjs`（28件・demo-no-accompany-test）。`test-support-fee-names`・`test-pm-discount`・`test-manual-support-fee` の期待を新しい形に更新
+- 出すとき: Functions（`staffCreateQuote`・`reviseQuote`・`acceptQuote`系の確認メール・`staffAcceptQuote`・`setQuoteDiscount` ほか index.js を使う関数）→ hosting admin → hosting lp（`js/order-consent-page.js`・`mitsumori.html`・`js/estimate-pricing.js`）。承諾書の記録の形が増えるので、**Functions を先に**
+
 ## 🚀 2026-12-04 の本番反映（PR #121・#124・#122）— 戻し先の記録
 
 | PR | 反映（JST） | 出したもの | 戻し先 |

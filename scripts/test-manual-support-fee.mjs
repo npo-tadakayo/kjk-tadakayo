@@ -192,7 +192,7 @@ t(() => {
   }
   assert.match(js, /from "\/js\/manual-support-fee\.js"/);
   // 明細の組み立て・金額ロック・保存時の検査・修正で開いたときの復元・活動の記録
-  assert.match(js, /\.concat\(subsidyExtraItems\(\), manualSupportItems\(\)\)/);
+  assert.match(js, /\.concat\(subsidyExtraItems\(\), manualSupportItems\(\), noAccompanyAdjustItems\(productItems\)\)/);
   for (const id of ["shipManualOn", "shipManualAmount", "shipManualPrior"]) assert.ok(js.includes(`"${id}"`), `supply.js に ${id} が無い`);
   assert.match(js, /checkSupportFeeRows\(items,/);
   assert.equal((js.match(/manualSaveError\(items\)/g) || []).length >= 2, true, "新規・修正の両方の保存で検査していない");

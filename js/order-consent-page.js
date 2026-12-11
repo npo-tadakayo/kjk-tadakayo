@@ -77,7 +77,10 @@
         + '<div class="oc-row"><span class="oc-k">事業所</span><span class="oc-v">' + esc([e.corpName, e.officeName].filter(Boolean).join("　")) + "</span></div>"
         + '<div class="oc-row"><span class="oc-k">品目・台数</span><span class="oc-v">' + (lines.length ? lines.map(esc).join("<br>") : "—") + "</span></div>"
         + '<div class="oc-row"><span class="oc-k">金額（税込）</span><span class="oc-v"><b>' + yen(a.totalIncl) + "</b>"
-        + '<span class="oc-sub">（うち' + SUPPORT_FEE_LABEL + ' ' + yen(a.accompanyFee) + (Number(a.discount) ? "・金額調整 −" + yen(a.discount) : "") + "）</span>"
+        // 伴走支援費なし（カードリーダーのみ・2026-12-10）は「うち接続サポート等経費 ¥0」とは書かず、カードリーダーのみであることと金額調整だけを書く
+        + (a.noAccompany === true
+          ? '<span class="oc-sub">（カードリーダーのみ・' + SUPPORT_FEE_LABEL + 'なし' + (Number(a.discount) ? "・金額調整 −" + yen(a.discount) : "") + "）</span>"
+          : '<span class="oc-sub">（うち' + SUPPORT_FEE_LABEL + ' ' + yen(a.accompanyFee) + (Number(a.discount) ? "・金額調整 −" + yen(a.discount) : "") + "）</span>")
         // 承諾書に焼き込まれた PM 値引き（amounts.pmDiscount）があるときだけ1行足す（無い承諾書の出力は今までと同じ・2026-11-15）
         + (Number(a.pmDiscount) > 0 ? '<br><span class="oc-sub">' + esc(PM_DISCOUNT_NAME) + " −" + yen(a.pmDiscount) + "</span>" : "")
         + '<br><span class="oc-sub">助成金充当 ' + yen(a.grantAmt) + "　自己負担 " + yen(a.selfPay) + "</span></span></div>"
@@ -188,7 +191,9 @@
       + (o.failedHtml ? o.failedHtml + "<br>" : "")
       + (url ? 'ご同意いただいた承諾書は、<a href="' + esc(url) + '" target="_blank" rel="noopener">こちらのアドレス</a>でいつでもご覧いただけます（印刷・PDF保存もできます）。<br>' : "")
       + mailLine
-      + "このあと担当スタッフから、カードリーダーの発送と伴走支援の日程についてご連絡します。";
+      // 伴走支援費なし（カードリーダーのみ・2026-12-10）のときは、伴走支援の日程の話を出さない（o.noAccompany は呼び出し側が全件の amounts から決める）
+      + (o.noAccompany === true ? "このあと担当スタッフから、カードリーダーの発送についてご連絡します。"
+        : "このあと担当スタッフから、カードリーダーの発送と伴走支援の日程についてご連絡します。");
   }
 
   /**

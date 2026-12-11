@@ -79,6 +79,8 @@ function detailedQuoteRows(q, products) {
   // items が空なので「明細がありません」になり、伴走支援費の行が消えていた（EST-2026-0452）
   if (Number(q.amounts?.ownReaderIncl) > 0) return ownReaderQuoteRows(q, EP);
   if (!EP || !EP.PLANS[q.plan]) return null;
+  const noAcc = q.amounts?.noAccompany === true; // 伴走支援費なし（カードリーダーのみ・2026-12-10）
+  if (noAcc && typeof EP.computeReaderOnlyAmounts !== "function") return null; // 古い料金の正本は簡易の形
   let bt = 0, btx = 0, usb = 0, usbx = 0, usbSku = null;
   for (const it of (Array.isArray(q.items) ? q.items : [])) {
     const sub = Number(it?.subsidyQty) || 0, ext = Number(it?.extraQty) || 0;
@@ -86,7 +88,9 @@ function detailedQuoteRows(q, products) {
     else if (it?.sku === EP.SKU.USB_A || it?.sku === EP.SKU.USB_C) { usb += sub; usbx += ext; usbSku = it.sku; }
     else return null; // 想定外の品番は簡易の形にする
   }
-  const c = EP.computeAmounts(q.plan, bt, usb, btx, usbx);
+  // 伴走支援費なし（カードリーダーのみ）は、補助対象外の追加台数が無く、伴走支援費の行も出さない。保存値と一致しなければ簡易の形
+  if (noAcc && (btx > 0 || usbx > 0)) return null;
+  const c = noAcc ? EP.computeReaderOnlyAmounts(q.plan, bt, usb) : EP.computeAmounts(q.plan, bt, usb, btx, usbx);
   const a = q.amounts || {};
   // 伴走支援費の PM 値引き（2026-11-13）は computeAmounts に入らない別の項目。保存値は値引き後なので、値引きを足し戻して照合する
   // （そうしないと値引きを入れた見積もりは必ず簡易の形になる）。自己負担は値引きで変わらない
@@ -97,11 +101,12 @@ function detailedQuoteRows(q, products) {
   const r = [];
   const row = (name, note, qty, unit, amount, style = "") =>
     `<tr${style ? ` style="${style}"` : ""}><td>${name}${note ? `<div class="qdoc-sub-note">${note}</div>` : ""}</td><td>${qty}</td><td class="qdoc-num">${unit}</td><td class="qdoc-num">${amount}</td></tr>`;
-  if (bt > 0) r.push(row(btName, `補助対象 ${bt}台（伴走支援の対象）`, `${bt}台`, yen(EP.BT_PRICE), yen(c.btSubtotal)));
-  if (usb > 0) r.push(row(usbName, `補助対象 ${usb}台（伴走支援の対象）`, `${usb}台`, yen(EP.USB_PRICE), yen(c.usbSubtotal)));
-  if (c.subsidyTotal > 0) r.push(row(`${SUPPORT_FEE_LABEL}<span class="qdoc-badge-free">申請手続きの支援を含む</span>`,
+  const subNote = (n) => noAcc ? `補助対象 ${n}台（接続サポート等経費（伴走支援費）なし・カードリーダーのみ）` : `補助対象 ${n}台（伴走支援の対象）`;
+  if (bt > 0) r.push(row(btName, subNote(bt), `${bt}台`, yen(EP.BT_PRICE), yen(c.btSubtotal)));
+  if (usb > 0) r.push(row(usbName, subNote(usb), `${usb}台`, yen(EP.USB_PRICE), yen(c.usbSubtotal)));
+  if (c.subsidyTotal > 0 && !noAcc) r.push(row(`${SUPPORT_FEE_LABEL}<span class="qdoc-badge-free">申請手続きの支援を含む</span>`,
     "初期登録・機器接続・マイナ資格確認アプリ設定・介護DX証明書設定・申請手続きの支援・導入後の運用相談", "1式", yen(c.accFeeIncl), yen(c.accFeeIncl)));
-  if (c.discount > 0) r.push(row(`<strong>金額調整</strong>`, "合計を助成金の上限ぴったりに収めるための調整", "1式", `−${yen(c.discount)}`, `−${yen(c.discount)}`, "color:#c02828"));
+  if (c.discount > 0) r.push(row(`<strong>金額調整</strong>`, noAcc ? "合計を助成金の交付額（1,000円未満切り捨て）にそろえるための調整" : "合計を助成金の上限ぴったりに収めるための調整", "1式", `−${yen(c.discount)}`, `−${yen(c.discount)}`, "color:#c02828"));
   if (pm > 0) r.push(row(`<strong>${esc(PM_DISCOUNT_NAME)}</strong>`, "", "1式", `−${yen(pm)}`, `−${yen(pm)}`, "color:#c02828"));
   if (btx > 0) r.push(row(btName, `補助対象外 ${btx}台（自己負担で追加）`, `${btx}台`, yen(EP.BT_PRICE), yen(c.btExtraSubtotal), "background:#fff8e1"));
   if (usbx > 0) r.push(row(usbName, `補助対象外 ${usbx}台（自己負担で追加）`, `${usbx}台`, yen(EP.USB_PRICE), yen(c.usbExtraSubtotal), "background:#fff8e1"));
@@ -183,6 +188,7 @@ export function renderQuoteDocHtml({ quote: q, kase, office, products }) {
   const detailRows = detailedQuoteRows(q, products);
   const a = q.amounts || {};
   const ownReader = Number(a.ownReaderIncl) > 0; // カードリーダーは事業所が自分で購入（0台・2026-11-28）
+  const noAccompany = a.noAccompany === true; // 伴走支援費なし（カードリーダーのみ・2026-12-10）
   const zeroBadge = Number(a.selfPay) === 0 ? `<span class="qdoc-badge-zero">自己負担 ¥0</span>` : "";
   const extraRow = Number(a.extraPartTotal) > 0
     ? `<div class="qdoc-total-row sub" style="color:#b27800"><span>補助対象外（自己負担）合計</span><span>${yen(a.extraPartTotal)}</span></div>` : "";
@@ -256,7 +262,7 @@ export function renderQuoteDocHtml({ quote: q, kase, office, products }) {
       <div class="qdoc-totals-wrap">
         <div class="qdoc-totals">
           ${detailRows ? "" : `${ownReader ? `<div class="qdoc-total-row sub"><span>${esc(ownReaderNoteText(a.ownReaderIncl))}</span><span>—</span></div>` : `<div class="qdoc-total-row sub"><span>補助対象パート 機器小計（税込・定価）</span><span>${yen(a.readers)}</span></div>`}
-          <div class="qdoc-total-row sub"><span>${SUPPORT_FEE_LABEL}・税込</span><span>${yen(a.accompanyFee)}</span></div>
+          ${noAccompany ? "" : `<div class="qdoc-total-row sub"><span>${SUPPORT_FEE_LABEL}・税込</span><span>${yen(a.accompanyFee)}</span></div>`}
           ${discountRow}`}
           ${pmRow}
           ${extraRow}
@@ -271,8 +277,9 @@ export function renderQuoteDocHtml({ quote: q, kase, office, products }) {
         ・プラン：<strong>${esc(planLabel)}</strong><br>
         ・本見積書の金額はすべて消費税10%を含む税込金額で表示しています。<br>
         ・本見積書の有効期限は<strong>${esc(ymdJp(q.validUntil)) || "—"}</strong>までです。<br>
-        ${ownReader ? `・${esc(ownReaderNoteText(a.ownReaderIncl))}のため、本見積書にカードリーダーは含みません（${SUPPORT_FEE_LABEL}のみ）。<br>` : "・申し込み後も、支援の日程調整の際に台数や機種の変更ができます。<br>"}
-        ・助成金の支給には、事業所さまが申請の要件を満たしている必要があります。タダカヨは申請手続きの支援を行います（代行はいたしません）。
+        ${ownReader ? `・${esc(ownReaderNoteText(a.ownReaderIncl))}のため、本見積書にカードリーダーは含みません（${SUPPORT_FEE_LABEL}のみ）。<br>`
+          : noAccompany ? `・本見積書はカードリーダーのみのお見積りです（${SUPPORT_FEE_LABEL}は含みません）。<br>` : "・申し込み後も、支援の日程調整の際に台数や機種の変更ができます。<br>"}
+        ・助成金の支給には、事業所さまが申請の要件を満たしている必要があります。${noAccompany ? "" : "タダカヨは申請手続きの支援を行います（代行はいたしません）。"}
         ${createdByLine}
       </div>
     </div>`;

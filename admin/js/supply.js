@@ -1951,7 +1951,32 @@ function resolveShipItems(){
   // 伴走支援費・金額調整（自動: チェックONのときだけ・Webからのお申し込みと同じ形の明細）と、任意の金額の伴走支援費（1行）を末尾に足す
   // 伴走支援費の PM 値引きの行（2026-11-13）は、修正で開いた出荷の行をそのまま引き継ぐ（この画面では作らない・消さない。
   // 入れる・外すは「値引きを入れる」＝サーバーの setShipmentDiscount）。引き継がないと「送付先・数量を直す」で黙って消える
-  return productItems.concat(subsidyExtraItems(), manualSupportItems()).concat(pmDiscountItems());
+  return productItems.concat(subsidyExtraItems(), manualSupportItems(), noAccompanyAdjustItems(productItems)).concat(pmDiscountItems());
+}
+// 伴走支援費なし（カードリーダーのみ・2026-12-10）の見積もりから作った出荷の「金額調整」の行（noAccompany:true の印つき）。
+// 伴走支援費の行が無い出荷なので、自動の欄（shipSubsidyOn）はOFFのまま開く。何もしないと修正の保存で金額調整が消えて、
+// 請求書が見積書と合わなくなる。台数を直したときは、料金の正本（computeReaderOnlyAmounts）で出し直す。
+// 自動・任意の伴走支援費を入れたとき（subsidyEnabled・manualEnabled）は、そちらが金額調整を持つので出さない
+function noAccompanyAdjustItems(productItems){
+  if(!editingShip || subsidyEnabled() || manualEnabled()) return [];
+  const its=editingShip.items||[];
+  if(its.some(i=>i && i.sku==="support-fee")) return [];            // 伴走支援費の行がある出荷は対象外
+  // 印: 出荷の noAccompany（2026-12-10 以降の出荷）、または印つきの金額調整の行
+  const oldRows=its.filter(i=>i && i.sku==="discount" && !i.pm && i.noAccompany===true);
+  if(editingShip.noAccompany!==true && !oldRows.length) return [];
+  const EP=window.EstimatePricing, plan=editingShip.subsidyCategory;
+  if(EP && typeof EP.computeReaderOnlyAmounts==="function" && EP.PLANS[plan]){
+    let bt=0, usb=0;
+    for(const i of productItems){
+      const q=Number(i.qty)||0;
+      if(i.sku===EP.SKU.BT) bt+=q; else if(i.sku===EP.SKU.USB_A || i.sku===EP.SKU.USB_C) usb+=q;
+    }
+    // 補助対象の上限台数を超えた分は補助対象外（自己負担）なので、金額調整は補助対象分だけで出す
+    const max=EP.PLANS[plan].maxQty; const useBt=Math.min(bt,max), useUsb=Math.min(usb,Math.max(0,max-useBt));
+    const a=EP.computeReaderOnlyAmounts(plan, useBt, useUsb);
+    return a.discount>0 ? [{ sku:"discount", name:"金額調整", qty:1, unitPrice:-a.discount, nonStock:true, noAccompany:true }] : [];
+  }
+  return oldRows.map(i=>({ ...i }));
 }
 function pmDiscountItems(){
   return editingShip ? pmRows(editingShip.items).map(i=>({ ...i })) : [];

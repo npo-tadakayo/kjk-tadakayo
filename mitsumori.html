@@ -2348,6 +2348,7 @@
         label: multi ? `事業所 ${(data.results || []).filter((r) => !r.error).length}件` : `お見積書 ${linkOrder.entries[0].estNo}`,
         listHtml: multi ? OrderConsentPage.doneListHtml(data.results, nameOf) : '',
         consentUrl, email: OrderConsentPage.LINK_TEXT.doneEmail, mailed: data.mailed, already: data.status === 'already',
+        noAccompany: linkOrder.entries.length > 0 && linkOrder.entries.every((e) => e && e.amounts && e.amounts.noAccompany === true),
       });
       done.style.display = 'block';
       done.scrollIntoView({ behavior: 'smooth', block: 'center' });
