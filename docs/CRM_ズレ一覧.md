@@ -59,7 +59,7 @@
 | M7 | HTMLの文字の置き換えが約45個、`"` `>` を変換しないもの・既定で置き換えないものがある | 残 | invoice-doc.js:5 / partner-doc.js:5 / po-doc.js:11 / supply-print.js:43 / assignee-filter.js:52 / case-ship-step.js:23 | — | 2-7 |
 | M8 | 電話番号・担当者名の直書き（正本なし） | 不明 | （約10か所の見込み・件数未確定）。文書では docs/CRM_DESIGN.md:1004 に旧番号（11/16 に使わなくなった番号）が残る | 対外の電話は 050-8894-9502 | 2-6 |
 | M9 | ステータス名が4か所に複製・直書き | 残 | constants.js:8 / report.js:17 / functions/notify-text.mjs:14 / case-detail.html:85-105 | 正本は constants.js | 2-6 |
-| M10 | ロール判定の直書き・ALLOWED_ROLES の二重定義 | 残 | warehouse.js:26 / warehouse-print.js:15 ほか約33件 | — | 2-1 |
+| M10 | ロール判定の直書き・ALLOWED_ROLES の二重定義 | 直した（2-1d） | 正本 admin/js/role-rules.js（ROLE・hasRole・isAdmin・canEdit・canUseWarehouse・roleAllows）。role.js・mode.js・warehouse.js・warehouse-print.js・analytics・kanban・case-detail・supply・learning・trainer-course・trainer-badges・users・練習モードの代役2つを置き換え。**残り10件**：人を選ぶ候補の絞り込み7件（badges.js:86・learning-core.js:454・learning.js:565・supply.js:1078・support-checklist.js:788・trainer-rules.js:272,437）は 2-4 で直す。sidebar.js:79,83,89 の3件は module でない古い形式で import できない（メニューの出し分けだけ）。見張り：guard-ledger の role-literal-count（上限10）・scripts/test-role-rules.mjs | — | 2-1d（残りは 2-4） |
 | M11 | 日付の整形がばらばら（タイムゾーン指定なしが多い） | 残 | admin/js（toLocale系 79か所） | 時刻はJST | 2-6 |
 | M12 | 認定事業者向けの書類が旧名称「伴走支援費」 | 残 | admin/js/partner-doc.js:52,111 | 12/11決定6：新しい呼び名へ | 2-6 |
 
@@ -71,12 +71,13 @@
 | R3 | 標準額より安い出荷金額を画面だけで止めている | 見張る（2-1b） | admin/js/manual-support-fee.js:170-183（2-1b で Functions onShipmentBelowStandard が同じ判定で記録 _belowStandardLog・Chat 通知） | 12/12決定19：画面で止め、サーバーが見張って管理者に知らせる（止めはしない） | 2-1b |
 | R4 | 認定事業者・商品の書き込みをルールはスタッフにも許す（画面は管理者だけ） | 直した（2-1a） | firestore.rules:94-103 | 要確認（意図か） | 2-1 |
 | R5 | 閲覧専用の人の無効化がボタンだけ（選択欄・ドラッグ・入力欄は動く） | 直した（2-1c） | admin/js/role.js:65-218（applyViewerMode に集約。欄は印 data-viewer-ok の無いものを止める〔文字の欄は readOnly・選択欄等は disabled〕・ボタンは文言＋印 data-viewer-lock・ドラッグは draggable を外し dragstart/drop も止める・画面のコードが戻しても止め直す）。読むための欄の印は cases/kanban/schedule/supply の絞り込みの帯・出荷の発送の段・案件詳細と出荷のタブ・ホームの担当・育成コースの自分の記録・動画のページ。確かめ: scripts/ui/screens.test.mjs（カンバンを追加・閲覧のみの見回り） | — | 2-1c |
-| R6 | `active` 項目が無い人は、画面は通るがサーバーは拒否 | 残 | admin/js/role.js:14 / firestore.rules:30 | — | 2-1 |
+| R6 | `active` 項目が無い人は、画面は通るがサーバーは拒否 | 直した（2-1d） | admin/js/role-rules.js の roleInfoOf（active は true のときだけ有効＝rules と同じ）。無効の人には「このアカウントは停止されています」と出す（以前は「ユーザー登録がありません」）。本番の該当は0人（12/12 実測：77人全員に active あり）。確かめ：test-role-rules.mjs・test-rules.mjs（NOACTIVE） | — | 2-1d |
 | R7 | バッジ付与が失敗したとき、理由が出ない（ボタンの出し分けは直った） | 変 | admin/js/badges.js:34-37,104-107 | — | 2-4 |
 | R8 | 商品は練習生・未登録の人も読める | 直した（2-1a） | firestore.rules:94-96 | 要確認（意図か） | 2-1 |
-| R9 | 出荷の通知の関数が共通の権限判定を使わない | 残 | functions/index.js:3856,3868 | — | 2-1 |
+| R9 | 出荷の通知の関数が共通の権限判定を使わない | 直した（2-1d） | functions/index.js notifyShipment が requireStaff（allow "editor"）を使う。使われなくなった rejectTrainee は外した。拒否の文言だけ変わる（「出荷指示を投稿する権限がありません」→ requireStaff の文言） | — | 2-1d |
 | N1 | users の個別ルール（本人と管理者だけ）が、全体のルールで実質無効（職員は全員分を読める） | 直した（2-1a） | firestore.rules:61-62 と 293-296 | 要確認（担当の候補に使うので読ませる意図か） | 2-1 |
-| R10 | analytics.js のコメントと実装が違う | 不明 | admin/js/analytics.js:165 付近 | — | 2-1 |
+| R10 | analytics.js のコメントと実装が違う | 直した（2-1d） | 違っていたのは functions/analytics.js の collectAnalyticsNow のコメント（「登録スタッフのみ」→ 実装は管理者だけ）。admin/js/analytics.js:165 は正しかった。コメントだけの修正 | — | 2-1d |
+| N8 | ロール未設定の登録者を、画面と Functions はスタッフ扱い（書ける）、firestore.rules は「読めるが書けない」（isEditor が .role を直接読み、項目が無いと評価エラー） | 新（2-1d で発見） | admin/js/role-rules.js・functions/accept-flow.js ／ firestore.rules:41-43・scripts/test-rules.mjs の LEGACY | 本番の該当は0人（12/12 実測）。ユーザー管理はロールを必ず保存するので、今は起きない。直すならルールの isEditor を get('role','') にする（ルールの出し直しが要る） | 未定 |
 
 ### 画面の言葉・状態
 | ID | 内容 | 判定 | 場所（最新） | 決め事 | 直す段 |

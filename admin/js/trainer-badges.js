@@ -10,7 +10,7 @@ import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, getProdFirestore, collection, doc, getDoc, getDocs, onSnapshot, query, where } from "/js/fs.js";
 import { getFunctions, httpsCallable } from "/js/fn.js";
-import { getMyRole } from "/js/role.js";
+import { getMyRole, hasRole, roleAllows, ROLE } from "/js/role.js";
 import * as T from "/js/trainer-rules.js";
 
 const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
@@ -31,7 +31,7 @@ let cases = [], checklists = {}, supportByUser = {};
 let started = false;
 
 const nameOf = (id) => { const u = users.find((x) => String(x._id).toLowerCase() === String(id).toLowerCase()); return u ? (u.name || u._id) : id; };
-const isAdmin = () => me.role === "admin";
+const isAdmin = () => hasRole(me, ROLE.ADMIN); // me は有効な人だけ（下の onAuthStateChanged）
 const amTrainer = () => T.isTrainerId(me.email, users, rosterIds);
 const members = () => users.filter(T.isCandidateUser).sort((a, b) => String(a.name || a._id).localeCompare(String(b.name || b._id), "ja"));
 
@@ -299,7 +299,7 @@ function wire() {
 onAuthStateChanged(auth, async (user) => {
   if (!user || !user.email?.endsWith("@tadakayo.jp") || started) return;
   const r = await getMyRole(db, user.email);
-  if (!r || !r.active || r.role === "trainee" || r.role === "warehouse") return; // 画面のゲートは badges.js（role.js）
+  if (!roleAllows(r, "viewer")) return; // 有効で、練習生・倉庫でない人だけ。画面のゲートは badges.js（role.js）
   if (!$("tcArea")) return;
   me = { email: user.email, role: r.role, name: r.name || user.displayName || user.email };
   started = true;

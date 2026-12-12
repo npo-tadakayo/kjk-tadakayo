@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { gateRole, applyViewerMode } from "/js/role.js";
+import { gateRole, applyViewerMode, isAdmin } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, collection, query, orderBy, onSnapshot,
@@ -311,7 +311,7 @@ onAuthStateChanged(auth, async (user) => {
   if (!myRole) return;
   applyViewerMode(myRole);
   currentUser = user;
-  isAdminUser = myRole.role === "admin";
+  isAdminUser = isAdmin(myRole);
   document.getElementById("userEmail").textContent = user.displayName || user.email;
   document.getElementById("logoutBtn").addEventListener("click",
     () => signOut(auth).then(() => location.href = "/index.html"));

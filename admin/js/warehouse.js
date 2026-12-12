@@ -4,7 +4,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore } from "/js/fs.js";
-import { gateRole, showAccessDenied } from "/js/role.js";
+import { gateRole, showAccessDenied, canUseWarehouse } from "/js/role.js";
 import { getFunctions, httpsCallable } from "/js/fn.js";
 import { ISSUE_REASONS, deliveryModeOf } from "/js/warehouse-rules.js";
 import { STEP_LABEL, ACCEPT_DECISIONS, PACK_TYPES, packTypeDefault, sortByDesired } from "/js/ship-steps-rules.js";
@@ -23,7 +23,6 @@ const confirmFn = httpsCallable(functions, "warehouseConfirm");
 const noteFn = httpsCallable(functions, "warehouseSetNote");
 const acceptFn = httpsCallable(functions, "warehouseAccept"); // 受付（発送可・入荷待ち・発送不可・2026-11-12）
 
-const ALLOWED_ROLES = ["warehouse", "admin", "staff"];
 const LOC_KEY = "warehouse.locationId";
 const LP_LABEL = { light: "レターパックライト（青）", plus: "レターパックプラス（赤）" };
 const FALLBACK_REASONS = [
@@ -567,7 +566,7 @@ onAuthStateChanged(auth, async (user) => {
   if (!user || !user.email?.endsWith("@tadakayo.jp")) { location.href = "/index.html"; return; }
   const role = await gateRole(db, user);
   if (!role) return;
-  if (!ALLOWED_ROLES.includes(role.role)) {
+  if (!canUseWarehouse(role)) { // 倉庫の人・管理者・スタッフ（判定の正本は role-rules.js・2026-12-12 2-1d）
     showAccessDenied(user.email, "この画面は倉庫の担当・スタッフ・管理者のみ利用できます",
       "閲覧のみ・練習生のアカウントでは、倉庫の画面を使えません。必要なときは管理者に依頼してください。");
     return;

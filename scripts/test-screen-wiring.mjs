@@ -224,7 +224,7 @@ t("analytics.js の「今すぐ更新」は管理者だけ", () => {
   const js = readFileSync(fileURLToPath(new URL("../admin/js/analytics.js", import.meta.url)), "utf8");
   const html = readFileSync(fileURLToPath(new URL("../admin/analytics.html", import.meta.url)), "utf8");
   assert.match(html, /id="refreshBtn" type="button" style="display:none"/);
-  assert.match(js, /if \(myRole\.role === "admin"\) \{\n\s+refreshBtn\.style\.display = "";\n\s+refreshBtn\.addEventListener/);
+  assert.match(js, /if \(isAdmin\(myRole\)\) \{\n\s+refreshBtn\.style\.display = "";\n\s+refreshBtn\.addEventListener/);
   assert.match(js, /refreshBtn\.remove\(\)/);
 });
 

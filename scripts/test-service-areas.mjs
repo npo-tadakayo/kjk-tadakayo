@@ -173,7 +173,7 @@ t("learning.js: 本人のカード・本番DBへの保存・一覧の列・絞�
   assert.match(js, /getDoc\(doc\(prod, "users", me\.email\)\)/);
   // 練習生でも出す（カードの描画は練習生の return より前）
   const body = js.slice(js.indexOf("onAuthStateChanged(auth"));
-  assert.ok(body.indexOf("renderAreaCard()") > 0 && body.indexOf("renderAreaCard()") < body.indexOf('myRole.role === "trainee") return'), "練習生の return より前でカードを描く");
+  assert.ok(body.indexOf("renderAreaCard()") > 0 && body.indexOf("renderAreaCard()") < body.indexOf('hasRole(myRole, ROLE.TRAINEE)) return'), "練習生の return より前でカードを描く");
   // 未入力の目印
   assert.match(js, /classList\.toggle\("is-missing", !entered\)/);
   assert.match(js, /まだ選ばれていません/);

@@ -200,7 +200,7 @@ exports.collectAnalytics = onSchedule(
   async () => { const r = await collectCore(); console.log("collectAnalytics:", JSON.stringify(r)); }
 );
 
-// 管理画面の「今すぐ更新」ボタン用（登録スタッフのみ）
+// 管理画面の「今すぐ更新」ボタン用（管理者だけ。2026-12-12 2-1d・ズレ一覧 R10: 以前のコメントは「スタッフも使える」と読め、実装と違っていた）
 exports.collectAnalyticsNow = onCall(
   { region: REGION, serviceAccount: SA_ANALYTICS, timeoutSeconds: 120, secrets: [ANALYTICS_OAUTH_TOKEN] },
   async (request) => {

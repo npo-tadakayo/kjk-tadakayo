@@ -1,17 +1,20 @@
 import "/js/emu.js"; // ローカルのエミュレーター接続（localhost かつ ?emu=1 のときだけ。本番では何もしない）
 import { doc, getDoc, getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { setupModeUi } from "/js/mode.js";
+import { ROLE, hasRole, isAdmin, roleInfoOf } from "/js/role-rules.js";
+// ロールの判定の正本は role-rules.js（2026-12-12 CRM改良 2-1d・ズレ一覧 M10）。画面のコードはロールの文字列を直接比べない
+export { ROLE, hasRole, isAdmin, canEdit, canUseWarehouse, roleAllows, isActiveUser } from "/js/role-rules.js";
 
 // ログインユーザーのロール情報を取得（未登録ならnull）
 // ロールは常に本番DBの users で決まる。練習モードの画面は db が練習DBなので、
 // 同じ app の既定DB（本番）を取り直して読む（2026-10-20 テストモード）。
+// active は true のときだけ有効（2026-12-12 R6: 以前は項目が無ければ有効としていて、サーバーの rules〔active == true〕と食い違っていた）
 export async function getMyRole(db, email){
   try{
     const prod = db && db.app ? getFirestore(db.app) : db;
     const s = await getDoc(doc(prod, "users", email));
     if(s.exists()){
-      const d = s.data();
-      return { role: d.role || "staff", active: d.active !== false, name: d.name || "" };
+      return roleInfoOf(s.data());
     }
   }catch(e){ console.warn("getMyRole error:", e.message); }
   return null;
@@ -42,15 +45,20 @@ export function isWarehousePath(path){ return /^\/warehouse(-print)?(\.html)?\/?
 export async function gateRole(db, user, opts){
   opts = opts || {};
   const r = await getMyRole(db, user.email);
-  if(!r || !r.active){ showAccessDenied(user.email); return null; }
+  if(!r){ showAccessDenied(user.email); return null; }
+  if(!r.active){
+    showAccessDenied(user.email, "このアカウントは停止されています",
+      `このアカウント（${String(user.email||"")}）は、ユーザー管理で「有効」になっていません。使う必要があるときは管理者に依頼してください。`);
+    return null;
+  }
   // サイドメニューの出し分け用（sidebar.js は module ではないので window 経由で渡す）。次回の最初の描画のちらつき防止に控えも残す
   try{ window.crmRole = r.role; localStorage.setItem("crmRole", r.role); }catch(e){}
   if(typeof window.renderCrmNav === "function") window.renderCrmNav();
   // 倉庫の人は倉庫の画面だけ（2026-10-24 倉庫メニュー §9.1）。他の画面を開いたら /warehouse へ移す
-  if(r.role === "warehouse"){
+  if(hasRole(r, ROLE.WAREHOUSE)){
     if(!isWarehousePath(location.pathname)){ location.replace("/warehouse"); return null; }
   }
-  if(opts.adminOnly && r.role !== "admin"){ showAccessDenied(user.email, "この画面は管理者のみ利用できます"); return null; }
+  if(opts.adminOnly && !isAdmin(r)){ showAccessDenied(user.email, "この画面は管理者のみ利用できます"); return null; }
   // 練習モード（練習生は常に練習。帯・切替ボタン・ログアウト時の片付け）
   const mode = setupModeUi(r, user);
   if(mode === false) return null; // 練習モードへ読み込み直す
@@ -100,7 +108,7 @@ const READ_TYPES = new Set(["search"]);
 // 読み取り専用（readOnly）で止める input の種類。これ以外（チェックボックス・ラジオ・ファイル・色・範囲など）と select は disabled
 const TEXT_TYPES = new Set(["", "text", "email", "tel", "url", "number", "password", "date", "time", "datetime-local", "month", "week"]);
 
-export function isViewer(role){ return !!role && role.role === "viewer"; }
+export function isViewer(role){ return hasRole(role, ROLE.VIEWER); }
 
 /** 要素の印。近い方の印を返す: "ok"（読むための操作）／"lock"（書き込み）／""（印なし） */
 export function viewerMarkOf(el){

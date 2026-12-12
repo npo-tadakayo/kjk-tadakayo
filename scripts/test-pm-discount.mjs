@@ -224,7 +224,8 @@ t("練習モードの代役: 新しい Callable 2本・管理者だけ・本番�
   assert.match(ps, /^\s{2}async setShipmentDiscount\(d\) \{\n\s+const u = await practiceAdmin\(\);/m);
   assert.match(ps, /import \* as PM from "\/js\/pm-discount\.js";/);
   assert.match(ps, /if \(pmDiscount > 0\) items\.push\(PM\.pmDiscountRow\(pmDiscount\)\);/);
-  assert.match(ps, /user\.role !== "admin"/);
+  assert.match(ps, /if \(!isAdminRole\(user\)\)/); // 2026-12-12 2-1d: 判定の正本は role-rules.js（有効な管理者だけ）
+  assert.match(ps, /import \{ isAdmin as isAdminRole \} from "\/js\/role-rules\.js";/);
   // 本番と同じ直し（中-1・中-3・低-3・低-4・低-5）
   assert.match(ps, /if \(PM\.shipmentPmBlockedByQuote\(s\)\) throw fail\(PM\.MSG_USE_QUOTE\);/);
   assert.match(ps, /const rs = reviseConsentStale\(kase, true\);/);

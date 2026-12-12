@@ -9,6 +9,7 @@ import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-aut
 import { getFirestore, getProdFirestore, collection, doc, getDoc, getDocs, query, where, addDoc,
   setDoc, runTransaction, serverTimestamp } from "/js/fs.js";
 import * as T from "/js/trainer-rules.js";
+import { ROLE, hasRole, isActiveUser, roleAllows } from "/js/role-rules.js"; // ロールの判定の正本（2026-12-12 2-1d）
 import { showPracticeNotice } from "/js/practice-stubs.js";
 
 const db = () => getFirestore(getApp());          // 練習モード中なので練習DB
@@ -27,11 +28,14 @@ async function loadUsers() {
 async function member(allow, users) {
   const email = getAuth(getApp()).currentUser?.email || "";
   const u = users.find((x) => x._id === email);
-  if (!u || u.active !== true) throw err("permission-denied", "このアプリの利用権限がありません");
-  if (u.role === "trainee") throw err("permission-denied", "練習生のアカウントでは、この操作はできません");
-  if (u.role === "warehouse") throw err("permission-denied", "この操作をする権限がありません");
-  if (allow === "admin" && u.role !== "admin") throw err("permission-denied", "この操作は管理者だけができます");
-  if (allow === "editor" && u.role === "viewer") throw err("permission-denied", "この操作をする権限がありません（閲覧のみの利用者はできません）");
+  if (!isActiveUser(u)) throw err("permission-denied", "このアプリの利用権限がありません");
+  if (hasRole(u, ROLE.TRAINEE)) throw err("permission-denied", "練習生のアカウントでは、この操作はできません");
+  if (!roleAllows(u, allow)) {
+    if (hasRole(u, ROLE.WAREHOUSE)) throw err("permission-denied", "この操作をする権限がありません");
+    if (allow === "admin") throw err("permission-denied", "この操作は管理者だけができます");
+    if (allow === "editor") throw err("permission-denied", "この操作をする権限がありません（閲覧のみの利用者はできません）");
+    throw err("permission-denied", "この操作をする権限がありません");
+  }
   return { email, name: u.name || email, user: u };
 }
 async function rosterIds() {
@@ -39,7 +43,7 @@ async function rosterIds() {
   return s.exists() && Array.isArray(s.data().ids) ? s.data().ids : null;
 }
 function actorOf(me, users, ids) {
-  return { id: me.email, name: me.name, isAdmin: me.user.role === "admin", isTrainer: T.isTrainerId(me.email, users, ids) };
+  return { id: me.email, name: me.name, isAdmin: hasRole(me.user, ROLE.ADMIN), isTrainer: T.isTrainerId(me.email, users, ids) };
 }
 function targetOf(users, userId) {
   const id = String(userId || "").trim().toLowerCase();

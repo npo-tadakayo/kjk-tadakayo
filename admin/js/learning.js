@@ -17,7 +17,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, getProdFirestore, isPracticeMode, doc, getDoc, getDocs, setDoc, runTransaction, collection, query, where, serverTimestamp }
   from "/js/fs.js";
-import { gateRole, applyViewerMode } from "/js/role.js";
+import { gateRole, applyViewerMode, isAdmin, hasRole, ROLE } from "/js/role.js";
 import { setPracticeMode } from "/js/mode.js";
 import { mountVideo } from "/js/video-player.js";
 import { findVideo } from "/js/video-catalog.js";
@@ -553,7 +553,7 @@ function supportCell(r) {
 // ---------- 担当トレーナー（2026-11-22） ----------
 // 出す操作は trainer-rules.js の buildAssign と同じ権限（最後はサーバーが判定する）。練習モード中は本番の一覧を見ているので操作は出さない
 let users = [], rosterIds = null;
-const meIsAdmin = () => myRole && myRole.role === "admin";
+const meIsAdmin = () => isAdmin(myRole);
 const meIsTrainer = () => T.isTrainerId(me.email, users, rosterIds);
 function trainerOptions(exclude) {
   return T.trainerIds(users, rosterIds)
@@ -768,10 +768,10 @@ onAuthStateChanged(auth, async (user) => {
   }
 
   // トレーナー（appConfig/supportTrainers・users の氏名）と管理者には一覧を出す
-  if (myRole.role === "trainee") return;
+  if (hasRole(myRole, ROLE.TRAINEE)) return;
   try { const s = await getDocs(collection(prod, "users")); users = s.docs.map((d) => ({ _id: d.id, ...d.data() })); } catch (_) {}
   try { const d = await getDoc(doc(prod, "appConfig", "supportTrainers")); if (d.exists()) rosterIds = d.data().ids || null; } catch (_) {}
-  if (myRole.role === "admin" || T.isTrainerId(me.email, users, rosterIds)) { // 大文字小文字を区別しない（操作の判定とそろえる）
+  if (isAdmin(myRole) || T.isTrainerId(me.email, users, rosterIds)) { // 大文字小文字を区別しない（操作の判定とそろえる）
     $("trainerSec").hidden = false;
     await loadTrainer(grants);
   }

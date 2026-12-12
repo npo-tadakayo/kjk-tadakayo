@@ -4,7 +4,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore } from "/js/fs.js";
-import { gateRole, showAccessDenied } from "/js/role.js";
+import { gateRole, showAccessDenied, canUseWarehouse } from "/js/role.js";
 
 import { renderLabel, fitLabel, labelTypeOf } from "/js/letterpack-label.js";
 
@@ -12,7 +12,6 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 const JOB_KEY = "warehouse.printJob";
-const ALLOWED_ROLES = ["warehouse", "admin", "staff"];
 
 const $ = (id) => document.getElementById(id);
 function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
@@ -32,7 +31,7 @@ onAuthStateChanged(auth, async (user) => {
   if (!user || !user.email?.endsWith("@tadakayo.jp")) { location.href = "/index.html"; return; }
   const role = await gateRole(db, user);
   if (!role) return;
-  if (!ALLOWED_ROLES.includes(role.role)) {
+  if (!canUseWarehouse(role)) { // 倉庫の人・管理者・スタッフ（判定の正本は role-rules.js・2026-12-12 2-1d）
     showAccessDenied(user.email, "この画面は倉庫の担当・スタッフ・管理者のみ利用できます");
     return;
   }

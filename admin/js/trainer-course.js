@@ -9,7 +9,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, isPracticeMode, collection, doc, getDoc, getDocs, query, where } from "/js/fs.js";
 import { getFunctions, httpsCallable } from "/js/fn.js";
-import { gateRole, showAccessDenied } from "/js/role.js";
+import { gateRole, showAccessDenied, hasRole, ROLE } from "/js/role.js";
 import * as T from "/js/trainer-rules.js";
 
 const app = initializeApp(firebaseConfig);
@@ -147,7 +147,7 @@ onAuthStateChanged(auth, async (user) => {
   if (!user || !user.email?.endsWith("@tadakayo.jp")) { location.href = "/index.html"; return; }
   const role = await gateRole(db, user);
   if (!role) return;
-  if (role.role === "trainee") {
+  if (hasRole(role, ROLE.TRAINEE)) {
     showAccessDenied(user.email, "トレーナーコースは、練習生の方は対象外です", "いまは育成コース（サイドメニューの「育成コース」）を進めてください。独り立ちしたあと、トレーナーを目指すときに受けられます。");
     return;
   }

@@ -5,7 +5,7 @@ import { getFirestore, doc, onSnapshot }
   from "/js/fs.js";
 import { getFunctions, httpsCallable }
   from "/js/fn.js";
-import { gateRole, applyViewerMode } from "/js/role.js";
+import { gateRole, applyViewerMode, isAdmin } from "/js/role.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -162,7 +162,7 @@ onAuthStateChanged(auth, async (user) => {
   document.getElementById("logoutBtn").addEventListener("click", () => signOut(auth).then(() => location.href = "/index.html"));
   // 「今すぐ更新」は管理者だけ（サーバ側も管理者以外は permission-denied）。それ以外の人には出さない
   const refreshBtn = document.getElementById("refreshBtn");
-  if (myRole.role === "admin") {
+  if (isAdmin(myRole)) {
     refreshBtn.style.display = "";
     refreshBtn.addEventListener("click", (e) => refresh(e.currentTarget));
   } else {

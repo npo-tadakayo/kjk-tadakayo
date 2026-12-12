@@ -11,6 +11,7 @@
 // モードはブラウザに覚える（全タブ共通）。別のタブで切り替わったら、このタブも読み込み直す
 // （本番と練習が1つのタブの中で混ざらないように）。
 import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { ROLE, hasRole } from "/js/role-rules.js"; // ロールの判定の正本（2026-12-12 2-1d）
 import { getAuth, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, collection, query, where, getDocs, doc, runTransaction,
   writeBatch, serverTimestamp }
@@ -236,8 +237,8 @@ export async function ensureMyPracticeCases(user) {
  * 戻り値 false＝このページはここで止める（練習生を練習モードへ読み込み直す等）。
  */
 export function setupModeUi(role, user) {
-  const isTrainee = role?.role === "trainee";
-  const isWarehouse = role?.role === "warehouse"; // 倉庫の人は練習モードを使わない（切り替えを出さない・2026-10-24）
+  const isTrainee = hasRole(role, ROLE.TRAINEE);
+  const isWarehouse = hasRole(role, ROLE.WAREHOUSE); // 倉庫の人は練習モードを使わない（切り替えを出さない・2026-10-24）
   if (isTrainee && !isPracticeMode()) {
     if (setPracticeMode(true)) { location.reload(); return false; }
     return "no-storage";

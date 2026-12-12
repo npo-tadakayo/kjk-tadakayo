@@ -262,6 +262,33 @@ count("escape-fn-count", "M7", "HTMLエスケープ関数の定義数（admin/js
   return { count: hits.length, hits };
 });
 
+// 決め事: ロールの判定は admin/js/role-rules.js に集約し、画面のコードでロールの文字列を直接比べない。 ズレID: M10（2026-12-12 2-1d）
+// 数えるもの（コメント行・行末のコメントを除く）: ロール名（admin・staff・viewer・trainee・warehouse）との比較（x === "admin"・"admin" === x）、
+//   ロール名を含む配列（["admin","staff"]・["warehouse"]）、.includes("admin")。
+//   ロールでない同じ単語は数えない: allow（許可の段階 "viewer"/"editor"/"admin"/"warehouse"）・createdVia（見積もりの作り手 "staff"/"web"）。
+// 除くファイル: role-rules.js（正本）／warehouse-rules.js（Functions とバイト単位で共有する保管場所の判定。
+//   ロールの部分は scripts/test-role-rules.mjs が role-rules.js と同じ答えか確かめる）。
+// 残り（max）: 人を選ぶ候補の絞り込み7件（2-4 で人を選ぶ部品にまとめるときに 0 にする）と、
+//   sidebar.js の3件（module でない古い形式で import できない。メニューの出し分けだけで、画面に入れるかは gateRole が決める）。
+// 緑にするには: 比較を role-rules.js の hasRole・isAdmin・canEdit・roleAllows に置き換える（max を下げていく）。
+const ROLE_LITERAL_RE = (() => {
+  const Q = `["'](admin|staff|viewer|trainee|warehouse)["']`;
+  // ロールでない同じ単語（allow・createdVia）は外す。=== の2文字目から一致しないよう、直前が = か ! の位置も外す
+  const notRole = "(?<![!=])(?<!\\b(?:allow|createdVia)\\s*)";
+  return new RegExp(`${notRole}[!=]==?\\s*${Q}|${Q}\\s*[!=]==?|\\[\\s*(?:["'][^"']*["']\\s*,\\s*)*${Q}\\s*[,\\]]|\\.includes\\(\\s*${Q}\\s*\\)`, "g");
+})();
+count("role-literal-count", "M10", "画面のコードでのロールの直書き（admin/js・role-rules.js と warehouse-rules.js を除く）", async () => {
+  const files = walk("admin/js").filter((f) => !/\/(role-rules|warehouse-rules)\.js$/.test(f));
+  const hits = [];
+  for (const f of files) read(f).split("\n").forEach((ln, i) => {
+    if (ln.trim().startsWith("//")) return;
+    const code = ln.replace(/\s\/\/.*$/, ""); // 行末のコメントも除く
+    const m = code.match(ROLE_LITERAL_RE); // 1行に比較が2つあっても1件と数える（行で数える）
+    if (m) hits.push({ file: f, line: i + 1, text: m[0] });
+  });
+  return { count: hits.length, hits };
+});
+
 // 決め事: 円の表示関数は1つに集約。 ズレID: M5
 // 緑にするには: 共通の yen を1つ作り、各ファイルの自前定義を import に置き換える（max を下げていく）。
 count("yen-fn-count", "M5", "円の表示関数の定義数（admin/js・js・functions）", async () => {

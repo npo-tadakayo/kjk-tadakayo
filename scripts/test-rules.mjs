@@ -64,6 +64,7 @@ const UNREG = "unreg@tadakayo.jp"; // users に登録が無い @tadakayo.jp
 const OUTSIDER = "someone@gmail.com";
 const WAREHOUSE = "warehouse@tadakayo.jp"; // 2026-10-24 倉庫（role=warehouse）。練習生と同じく本番DBを直接読めない
 const INACTIVE = "inactive@tadakayo.jp"; // users に登録はあるが active=false（育成コースの書き込みを拒否するはず）
+const NOACTIVE = "noactive@tadakayo.jp"; // 2026-12-12 2-1d（ズレ一覧 R6）: users に登録はあるが active の項目そのものが無い
 
 // ---- 結果の集計 ----
 const results = { 本番DB: [], 練習DB: [], Storage: [], 署名済みの承諾書のファイル: [] };
@@ -114,6 +115,7 @@ await env.withSecurityRulesDisabled(async (ctx) => {
     [LEGACY]: { active: true },
     [WAREHOUSE]: { role: "warehouse", active: true, locationIds: ["L1"] },
     [INACTIVE]: { role: "staff", active: false },
+    [NOACTIVE]: { role: "staff" },
   };
   for (const [email, data] of Object.entries(users)) await setDoc(doc(db, "users", email), data);
   const seed = [
@@ -182,6 +184,12 @@ await check(G, "admin は users を書ける（ロール変更）", true, () => 
 await check(G, "role 未設定の登録者は cases を読める（従来どおり）", true, () => getDoc(doc(prod(LEGACY), "cases/c1")));
 // 注: isEditor() は userData().role を直接読むので、role 未設定だと評価エラー＝書けない（従来どおり。今回は変えない）
 await check(G, "role 未設定の登録者は cases に書けない（従来どおり）", false, () => setDoc(doc(prod(LEGACY), "cases/new-legacy"), newCase));
+// ↑ 画面（role-rules.js）と Functions（accept-flow.js の roleAllows）は role 未設定をスタッフ扱い＝書ける。ルールだけ書けない（ズレ一覧 N8・本番の該当0人・2026-12-12）
+
+// active の項目が無い登録者: ルールでは無効（active == true のときだけ有効）。2026-12-12 2-1d（ズレ一覧 R6）で画面もこれに合わせた
+await check(G, "active の項目が無い登録者は cases を読めない（R6）", false, () => getDoc(doc(prod(NOACTIVE), "cases/c1")));
+await check(G, "active の項目が無い登録者は cases に書けない（R6）", false, () => setDoc(doc(prod(NOACTIVE), "cases/new-noactive"), newCase));
+await check(G, "active の項目が無い登録者も自分の users は読める（画面が「停止されています」と出すため）", true, () => getDoc(doc(prod(NOACTIVE), "users", NOACTIVE)));
 
 // 練習生: 本番は読み書きとも不可
 const denied = ["cases/c1", "shipments/s1", "quotes/q1", "offices/o1", "appConfig/main", "partners/p1@example.com",

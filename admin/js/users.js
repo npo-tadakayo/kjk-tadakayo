@@ -2,7 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getProdFirestore, collection, doc, query, onSnapshot, setDoc, deleteDoc, serverTimestamp }
   from "/js/fs.js";
-import { gateRole } from "/js/role.js";
+import { gateRole, hasRole, ROLE } from "/js/role.js";
 // 伺える地域（2026-12-03 次田さん決定）: 一覧に表示し、編集モーダルで管理者が代わりに選んで保存できる。判定と表示は service-areas.js
 import * as SA from "/js/service-areas.js";
 
@@ -30,7 +30,7 @@ function render(list){
     <tr>
       <td><strong>${esc(u.name||"")}</strong>${u._id===myEmail?' <span style="font-size:12px;color:var(--color-primary)">(あなた)</span>':""}</td>
       <td style="font-size:12px">${esc(u._id)}</td>
-      <td><span class="badge badge-${ROLE_BADGE[u.role]||2}">${ROLE_LABEL[u.role]||u.role||"—"}</span>${u.role==="warehouse"?`<div style="font-size:12px;color:var(--color-ink-muted)">${(u.locationIds&&u.locationIds.length)?esc(u.locationIds.map(locName).join("・")):'<span style="color:var(--color-danger)">保管場所が未選択</span>'}</div>`:""}</td>
+      <td><span class="badge badge-${ROLE_BADGE[u.role]||2}">${ROLE_LABEL[u.role]||u.role||"—"}</span>${hasRole(u, ROLE.WAREHOUSE)?`<div style="font-size:12px;color:var(--color-ink-muted)">${(u.locationIds&&u.locationIds.length)?esc(u.locationIds.map(locName).join("・")):'<span style="color:var(--color-danger)">保管場所が未選択</span>'}</div>`:""}</td>
       <td class="sa-cell${SA.hasEnteredAreas(u.serviceAreas)&&u.serviceAreas.length?"":" sa-none"}" style="max-width:260px">${esc(SA.areasText(u.serviceAreas))}</td>
       <td>${u.active!==false?'<span class="badge badge-3">有効</span>':'<span class="badge badge-4">停止</span>'}</td>
       <td>${u.chatUserId?'<span class="badge badge-3">設定済</span>':'<span class="badge badge-4">未設定</span>'}</td>
@@ -57,7 +57,7 @@ function renderLocationChecks(selected){
     ? list.map(l=>`<label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" class="u-loc" value="${esc(l._id)}" ${sel.has(l._id)?"checked":""}>${esc(l.name||l._id)}${l.active===false?"（停止中）":""}</label>`).join("")
     : '<div style="font-size:13px;color:var(--color-ink-muted)">保管場所が登録されていません（在庫・発注の画面で追加できます）</div>';
 }
-function syncLocationsWrap(){ $("uLocationsWrap").style.display = $("uRole").value==="warehouse" ? "" : "none"; }
+function syncLocationsWrap(){ $("uLocationsWrap").style.display = $("uRole").value===ROLE.WAREHOUSE ? "" : "none"; }
 function openModal(u){
   u=u||{}; editing=u._id||null;
   $("userModalTitle").textContent = editing?"ユーザーを編集":"ユーザーを追加";
@@ -88,11 +88,11 @@ async function save(){
   if(chatUserId && !/^\d{5,30}$/.test(chatUserId)){ err.textContent="Google Chat のユーザーIDは数字5〜30桁で入力してください（不明なら空欄）"; err.style.display="block"; return; }
   if(!editing && usersCache.some(u=>u._id===email)){ err.textContent="このユーザーは既に登録されています"; err.style.display="block"; return; }
   // 自分自身を停止/降格して締め出すのを防ぐ
-  if(email===myEmail && (!active || role!=="admin")){
+  if(email===myEmail && (!active || role!==ROLE.ADMIN)){
     if(!confirm("自分自身の権限を変更します。管理者でなくなる/停止すると、この画面に入れなくなる可能性があります。続けますか？")) return;
   }
   let locationIds=[];
-  if(role==="warehouse"){
+  if(role===ROLE.WAREHOUSE){
     locationIds=[...document.querySelectorAll(".u-loc:checked")].map(c=>c.value);
     if(!locationIds.length){ err.textContent="倉庫の人は、扱える保管場所を1つ以上選んでください"; err.style.display="block"; return; }
   }
@@ -127,6 +127,6 @@ onAuthStateChanged(auth, async (user)=>{
   });
   $("gate").style.display="none"; $("main").style.display="block";
   onSnapshot(query(collection(db,"users")),(snap)=>{
-    render(snap.docs.map(d=>({_id:d.id,...d.data()})).sort((a,b)=>(a.role==="admin"?-1:0)-(b.role==="admin"?-1:0)));
+    render(snap.docs.map(d=>({_id:d.id,...d.data()})).sort((a,b)=>(hasRole(a, ROLE.ADMIN)?-1:0)-(hasRole(b, ROLE.ADMIN)?-1:0)));
   });
 });

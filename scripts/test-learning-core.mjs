@@ -576,7 +576,7 @@ t("一覧の読み込み: 案件は伴走支援実施済以降だけ・画面は
   assert.match(js, /where\("status", "in", L\.STATUSES_FROM_DONE_SUPPORT\)/);
   assert.match(js, /where\("performance\.mode", "in", L\.SUPPORT_MODES\)/);
   // 一覧は練習生には出さない（いまと同じ条件）
-  assert.match(js, /if \(myRole\.role === "trainee"\) return;[\s\S]*if \(myRole\.role === "admin" \|\| T\.isTrainerId\(me\.email, users, rosterIds\)\)/);
+  assert.match(js, /if \(hasRole\(myRole, ROLE\.TRAINEE\)\) return;[\s\S]*if \(isAdmin\(myRole\) \|\| T\.isTrainerId\(me\.email, users, rosterIds\)\)/); // 2026-12-12 2-1d
   // アプリから Chat を送らない。Callable は担当トレーナーの2本だけ（2026-11-22）
   assert.doesNotMatch(js, /webhook|chat\.googleapis|notify/i);
   assert.deepEqual([...new Set([...js.matchAll(/[Cc]allable\([^,]+, "([A-Za-z]+)"\)/g)].map((m) => m[1]))].sort(), ["trainerAssign", "trainerMyAssignment"]);
