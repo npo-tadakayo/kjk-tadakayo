@@ -228,13 +228,42 @@ bool("new-user-trainee", "P5", "ユーザー編集のロール既定値が train
   return { ok: !!m && m[1] === "trainee", detail: `既定値=${m ? m[1] : "不明"}`, hits: m ? [{ file: f, line: lineOf(src, m.index) }] : [] };
 });
 
-// 決め事: 担当営業の候補はロール（staff/admin 等）で絞る。 ズレID: P1
-// 緑にするには: case-detail.js の renderAssigneeSelect の filter に role の条件（例 u.role==="staff"||"admin"）を足す。
-bool("assignee-role-filter", "P1", "renderAssigneeSelect が role で候補を絞っている", async () => {
+// 決め事: 担当営業の候補はロールで絞る（有効なスタッフ・管理者だけ。練習生・閲覧のみ・倉庫は出さない＝D-ROLE-03）。 ズレID: P1
+// 2026-12-13 2-4a: 絞り込みは人を選ぶ部品 people-pick.js の PURPOSE.ASSIGNEE に移した。
+// 緑の条件: renderAssigneeSelect が PURPOSE.ASSIGNEE で選択肢を作り、その決まりが練習生・閲覧のみ・倉庫・無効を出さない（部品を import して実際に呼ぶ）。
+bool("assignee-role-filter", "P1", "担当営業の候補をロールで絞っている（renderAssigneeSelect → people-pick.js の ASSIGNEE）", async () => {
   const f = "admin/js/case-detail.js"; const fb = functionBody(read(f), "renderAssigneeSelect");
   if (!fb) return { ok: false, detail: "関数が見つからない", hits: [] };
-  const ok = findCalls(fb.body, /\.filter/).some((c) => c.args.some((a) => /\brole\b/.test(a)));
-  return { ok, detail: ok ? "role で絞っている" : "role で絞っていない", hits: [{ file: f, line: fb.line }] };
+  const uses = /PURPOSE\.ASSIGNEE/.test(fb.body) && /(peopleOptionsHtml|peopleChoices)\(/.test(fb.body);
+  let rule = false;
+  try {
+    const P = await importMod("admin/js/people-pick.js");
+    const roles = ["staff", "admin", "trainee", "viewer", "warehouse"];
+    const us = roles.map((role) => ({ _id: `${role}@x`, name: role, role, active: true })).concat([{ _id: "off@x", name: "off", role: "staff", active: false }]);
+    const got = P.peopleChoices(us, P.PURPOSE.ASSIGNEE, {}).map((c) => c.id).sort().join(",");
+    rule = got === "admin@x,staff@x";
+  } catch (_) { rule = false; }
+  const ok = uses && rule;
+  return { ok, detail: !uses ? "renderAssigneeSelect が部品の ASSIGNEE を使っていない" : !rule ? "ASSIGNEE の候補に練習生・閲覧のみ・倉庫・無効が入る" : "部品の ASSIGNEE で絞っている", hits: [{ file: f, line: fb.line }] };
+});
+
+// 決め事: 人を選ぶプルダウン（担当営業・実施者・トレーナー・持ち出す人・担当トレーナー）は people-pick.js の決まり1つで作る。
+//   並びは「自分→名前順」。実施者に練習生を出すのはトレーニングのときだけ（決定32）。 ズレID: P2・P7（2026-12-13 2-4a）
+// 緑の条件: 各画面の関数が部品を使い、その場で localeCompare で並べ替えていない。
+bool("people-pick-single", "P2/P7", "人を選ぶ候補を people-pick.js で作っている（案件詳細・実施の記録・持ち出す人・担当トレーナー）", async () => {
+  const spots = [
+    ["admin/js/case-detail.js", "renderAssigneeSelect", /PURPOSE\.ASSIGNEE/],
+    ["admin/js/support-checklist.js", "fillPerfOptions", /PURPOSE\.PERFORMER[\s\S]*mode\s*:\s*currentPerfMode\(\)[\s\S]*PURPOSE\.TRAINER/],
+    ["admin/js/supply.js", "loadPickupUsers", /PURPOSE\.PICKUP/],
+    ["admin/js/learning.js", "trainerOptions", /sortPeople\(/],
+    ["admin/js/support-performance.js", "peopleOptionsHtml", /pickOptionsHtml\(/],
+  ];
+  const hits = [];
+  for (const [f, name, need] of spots) {
+    const fb = functionBody(read(f), name);
+    if (!fb || !need.test(fb.body) || /localeCompare/.test(fb.body)) hits.push({ file: f, line: fb ? fb.line : 0 });
+  }
+  return { ok: hits.length === 0, detail: hits.length ? `${hits.length}か所が部品を使っていない（${hits.map(at).join("・")}）` : "5か所とも部品を使っている", hits };
 });
 
 // 決め事: 案件（cases）の削除は管理者だけ。個別ルール match /cases/ で delete: if isAdmin()。 ズレID: R1
@@ -351,7 +380,7 @@ count("escape-fn-count", "M7", "HTMLエスケープ関数の定義数（admin/js
 //   ロールでない同じ単語は数えない: allow（許可の段階 "viewer"/"editor"/"admin"/"warehouse"）・createdVia（見積もりの作り手 "staff"/"web"）。
 // 除くファイル: role-rules.js（正本）／warehouse-rules.js（Functions とバイト単位で共有する保管場所の判定。
 //   ロールの部分は scripts/test-role-rules.mjs が role-rules.js と同じ答えか確かめる）。
-// 残り（max）: 人を選ぶ候補の絞り込み7件（2-4 で人を選ぶ部品にまとめるときに 0 にする）と、
+// 残り（max）: 人を選ぶ候補の絞り込み6件（2-4a で supply.js の1件を people-pick.js に移した。残りは 2-4b の育成で直す）と、
 //   sidebar.js の3件（module でない古い形式で import できない。メニューの出し分けだけで、画面に入れるかは gateRole が決める）。
 // 緑にするには: 比較を role-rules.js の hasRole・isAdmin・canEdit・roleAllows に置き換える（max を下げていく）。
 const ROLE_LITERAL_RE = (() => {

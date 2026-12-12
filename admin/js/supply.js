@@ -1,5 +1,6 @@
 import { normalizeEmail, normalizePhone } from "/js/normalize.js";
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
+import { PURPOSE, peopleChoices } from "./people-pick.js"; // 人を選ぶ候補の決まり（2026-12-13 2-4a）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { gateRole, applyViewerMode, isAdmin } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut }
@@ -1097,9 +1098,9 @@ SHIP_DIALOG.recordHandover = { title:"すでに受け渡し済（記録のみ）
 async function loadPickupUsers(){
   try{
     const snap = await getDocs(collection(getProdFirestore(app),"users"));
-    return snap.docs.map(d=>({ email:d.id, ...d.data() }))
-      .filter(u=>u.active!==false && ["admin","staff","warehouse"].includes(u.role||"staff"))
-      .sort((a,b)=>String(a.name||a.email).localeCompare(String(b.name||b.email),"ja"));
+    // 候補の決まりは people-pick.js（有効なスタッフ・管理者・倉庫の人・自分→名前順）
+    return peopleChoices(snap.docs.map(d=>({ _id:d.id, ...d.data() })), PURPOSE.PICKUP, { myId: currentUser?.email || "" })
+      .map(c=>({ email:c.id, name:c.name }));
   }catch(e){
     console.warn("users:", e.message);
     // 練習生は本番の名簿を読めない（自分の users だけ）。練習中は自分を候補にして、持ち出しの依頼を練習できるようにする（Codex 指摘・2026-10-24）

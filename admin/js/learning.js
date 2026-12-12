@@ -26,6 +26,7 @@ import { QUIZZES } from "/js/learning-quiz.js";
 import { ITEMS } from "/js/support-evaluation.js";
 import * as L from "/js/learning-core.js";
 import * as T from "/js/trainer-rules.js";
+import { sortPeople } from "/js/people-pick.js"; // 人の並び「自分→名前順」（2026-12-13 2-4a・P7）
 import { getFunctions, httpsCallable } from "/js/fn.js";
 import * as SA from "/js/service-areas.js";
 // 自分の担当を読むだけの Callable は、練習モード中でも本物を呼ぶ（書き込みが無く、本人の画面は本番の進み具合を出しているため。settings.js と同じ前例）
@@ -556,10 +557,10 @@ let users = [], rosterIds = null;
 const meIsAdmin = () => isAdmin(myRole);
 const meIsTrainer = () => T.isTrainerId(me.email, users, rosterIds);
 function trainerOptions(exclude) {
-  return T.trainerIds(users, rosterIds)
+  const list = T.trainerIds(users, rosterIds)
     .map((id) => users.find((u) => lowMail(u._id) === lowMail(id)))
-    .filter((u) => u && T.isCandidateUser(u) && !exclude.includes(lowMail(u._id)))
-    .map((u) => ({ id: u._id, name: u.name || u._id }));
+    .filter((u) => u && T.isCandidateUser(u) && !exclude.includes(lowMail(u._id)));
+  return sortPeople(list, me.email).map((u) => ({ id: u._id, name: u.name || u._id }));
 }
 function assignControls(r) {
   if (isPracticeMode() || r.badge || !["", "staff", "admin", "trainee"].includes(r.role) || lowMail(r.email) === lowMail(me.email)) return "";

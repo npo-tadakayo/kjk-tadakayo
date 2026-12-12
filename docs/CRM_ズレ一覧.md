@@ -23,13 +23,13 @@
 ### 人の選び方・育成とロール
 | ID | 内容 | 判定 | 場所（最新） | 決め事 | 直す段 |
 |---|---|---|---|---|---|
-| P1 | 案件詳細の担当営業の候補をロールで絞らない（練習生・倉庫・閲覧専用も出る） | 残 | admin/js/case-detail.js:245,253 | 練習生に担当を付けない | 2-4 |
-| P2 | 実施者・トレーナーの候補もロール不問 | 残 | admin/js/support-performance.js:65-77 | 同上 | 2-4 |
+| P1 | 案件詳細の担当営業の候補をロールで絞らない（練習生・倉庫・閲覧専用も出る） | 直した（2-4a・people-pick.js の ASSIGNEE・見張り assignee-role-filter） | admin/js/case-detail.js:251（renderAssigneeSelect）／admin/js/people-pick.js | 練習生に担当を付けない | 2-4 |
+| P2 | 実施者・トレーナーの候補もロール不問 | 直した（2-4a・実施者は練習生をトレーニングのときだけ〔決定32〕・トレーナーは名簿の人だけ・見張り people-pick-single） | admin/js/support-performance.js:75-90 / support-checklist.js:670（fillPerfOptions）／admin/js/people-pick.js | 同上 | 2-4 |
 | P3 | バッジ付与の対象がロール不問 | 残 | admin/js/badges.js:46 | 育成の対象は練習生 | 2-4 |
 | P4 | バッジを付与してもロールが変わらない | 残 | admin/js/badges.js:82-96 | 12/11決定4：付与と同時にスタッフへ | 2-4 |
 | P5 | 新規ユーザーのロールの既定値がスタッフ | 残 | admin/js/users.js:66 | 新規は練習生 | 2-4 |
 | P6 | ユーザー管理にバッジ・学習の列がない／バッジ画面にロール列がない | 残 | admin/js/users.js:25-36, badges.js:28-35 | — | 2-4 |
-| P7 | 人を選ぶプルダウンが画面ごとに4通り | 残 | case-detail.js:253 / supply.js:1077 / trainer-rules.js:271-282 / assignee-filter.js:39 | 人は「自分→名前順」 | 2-4 |
+| P7 | 人を選ぶプルダウンが画面ごとに4通り | 直した（2-4a・担当営業・実施者・トレーナー・持ち出す人・担当トレーナーの並びを people-pick.js の「自分→名前順」に。担当の絞り込み〔assignee-filter.js〕は案件から作る別物で、自分を専用の行に出したうえで名前順のまま） | case-detail.js:251 / supply.js:1098 / learning.js:559 / support-checklist.js:670 → people-pick.js（assignee-filter.js:41 は範囲外） | 人は「自分→名前順」 | 2-4 |
 | P8 | assignee-filter.js のコメントが実際の権限と違う | 直した（2-1a） | admin/js/assignee-filter.js:5 | — | 2-1（N1と一緒に） |
 
 ### 並び順・検索
@@ -77,6 +77,7 @@
 | R9 | 出荷の通知の関数が共通の権限判定を使わない | 直した（2-1d） | functions/index.js notifyShipment が requireStaff（allow "editor"）を使う。使われなくなった rejectTrainee は外した。拒否の文言だけ変わる（「出荷指示を投稿する権限がありません」→ requireStaff の文言） | — | 2-1d |
 | N1 | users の個別ルール（本人と管理者だけ）が、全体のルールで実質無効（職員は全員分を読める） | 直した（2-1a） | firestore.rules:61-62 と 293-296 | 要確認（担当の候補に使うので読ませる意図か） | 2-1 |
 | R10 | analytics.js のコメントと実装が違う | 直した（2-1d） | 違っていたのは functions/analytics.js の collectAnalyticsNow のコメント（「登録スタッフのみ」→ 実装は管理者だけ）。admin/js/analytics.js:165 は正しかった。コメントだけの修正 | — | 2-1d |
+| N13 | 育成コースの担当トレーナーの候補（`learning.js` の `trainerOptions`）と、サーバーの割り当て（`trainer-rules` の `buildAssign`）は、`isCandidateUser`（active が false でなければ有効）で絞る。人を選ぶ部品（active が true のときだけ有効・サーバーの権限と同じ）とずれる＝active の項目が無い人も候補に出る（本番の該当は0人） | 残（2-4a のレビューで見つけた・12/13） | admin/js/learning.js:559 / admin/js/trainer-rules.js:269 / functions/trainer-rules.mjs | 有効は active が true のときだけ（R6） | 2-4b |
 | N12 | 協定書（`partner-doc.js` の agreementHTML）は設定を読めなくても作られ、甲（タダカヨ）の所在地が「（甲の所在地）」の仮の文字になる（2-2e より前からの動き） | 残（2-3 のレビューで見つけた・12/12） | admin/js/partner-admin.js / partner-doc.js | — | 未定（次田さんと相談） |
 | N11 | カンバン・案件詳細は設定を黙って読み（`kanban.js`・`case-detail.js`）、読めないと `orderByConsent`（承諾書のサイン＝発注）がオフ扱いになる。管理者は受注確定などへ理由の入力なしで進められる（管理者以外はルールの `caseStatusChangeAllowed` で止まる） | 残（2-3 のレビューで見つけた・12/12） | admin/js/kanban.js / case-detail.js | — | 未定（次田さんと相談） |
 | N10 | 認定パートナー向けの「募集のご案内」（説明資料 PDF）に「カードリーダー卸価格は AB Circle 仕入と同額（パススルー）：USB 約¥3,490／BT 約¥7,520」とあった。2026-06-13 の決定（卸はパススルーではない＝仕入＋一定の卸益・数量帯別。pricing.js:15）と食い違う | 直した（2-2e） | admin/js/partner-doc.js の briefingHTML が、卸価格を料金・送料設定（appConfig.settings.partnerPricing）から表にし、助成金の上限・伴走支援費は estimate-pricing.js から、粗利は briefingPricing で計算する（直書きなし。12/12 の本番の設定で粗利の数字は前と同じ）。卸価格が読めないと説明資料を作らずに知らせる（partner-admin.js の openDoc）。見張り: scripts/test-partner-doc.mjs・guard-ledger の partner-doc-price-single | 卸はパススルーではない（2026-06-13）・決定28 | 2-2 |
@@ -109,7 +110,7 @@
 | 2-1 権限 | 削除を管理者だけに（最初）→ 承諾書・標準額割れをサーバー経由に → 閲覧専用の無効化 → 権限判定を role.js に集約 | R1〜R6, R8〜R10, N1, P8, M10 | R4・R8・N1 が意図どおりか |
 | 2-2 お金 | 税・円の表示を1つの部品に（切り捨て）。発注書・シミュレーター・募集のご案内を正本から読む。出荷の届け先の写し（N6）。料金の文書（PRICING.md・技術メモ §9） | M1〜M3, M5, N4, N6, N10 | 送料の税込化も切り捨てにするか（N4） |
 | 2-3 読み込みの失敗 | 設定の読み込みを1つにし、失敗を画面に出す。一覧・カンバンの失敗表示（**済 12/12**） | M6, W1 | — |
-| 2-4 人の選び方と育成 | 人を選ぶ部品を1つに。新規は練習生。バッジ付与と同時にスタッフへ。ユーザー管理にバッジ列 | P1〜P7, R7 | 付与できるのがトレーナー（管理者でない）のとき、ロールの変更をどうするか |
+| 2-4 人の選び方と育成 | 2-4a（**済 12/13**）: 人を選ぶ部品を1つに（people-pick.js）。2-4b: 新規は練習生。バッジ付与でスタッフへ（サーバーが見張る）。付けられる相手は練習生だけ。ユーザー管理にバッジ列 | P1〜P7, R7 | 済（決定30〜32） |
 | 2-5 並び順と検索 | 都道府県は北から・人は自分→名前順・既定はログインした人。文字のゆれを吸収する検索の部品 | S1〜S7 | — |
 | 2-6 言葉 | 用語集を作り、ステータス名・呼び名・電話番号・マニュアルの画面名を正本から | M8, M9, M11, M12, W2〜W7 | 用語集の中身 |
 | 2-7 文字の置き換え | エスケープを1つに | M7 | — |

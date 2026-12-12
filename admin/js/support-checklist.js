@@ -14,14 +14,15 @@
 //     supportEvaluations に保存。独り立ち可ならトレーナーがバッジを付与（supportBadges）。
 //     判定・検証の純粋関数は support-evaluation.js（scripts/test-support-evaluation.mjs）
 
-import { doc, setDoc, updateDoc, addDoc, getDoc, getDocs, collection, query, where, onSnapshot, serverTimestamp, getProdFirestore, runTransaction }
+import { doc, setDoc, updateDoc, addDoc, getDoc, getDocs, collection, query, where, onSnapshot, serverTimestamp, getProdFirestore, runTransaction, isPracticeMode }
   from "/js/fs.js";
 import { ref as storageRef, uploadBytes, getDownloadURL, deleteObject }
   from "/js/st.js";
 
 import { MODES, buildPerformance, summaryLine, fillPeopleSelect } from "./support-performance.js";
+import { PURPOSE } from "./people-pick.js"; // 人を選ぶ候補の決まり（2026-12-13 2-4a）
 import { ITEMS, GRADES, JUDGEMENTS, judgementLabel, suggestJudgement, buildEvaluation, evaluationId, evaluationEligible,
-  buildGrant, badgeHolders, soloWarning, isTrainer } from "./support-evaluation.js";
+  buildGrant, badgeHolders, soloWarning, isTrainer, trainerIds } from "./support-evaluation.js";
 import { evaluationLine } from "./learning-core.js";
 import { QUIZZES } from "./learning-quiz.js";
 import { AUTO_SAVE_NOTE, manualSaveNote, saveModeNoteHtml, unsavedSpanHtml, trackUnsaved, shouldRefillForm } from "./save-mode.js";
@@ -639,6 +640,7 @@ export function initSupportChecklist(db, caseId, storage, opts = {}) {
   // ----- 実施の記録 -----
   let perf = null; // 保存済みの performance
   let perfUnsaved = null; // 実施の記録の未保存の見張り（下で作る。populate が先に呼ばれても落ちないよう let）
+  let rosterIds = null; // appConfig/supportTrainers.ids（任意）。無ければ初期トレーナー4名を名前で照合（トレーナーの候補と評価で使う）
   const $ = (id) => document.getElementById(id);
 
   function renderPerfSummary() {
@@ -649,20 +651,30 @@ export function initSupportChecklist(db, caseId, storage, opts = {}) {
     el.style.display = line ? "block" : "none";
   }
 
+  function currentPerfMode() {
+    return (document.querySelector('input[name="sc-perf-mode"]:checked') || {}).value || "";
+  }
+
   function syncPerfMode() {
-    const mode = (document.querySelector('input[name="sc-perf-mode"]:checked') || {}).value || "";
+    const mode = currentPerfMode();
     const wrap = $("sc-perf-companions-wrap");
     if (wrap) wrap.style.display = mode === "solo" ? "none" : "";
+    // 練習生を実施者の候補に出すのはトレーニングのときだけ（決定32）。区分を変えたら選んでいる人を保ったまま作り直す
+    fillPerfOptions(true);
   }
 
   // 実施者・トレーナーの選択肢を作る。実施者の既定＝担当営業。保存済みの記録があればそれを優先。
   // keepCurrent=true（未保存の入力がある）ときは、いま選んでいる値を保ったまま選択肢だけ作り直す
   // （職員一覧が届く前に入力を始めても、選択肢が空のまま残らないように）
+  // 候補の決まりは people-pick.js（実施者＝スタッフ・管理者、トレーニングのときだけ練習生も／トレーナー＝名簿の人／自分→名前順）
   function fillPerfOptions(keepCurrent) {
     const c = (opts.getCase ? opts.getCase() : null) || {};
     const list = (opts.getUsers ? opts.getUsers() : []) || [];
-    fillPeopleSelect($("sc-perf-performer"), list, (perf && perf.performerId) || c.assignedUserId || "", false, keepCurrent);
-    fillPeopleSelect($("sc-perf-trainer"), list, (perf && perf.trainerId) || "", true, keepCurrent);
+    const pick = { myId: opts.getActorId ? opts.getActorId() : "", practice: isPracticeMode() };
+    fillPeopleSelect($("sc-perf-performer"), list, (perf && perf.performerId) || c.assignedUserId || "", false, keepCurrent,
+      { ...pick, purpose: PURPOSE.PERFORMER, mode: currentPerfMode() });
+    fillPeopleSelect($("sc-perf-trainer"), list, (perf && perf.trainerId) || "", true, keepCurrent,
+      { ...pick, purpose: PURPOSE.TRAINER, trainerIds: trainerIds(list, rosterIds) });
   }
 
   function fillPerfForm() {
@@ -736,8 +748,8 @@ export function initSupportChecklist(db, caseId, storage, opts = {}) {
   let grants = [];      // supportBadges 全件（付与履歴）
   let caseEvals = [];   // この案件の評価（supportEvaluations・caseId 一致）
   let evalsOwn = false; // 最後に届いた評価の通知が自分の書き込みか（hasPendingWrites）
-  let rosterIds = null; // appConfig/supportTrainers.ids（任意）。無ければ初期トレーナー4名を名前で照合
-  getDoc(doc(db, "appConfig", "supportTrainers")).then((d) => { if (d.exists()) rosterIds = d.data().ids || null; renderEval(); }).catch(() => {});
+  // トレーナー名簿が届いたら、評価とトレーナーの候補を作り直す（rosterIds の宣言は実施の記録の上）
+  getDoc(doc(db, "appConfig", "supportTrainers")).then((d) => { if (d.exists()) rosterIds = d.data().ids || null; renderEval(); fillPerfOptions(true); }).catch(() => {});
   const users = () => (opts.getUsers ? opts.getUsers() : []) || [];
   const actorId = () => (opts.getActorId ? opts.getActorId() : "");
   const myEvalId = () => (evaluationEligible(perf) ? evaluationId(caseId, perf.date, perf.performerId) : "");
