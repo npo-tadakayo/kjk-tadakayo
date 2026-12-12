@@ -993,6 +993,15 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - 見張り: `scripts/test-money-format.mjs`（15件）・guard-ledger `yen-single`（`yen`・`yenText`・`yenH`・`jpy` などの定義と、`"¥"+`・`¥${` の整形を money-format.js の外で探す。admin の HTML の `<script>` も見る）
 - 出すもの: Hosting admin と Functions（円を文面に出す関数＝見積もり・承諾・改版のメールと Chat、onShipmentBelowStandard など。出すときに関数名を洗い出して名指しで出す）
 
+**2026-12-12 売上シミュレーターを料金の正本と商品マスタから読む（CRM改良 2-2c・ズレ一覧 M3・計画書の決定24・25）**
+- 計算は `admin/js/simulator-model.js`（純粋関数・Firebase と画面に触れない）。`simulator.js` は画面と保存だけ。料金の数字はどちらにも書かない
+- 定価・助成金の上限・最大台数・区分名は `estimate-pricing.js`（`simulator.html` で simulator.js より前に普通のスクリプトとして読み込み、`window.EstimatePricing`）。1件の売上は見積もりと同じ `computeAmounts(区分, BT, USB, 0, 0)`（機器代＝`devSubsidyIncl`・売上合計＝`subsidyPartTotal`・伴走支援売上＝その差）。今の料金表では前の式（上限−機器代）と全組み合わせで同じ答え
+- 仕入値は商品マスタ `products/cir415a-01`（BT）・`products/cir315a-02`（USB Type-A）の卸値を、発注と同じ `unitPriceFor(p, 31)` で「31台〜」の段（無ければ 11〜30台→2〜10台へ繰り下げ）。毎回読み、保存しない。保存のとき `costBT`・`costUSB` は `deleteField()` で消す（2026-06-06 に保存した 7,520・3,490 が残っていた）。読めなければ空欄にして「仕入値を読めませんでした」を出す。商品マスタは練習モード中も本番から読む（`getProdFirestore`・読むだけ。練習DBの products は片付けで消えるため。accounting.js と同じ）
+- 組み合わせ（`COMBOS`）の並びは変えない。保存済みの件数 `appConfig/simulator.counts` のキーが「区分_並び順」のため。キーには `COMBOS` の中の元の並び順（`buildGroups` が返す組み合わせの4つ目）を使うので、最大台数が減って途中の組み合わせが外れても後ろのキーはずれない。各区分が「1台〜最大台数」の全部とちょうど合うことはテストで確かめる（最大台数が変わったらテストが赤になる）
+- 会員報酬・寄付は正本が無い前提の数字なので入力のまま（保存も今までどおり）
+- 見張り: `scripts/test-simulator-model.mjs`（19件）・画面テスト「売上シミュレーター」（管理者。仕入値が商品マスタの値・前の保存値を使わない・保存で消える）・guard-ledger `simulator-price-single`（定価・上限・仕入の段の数字を simulator.js・simulator-model.js・simulator.html で探す）
+- 出すもの: Hosting admin だけ（Functions・rules は変えていない。products・appConfig の読み書きは今のルールのまま＝管理者）
+
 
 ## §C16 マニュアルに「よくある質問（伴走支援）」の節（2026-11-15・ブランチ `feat/support-faq`）
 

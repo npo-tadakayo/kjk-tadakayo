@@ -176,6 +176,25 @@ export async function seed() {
   return { docs: docs.length };
 }
 
+// 売上シミュレーターの確認用（2026-12-12 CRM改良 2-2c・決定24・25）。
+// ほかの画面の確認が全部終わってから入れる（出荷・請求の商品一覧などを変えないため。screens.test.mjs の runSimulator）。
+// 卸値の段は本番の商品マスタと同じ形。前に保存した仕入値（costBT・costUSB）は、画面が使わず、保存で消えることを見るためのもの
+export const SIM_PRODUCTS = {
+  // BT の 31台〜 は本番では 11〜30台 と同じ 7,050。段の選び違い（11〜30台を使う）を見分けるため、ここでは別の値にする
+  "cir415a-01": { name: "テスト用 BT", wholesale1: 7650, wholesale2_10: 7520, wholesale11_30: 7050, wholesale31: 7000 },
+  "cir315a-02": { name: "テスト用 USB（Type-A）", wholesale1: 3580, wholesale2_10: 3490, wholesale11_30: 3000, wholesale31: 2950 },
+};
+export const SIM_SAVED = { costBT: 9999, costUSB: 8888, reward: 10000, donation: 3000, counts: { houmon_4: 2, other_1: 1 } };
+export async function seedSimulator() {
+  assertLocal();
+  const base = `projects/${PROJECT}/databases/(default)/documents`;
+  const writes = [
+    ...Object.entries(SIM_PRODUCTS).map(([sku, d]) => ({ update: { name: `${base}/products/${sku}`, fields: fields(d) } })),
+    { update: { name: `${base}/appConfig/simulator`, fields: fields(SIM_SAVED) } },
+  ];
+  await req("POST", `http://${FS}/v1/${base}:commit`, { writes });
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   seed().then((r) => console.log(`seed: ${r.docs} 件を入れた（project=${PROJECT}）`))
     .catch((e) => { console.error(e.message); process.exit(1); });

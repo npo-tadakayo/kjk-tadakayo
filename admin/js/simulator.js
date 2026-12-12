@@ -2,8 +2,9 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { gateRole } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from "/js/fs.js";
-import { exclOfIncl } from "/js/money-rules.js"; // 税込→税抜は消費税の切り捨て（2026-12-12 2-2a。以前は四捨五入）
+import { getFirestore, getProdFirestore, doc, getDoc, setDoc, serverTimestamp, deleteField } from "/js/fs.js";
+// 料金・区分・1件の計算は simulator-model.js（2026-12-12 CRM改良 2-2c・ズレ一覧 M3・決定24・25）。税の計算もそちら（money-rules.js）
+import { buildGroups, caseFigures, costsFromProducts, priceNote, COST_SKU } from "/js/simulator-model.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -11,17 +12,10 @@ const db = getFirestore(app);
 function $(id){ return document.getElementById(id); }
 function toast(m){ const t=$("toast"); t.textContent=m; t.style.display="block"; clearTimeout(t._t); t._t=setTimeout(()=>t.style.display="none",2500); }
 
-// 定価（税込・固定）
-const LIST_BT = 14500, LIST_USB = 6500;
-// 区分とカードリーダー組み合わせ（[ラベル, BT台数, USB台数]）
-const GROUPS = [
-  { key:"houmon", label:"訪問・通所・短期滞在系（上限¥64,000・最大3台）", cap:64000, combos:[
-    ["USB×1",0,1],["BT×1",1,0],["USB×2",0,2],["BT×1+USB×1",1,1],["USB×3",0,3],["BT×2",2,0],["BT×1+USB×2",1,2],["BT×2+USB×1",2,1],["BT×3",3,0] ]},
-  { key:"kyojyu", label:"居住・入所系（上限¥55,000・最大2台）", cap:55000, combos:[
-    ["USB×1",0,1],["BT×1",1,0],["USB×2",0,2],["BT×1+USB×1",1,1],["BT×2",2,0] ]},
-  { key:"other", label:"その他（上限¥42,000・最大1台）", cap:42000, combos:[
-    ["USB×1",0,1],["BT×1",1,0] ]},
-];
+// 料金の正本（estimate-pricing.js を simulator.html で先に読み込む。window.EstimatePricing）
+const EP = window.EstimatePricing;
+// 区分とカードリーダー組み合わせ（上限・最大台数は料金の正本から。並び順は simulator-model.js の COMBOS）
+let GROUPS = [];
 const DONATIONS = [3000,4000,5000];
 let donation = 5000;
 
@@ -36,9 +30,9 @@ function renderRows(){
   let html = "";
   for(const g of GROUPS){
     html += `<tr class="sim-grp"><td colspan="6">${g.label}</td></tr>`;
-    g.combos.forEach((c,i)=>{
-      const id = rowId(g.key,i);
-      html += `<tr data-cap="${g.cap}" data-bt="${c[1]}" data-usb="${c[2]}">
+    g.combos.forEach((c)=>{
+      const id = rowId(g.key,c[3]); // 4つ目＝COMBOS の中の元の並び順（保存の件数のキー）
+      html += `<tr data-plan="${g.key}" data-bt="${c[1]}" data-usb="${c[2]}">
         <td>${c[0]}</td>
         <td><input class="form-control sim-num cnt" id="cnt_${id}" type="number" min="0" value="0"></td>
         <td class="rCR">¥0</td><td class="rBan">¥0</td><td class="rPer">¥0</td><td class="rYear">¥0</td>
@@ -54,19 +48,17 @@ function compute(){
   const costUSB = Number($("costUSB").value)||0;
   const reward = Number($("reward").value)||0;
   let count=0, crSalesT=0, banSalesT=0, salesT=0, crCostT=0, baseProfit=0; // baseProfit = 寄付抜き
-  $("rows").querySelectorAll("tr[data-cap]").forEach(tr=>{
-    const cap=Number(tr.dataset.cap), nBT=Number(tr.dataset.bt), nUSB=Number(tr.dataset.usb);
+  $("rows").querySelectorAll("tr[data-plan]").forEach(tr=>{
+    const nBT=Number(tr.dataset.bt), nUSB=Number(tr.dataset.usb);
     const q=Number(tr.querySelector(".cnt").value)||0;
-    const crSales = nBT*LIST_BT + nUSB*LIST_USB;       // 税込
-    const banSales = cap - crSales;                     // 税込
-    const crCost = nBT*costBT + nUSB*costUSB;            // 税別
-    const perBase = exclOfIncl(cap) - crCost - reward; // 寄付抜き純利益/件（税別）
+    // 売上は税込（見積もりと同じ computeAmounts）、仕入・純利益は税別
+    const { crSales, banSales, sales, crCost, perBase } = caseFigures(EP, tr.dataset.plan, nBT, nUSB, { costBT, costUSB, reward });
     const perProfit = perBase + donation;
     tr.querySelector(".rCR").textContent = yen(crSales);
     tr.querySelector(".rBan").textContent = yen(banSales);
     tr.querySelector(".rPer").textContent = yen(perProfit);
     tr.querySelector(".rYear").textContent = q?yen(perProfit*q):"–";
-    count+=q; crSalesT+=crSales*q; banSalesT+=banSales*q; salesT+=cap*q; crCostT+=crCost*q; baseProfit+=perBase*q;
+    count+=q; crSalesT+=crSales*q; banSalesT+=banSales*q; salesT+=sales*q; crCostT+=crCost*q; baseProfit+=perBase*q;
   });
   const rewardT = reward*count, donT = donation*count, profitT = baseProfit + donT;
   $("kCount").textContent = count.toLocaleString("ja-JP")+" 件";
@@ -94,11 +86,13 @@ function compute(){
 
 async function save(user){
   const counts={};
-  $("rows").querySelectorAll("tr[data-cap]").forEach((tr)=>{ const inp=tr.querySelector(".cnt"); counts[inp.id.replace("cnt_","")] = Number(inp.value)||0; });
+  $("rows").querySelectorAll("tr[data-plan]").forEach((tr)=>{ const inp=tr.querySelector(".cnt"); counts[inp.id.replace("cnt_","")] = Number(inp.value)||0; });
   try{
     await setDoc(doc(db,"appConfig","simulator"),{
       counts, donation,
-      costBT:Number($("costBT").value)||0, costUSB:Number($("costUSB").value)||0, reward:Number($("reward").value)||0,
+      reward:Number($("reward").value)||0,
+      // 仕入値は保存しない（いつも商品マスタから読む。決定24）。以前に保存した値は消す
+      costBT: deleteField(), costUSB: deleteField(),
       updatedAt: serverTimestamp(), updatedBy: user.email,
     },{merge:true});
     toast("件数を保存しました");
@@ -110,15 +104,30 @@ onAuthStateChanged(auth, async (user)=>{
   if(!(await gateRole(db,user,{adminOnly:true}))) return;
   $("userEmail").textContent = user.displayName || user.email;
   $("logoutBtn").addEventListener("click", ()=>signOut(auth).then(()=>location.href="/index.html"));
+  if(!EP){ $("loadingEl").querySelector(".card-body").textContent = "料金表（estimate-pricing.js）を読み込めませんでした。ページを開き直してください。"; return; }
+  GROUPS = buildGroups(EP);
+  $("priceNote").textContent = priceNote(EP);
   renderRows();
+  // 仕入値は商品マスタの卸値（31台〜の段）から（決定24・25）。読めなければ空欄のまま知らせる。
+  // 商品マスタは練習モード中も本番から読む（読むだけ。練習DBの products は片付けで消えるため。accounting.js と同じ）
+  try{
+    const products = {};
+    const prodDb = getProdFirestore(app);
+    for(const sku of Object.values(COST_SKU)){
+      const ps = await getDoc(doc(prodDb,"products",sku));
+      if(ps.exists()) products[sku] = ps.data();
+    }
+    const c = costsFromProducts(products);
+    if(c.bt!=null) $("costBT").value = c.bt;
+    if(c.usb!=null) $("costUSB").value = c.usb;
+    if(c.bt==null || c.usb==null) $("costWarn").style.display = "block";
+  }catch(_){ $("costWarn").style.display = "block"; }
   // 保存済みデータの読み込み
   try{
     const snap = await getDoc(doc(db,"appConfig","simulator"));
     if(snap.exists()){
       const s=snap.data();
       if(typeof s.donation==="number" && DONATIONS.includes(s.donation)) donation=s.donation;
-      if(s.costBT!=null) $("costBT").value=s.costBT;
-      if(s.costUSB!=null) $("costUSB").value=s.costUSB;
       if(s.reward!=null) $("reward").value=s.reward;
       if(s.counts){ for(const [k,v] of Object.entries(s.counts)){ const inp=$("cnt_"+k); if(inp) inp.value=v; } }
     }
