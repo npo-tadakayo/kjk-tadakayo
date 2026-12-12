@@ -15,7 +15,7 @@ import { deliveryModeOf, canPickup, shipStatusOf, senderForLabel, warehouseActio
 // 発送の5段（2026-11-12）。本物は functions/ship-steps.js（判定は同じ ship-steps-rules）
 import { stepOf, finalConfirmOn, requestMissing, requestMissingText, validateAccept, acceptPatchOf, canAccept, canComplete,
   completeBlockedText, sortByDesired, PACK_TYPES, packTypeOf, readerQty, ACCEPT_DECISIONS, isNewFlow } from "/js/ship-steps-rules.js";
-import { validatePatch, resolveKeep, buildAliases, checkMerge, pickRestorable, canRestoreTo } from "/js/office-merge.js";
+import { validatePatch, resolveKeep, buildAliases, checkMerge, pickRestorable, canRestoreTo, shipmentSyncPlan, shipmentSyncActivity, shipmentSyncActivityId } from "/js/office-merge.js";
 import { TRAINER_PRACTICE_STUBS } from "/js/practice-stubs-trainer.js"; // トレーナー認定の代役（2026-11-12・別ファイル）
 // 承諾書のサイン＝発注（2026-11-12）。判定は本番（functions/accept-rules.js）の写し、条文は現行の版（functions/consent-document.js と同じ）
 import { orderByConsentOn, checkOrderConsent, checkOrderReconsent, buildOrderConsentRecord, orderConsentStaleAfterRevise, reviseConsentStale,
@@ -106,6 +106,46 @@ function oErr(code, msg) { const e = new Error(msg); e.code = code; return e; }
 async function idsByOffice(coll, officeId) {
   const s = await getDocs(query(collection(db(), coll), where("officeId", "==", officeId)));
   return s.docs.map((d) => d.id);
+}
+// 事業所を直したとき、まだ出していない出荷の届け先の写しも直す（本物は functions/index.js の syncOfficeShipments・2-2d・N6・決定26・27）。
+// 下書きは書き換えて対応記録、依頼済みは書かずに対応記録で知らせる。出荷ごとに読み直して判定する
+async function syncOfficeShipmentsPractice(officeId, before, after) {
+  const out = { updated: [], toCheck: [] };
+  const ts = before.updatedAt;
+  const stamp = ts && typeof ts.toMillis === "function" ? String(ts.toMillis()) : String(ts || "");
+  const changed = OFFICE_EDIT_FIELDS.some((k) => String(before[k] || "").trim() !== String(after[k] || "").trim());
+  if (!changed) return out;
+  const docs = new Map();
+  const caseIds = await idsByOffice("cases", officeId);
+  for (let i = 0; i < caseIds.length; i += 30) {
+    const s = await getDocs(query(collection(db(), "shipments"), where("caseId", "in", caseIds.slice(i, i + 30))));
+    s.docs.forEach((d) => docs.set(d.id, d));
+  }
+  (await getDocs(query(collection(db(), "shipments"), where("officeId", "==", officeId)))).docs.forEach((d) => docs.set(d.id, d));
+  const u = me();
+  for (const d of docs.values()) {
+    if (shipmentSyncPlan(before, after, d.data()).action === "none") continue;
+    const done = await runTransaction(db(), async (tx) => {
+      const cur = await tx.get(d.ref);
+      if (!cur.exists()) return null;
+      const sd = cur.data(), plan = shipmentSyncPlan(before, after, sd);
+      if (plan.action === "none") return null;
+      const actRef = doc(db(), "activities", shipmentSyncActivityId(cur.id, plan, stamp));
+      const already = (await tx.get(actRef)).exists(); // 読みは書きより前に
+      if (plan.action === "update") tx.update(d.ref, { ...plan.patch, updatedAt: serverTimestamp(), updatedBy: u.email });
+      const t = shipmentSyncActivity(sd.soNumber, plan, u.name);
+      if (sd.caseId && !already) {
+        tx.set(actRef, {
+          caseId: sd.caseId, type: "memo", occurredAt: serverTimestamp(), userId: u.uid, userName: u.name,
+          subject: t.subject, body: t.body, attachmentUrls: [],
+        });
+      }
+      return { action: plan.action, no: sd.soNumber || cur.id };
+    });
+    if (done) (done.action === "update" ? out.updated : out.toCheck).push(done.no);
+  }
+  out.updated.sort(); out.toCheck.sort();
+  return out;
 }
 /** 案件の対応記録（本番と同じ文面。type は memo） */
 function officeActivity(batch, caseId, subject, body) {
@@ -1265,12 +1305,14 @@ export const PRACTICE_STUBS = {
         }
         casesUpdated = targets.length;
       }
+      const ships = await syncOfficeShipmentsPractice(officeId, o, { ...o, ...p }); // 出荷の届け先の写し（2-2d）
       const upd = { ...p, updatedAt: serverTimestamp(), updatedBy: u.email };
       if (nameChanged) upd.aliases = buildAliases({ aliases: o.aliases, officeName: oldName }, {}, newName);
       if ("address" in p && p.address !== String(o.address || "").trim()) Object.assign(upd, splitOfficeAddress(p.address));
       await updateDoc(ref, { ...upd, opLock: deleteField() });
-      showPracticeNotice(`事業所を直しました（案件 ${casesUpdated} 件の表示名も更新）`);
-      return { ok: true, casesUpdated };
+      const parts = [casesUpdated ? `案件 ${casesUpdated} 件の表示名` : "", ships.updated.length ? `下書きの出荷 ${ships.updated.length} 件の届け先` : ""].filter(Boolean);
+      showPracticeNotice(parts.length ? `事業所を直しました（${parts.join("・")}も更新）` : "事業所を直しました");
+      return { ok: true, casesUpdated, shipmentsUpdated: ships.updated, shipmentsToCheck: ships.toCheck };
     } finally {
       await unlockOffices([officeId], lockId);
     }

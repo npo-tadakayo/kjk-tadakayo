@@ -216,9 +216,12 @@ function editPatch() {
 function updateEditNotice() {
   $("efError").style.display = "none"; // 入力し直したら前のエラーは消す
   const p = editPatch(), n = cases.filter((c) => c.officeId === editId).length, el = $("efNotice");
-  const show = ("officeName" in p || "corpName" in p) && n > 0;
-  el.style.display = show ? "block" : "none";
-  el.textContent = show ? `この事業所の案件 ${n} 件の表示名も変わります` : "";
+  const lines = [];
+  if (("officeName" in p || "corpName" in p) && n > 0) lines.push(`この事業所の案件 ${n} 件の表示名も変わります`);
+  // 2-2d（N6・決定26・27）: 出荷の届け先は、直す前の事業所の値と同じ項目だけ一緒に直る（依頼済みは直さず知らせる）
+  if (Object.keys(p).length && n > 0) lines.push("まだ出荷を依頼していない出荷があれば、届け先のうち直す前の事業所と同じ項目も一緒に直ります（依頼済み・請求書を送ったものは直さず、保存のあとでお知らせします）");
+  el.style.display = lines.length ? "block" : "none";
+  el.textContent = lines.join("。");
 }
 async function saveEdit() {
   const patch = editPatch();
@@ -229,8 +232,17 @@ async function saveEdit() {
   try {
     const r = await updateOfficeFn({ officeId: editId, patch: v.patch });
     setModal("editModal", false);
-    const n = r.data && r.data.casesUpdated;
-    toast(n ? `事業所を直しました（案件 ${n} 件の表示名も更新）` : "事業所を直しました");
+    const d = r.data || {}, n = d.casesUpdated, shipped = (d.shipmentsUpdated || []).length;
+    const parts = [n ? `案件 ${n} 件の表示名` : "", shipped ? `下書きの出荷 ${shipped} 件の届け先` : ""].filter(Boolean);
+    toast(parts.length ? `事業所を直しました（${parts.join("・")}も更新）` : "事業所を直しました");
+    // 依頼済みの出荷（倉庫が直す前の内容で準備している・決定26）と、請求書・領収証を送った下書き（発行した書類の宛名は
+    // 変えない）は、届け先を自動では直さない。直し方を知らせる
+    const toCheck = d.shipmentsToCheck || [];
+    if (toCheck.length) {
+      alert(`事業所を直しました。\n\n次の出荷は、届け先を自動では直していません（出荷を依頼済み、または請求書・領収証を送付済みのため）:\n${toCheck.join("・")}\n\n`
+        + "届け先を直すときは、出荷・請求の「送付先・数量を直す」で直してください。出荷を依頼済みのものは、直したあとで出荷指示を再送してください。\n"
+        + "（案件にひも付いている出荷は、案件の対応記録にも残しました）");
+    }
   } catch (e) { $("efError").textContent = plainField(errText(e)); $("efError").style.display = "block"; }
   finally { btn.disabled = false; }
 }

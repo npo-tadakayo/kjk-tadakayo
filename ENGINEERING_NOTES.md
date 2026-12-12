@@ -1002,6 +1002,17 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - 見張り: `scripts/test-simulator-model.mjs`（19件）・画面テスト「売上シミュレーター」（管理者。仕入値が商品マスタの値・前の保存値を使わない・保存で消える）・guard-ledger `simulator-price-single`（定価・上限・仕入の段の数字を simulator.js・simulator-model.js・simulator.html で探す）
 - 出すもの: Hosting admin だけ（Functions・rules は変えていない。products・appConfig の読み書きは今のルールのまま＝管理者）
 
+**2026-12-12 事業所を直したら、まだ出していない出荷の届け先の写しも直す（CRM改良 2-2d・ズレ一覧 N6・決め事台帳 D-SHIP-10・計画書の決定26・27）**
+- 出荷の届け先（`company`・`officeName`・`postal`・`address`・`contactName`・`phone`）は申し込みのときの届け先の写し（`functions/accept-flow.js` の `shipmentFieldsFromAccept`）。事業所の編集（`updateOffice`）は事業所と案件の名前の写しだけを直し、出荷は直していなかった（11/4 に約束した #13）
+- 判定は `admin/js/office-merge.js` の `shipmentSyncPlan(before, after, ship)`（純粋関数・`functions/office-merge.mjs` は写し）。事業所の項目 → 出荷の項目は officeName→officeName・corpName→company・postalCode→postal・address→address・phone→phone（`contactName` は事業所に無いので対象外）。直すのは「出荷の値が直す前の事業所の値と同じ（`normName`・数字だけ・住所は `normAddr` にハイフンの仲間 ‐‑‒–—―−ー を「-」にそろえて比べる）」かつ「事業所の値が変わった」項目だけ。**郵便番号と住所は1組**（どちらかに値があって写しでなければ、両方触らない＝ちぐはぐな宛名を作らない）。出荷の空は埋めない・事業所で空にした項目は出荷から消さない・書き方だけの直し（そろえると同じ）は直さない
+- 状態ごと: `draft` → 書き換えて対応記録（「出荷 SH-… の届け先を直しました」・`updatedBy` は直した人のメール）。`requested` → 書かずに対応記録（「⚠ 出荷 SH-… の届け先は直す前のままです」）と保存後の画面の alert で知らせる（決定26。倉庫は直す前の出荷指示で準備しているため、「送付先・数量を直す」で直して再送してもらう＝確認済みの解除と再送の確認がそこにある）。`draft` でも請求書・領収証を送った印（`invoiceMailedAt`・`receiptMailedAt`・`receiptIssuedAt`）がある出荷は、書かずに知らせる（`why:"issued"`。請求書は出荷の届け先から描き直すため、送った書類と宛名が食い違わないように）。`shipped` 以降・`canceled`・状態なし（発送済み扱い）は触らない。対応記録の文面は `shipmentSyncActivity`（本物と代役で同じ）
+- 探し方（`functions/index.js` の `syncOfficeShipments`・updateOffice から）: 出荷はほとんど `officeId` を持たない（本番の未出荷166件中162件）ので、事業所の案件（`cases.officeId`）から `caseId` で30件ずつ `in` で探し、`officeId` で直接指す出荷も足す。状態はメモリで判定（`in` を2つ重ねない）。出荷ごとにトランザクションで読み直して判定する（読んだあとに依頼済みへ進んだ出荷を下書きとして書き換えない）。事業所を書く前に行うので、途中で落ちても呼び直せば続く。直した下書きは写しでなくなるので二度目は触らない。知らせの対応記録は文書 ID を `shipmentSyncActivityId`（出荷・直す前の事業所の `updatedAt`・変更内容から決める）にして、トランザクションの中で先に読み、あれば書かない（呼び直しでも1件）。呼び直しの戻り値には、前の呼び出しで直した下書きは出ない
+- 戻り値に `shipmentsUpdated`・`shipmentsToCheck`（出荷番号）を足した。画面（`offices.js`）はトーストに下書きの出荷の件数、依頼済みがあれば alert で出荷番号と直し方。編集の注意文にも「下書きの出荷の届け先も…一緒に直ります（依頼済みは直しません）」を足した。練習モードは `practice-stubs.js` の `syncOfficeShipmentsPractice` が同じ動き
+- 事業所の統合（`mergeOffices`）では出荷の届け先は直さない（範囲外。消える側の出荷は officeId だけ付け替わる）
+- 本番に出した時点では、既存の出荷は変えない。12/12 の読み取り（件数だけ）で、事業所を直したあとも直す前の住所のままの依頼済みが2件（SH-2026-0452・SH-2026-0134）。依頼済みなので、この変更が入っていても自動では直らない → 次田さんに確認を依頼
+- 見張り: `scripts/test-office-merge.mjs`（shipmentSyncPlan・shipmentSyncActivity）・`test-office-merge-emu.mjs` の節13（21件。請求書を送った下書き・郵便番号と住所の組・ハイフン違い・31件目以降の案件・呼び直しで知らせが二重にならない、を含む。呼び出しを外すと14件中9件が赤）・`test-office-ui.mjs`・`test-functions-wiring.mjs`・guard-ledger `office-ship-sync`
+- 出すもの: Functions `updateOffice`（名前で指定）・Hosting admin（office-merge.js・offices.js・practice-stubs.js）。ルールは変えていない（Functions は Admin SDK で書く）
+
 
 ## §C16 マニュアルに「よくある質問（伴走支援）」の節（2026-11-15・ブランチ `feat/support-faq`）
 

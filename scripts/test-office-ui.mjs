@@ -44,4 +44,9 @@ ok(js.includes("にもとからある案件"), "統合の確認に、残す側�
 ok(/mergeLog/.test(stubs) && !/mergedRefs|mergedCaseSnapshots/.test(stubs.replace(/\/\/.*$/gm, "")), "代役が mergeLog 方式でない");
 ok(/opLock/.test(stubs) && /ほかの人がこの事業所を更新中です/.test(stubs), "代役に作業中の印が無い");
 ok(/canRestoreTo/.test(stubs) && /toCasesRenamed/.test(stubs), "代役が to の案件・canRestoreTo に対応していない");
+// 2-2d（N6・決定26・27）: 事業所を直したら下書きの出荷の届け先も直し、依頼済みは知らせる
+ok(/shipmentsToCheck/.test(js) && js.includes("送付先・数量を直す") && js.includes("再送"), "依頼済みの出荷を知らせていない");
+ok(/shipmentsUpdated/.test(js), "直した出荷の件数を出していない");
+ok(js.includes("下書きの出荷"), "編集前の注意に出荷のことが無い");
+ok(/shipmentSyncPlan/.test(stubs) && /shipmentsToCheck/.test(stubs), "代役が出荷の届け先を直していない");
 console.log(`test-office-ui: ${n} checks passed`);
