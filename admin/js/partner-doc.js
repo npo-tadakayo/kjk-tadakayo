@@ -1,5 +1,12 @@
 // 認定事業者向け書類（協定書・説明資料）のHTML生成。タダカヨ ブランドカラー（赤系）。
 // html2pdf で PDF 化される前提（partner-admin.js から呼ぶ）。
+// 説明資料（募集のご案内）の金額は直書きしない（2026-12-12 CRM改良 2-2e・ズレ一覧 N10・計画書の決定28）。
+//   ・助成金の上限・最大台数・区分名・伴走支援費 … 料金の正本 estimate-pricing.js（画面では window.EstimatePricing）
+//   ・卸価格 … 料金・送料設定（appConfig.settings.partnerPricing・税別・[1台, 2〜10台, 11〜30台, 31台〜]）
+//   ・粗利 … 上の2つから計算（briefingPricing）。テスト: scripts/test-partner-doc.mjs
+import { yen } from "./money-format.js";
+import { exclOfIncl } from "./money-rules.js";
+import { partnerTierIndex } from "./supply-pricing.js";
 
 const RED = "#E33535", DARK = "#c02828", LIGHT = "#FFE4EC", INK = "#1a1a1a", MUTED = "#555";
 function esc(s){ return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
@@ -72,9 +79,79 @@ export function agreementHTML(p, s = {}){
     </div></div>`;
 }
 
+// ---- 説明資料の金額（純粋関数。Firebase と画面に触れない） ----
+// 区分の並び（上から）と、卸価格の段の名前（partnerPricing の並びと同じ）
+const BRIEF_PLAN_ORDER = ["houmon", "kyojyu", "other"];
+const PARTNER_TIERS = ["1台", "2〜10台", "11〜30台", "31台〜"];
+// 卸価格の表に出す品番（品番は料金の正本の SKU から。名前は表示用）
+function wholesaleProducts(EP){
+  return [[EP.SKU.BT, "CIR415A（Bluetooth）"], [EP.SKU.USB_A, "CIR315A（USB Type-A）"], [EP.SKU.USB_C, "CIR315A（USB Type-C）"]];
+}
+// 設定の卸価格（4つの段）。数か数字の文字で、1円以上の整数のときだけ読めた扱い（true・小数・0・欠けは読めない）
+function tierPrices(settings, sku){
+  const a = settings && settings.partnerPricing && settings.partnerPricing[sku];
+  if (!Array.isArray(a) || a.length < PARTNER_TIERS.length) return null;
+  const raw = a.slice(0, PARTNER_TIERS.length);
+  if (!raw.every((x) => typeof x === "number" || (typeof x === "string" && x.trim() !== ""))) return null;
+  const v = raw.map(Number);
+  return v.every((x) => Number.isInteger(x) && x > 0) ? v : null;
+}
+
+// 説明資料に載せる金額一式。卸価格が1つでも読めなければ ok:false（間違った数字の資料を作らない）。
+// 粗利（税別）＝ 見積もりと同じ computeAmounts の売上（上限ぴったり・税込）を税別にした額
+//               − 卸価格（USB は Type-A）。段は、出荷の単価（supply.js の partnerPriceFor）と同じく
+//               品番ごとの台数で決める（その件の BT・USB をそれぞれ1回で注文した場合）
+export function briefingPricing(EP, settings){
+  const plans = BRIEF_PLAN_ORDER.map((key) => ({ key, label: EP.PLANS[key].label, limit: EP.PLANS[key].limit, maxQty: EP.PLANS[key].maxQty }));
+  const fees = Object.keys(EP.ACCOMPANY_FEE).map(Number).sort((a, b) => a - b).map((n) => [n, EP.ACCOMPANY_FEE[n]]);
+  const wholesale = wholesaleProducts(EP).map(([sku, label]) => ({ sku, label, prices: tierPrices(settings, sku) }));
+  const lost = wholesale.filter((w) => !w.prices);
+  const missing = lost.map((w) => w.sku), missingLabels = lost.map((w) => w.label);
+  if (missing.length) return { ok: false, missing, missingLabels, plans, fees, tiers: PARTNER_TIERS, wholesale, profit: null };
+  const price = Object.fromEntries(wholesale.map((w) => [w.sku, w.prices]));
+  const profit = plans.map((p) => {
+    const gp = [];
+    for (let bt = 0; bt <= p.maxQty; bt++) for (let usb = 0; bt + usb <= p.maxQty; usb++) {
+      if (!(bt + usb)) continue;
+      const sales = exclOfIncl(EP.computeAmounts(p.key, bt, usb, 0, 0).subsidyPartTotal);
+      const cost = bt * price[EP.SKU.BT][partnerTierIndex(bt)] + usb * price[EP.SKU.USB_A][partnerTierIndex(usb)];
+      gp.push(sales - cost);
+    }
+    return gp.length
+      ? { key: p.key, label: p.label, min: Math.min(...gp), max: Math.max(...gp) }
+      : { key: p.key, label: p.label, min: null, max: null };
+  });
+  return { ok: true, missing: [], missingLabels: [], plans, fees, tiers: PARTNER_TIERS, wholesale, profit };
+}
+
+// 粗利の目安の文字（千円未満は0に向けて切り捨て。1e3 ＝ 千円）
+function profitText(x){
+  if (x.min === null) return "—";
+  const lo = Math.trunc(x.min / 1e3) * 1e3, hi = Math.trunc(x.max / 1e3) * 1e3;
+  return lo === hi ? `約 ${yen(lo)}` : `約 ${yen(lo)}〜${yen(hi)}`;
+}
+
 // ---- 説明資料（配布用ドキュメント） ----
-export function briefingHTML(p, s = {}){
+// EP: 料金の正本（画面では window.EstimatePricing）。s: appConfig/settings
+export function briefingHTML(p, s = {}, EP = globalThis.EstimatePricing){
   const to = p.company ? `${esc(p.company)} 御中` : "";
+  const warn = (m) => `<p style="color:${DARK};font-weight:600">${esc(m)}</p>`;
+  const pr = EP ? briefingPricing(EP, s) : null;
+  const subsidyTable = pr
+    ? `<table><tr><th>区分</th><th>助成上限(税込)</th><th>最大台数</th></tr>
+        ${pr.plans.map((x) => `<tr><td>${esc(x.label)}</td><td>${yen(x.limit)}</td><td>${x.maxQty}台</td></tr>`).join("\n        ")}</table>`
+    : warn("料金の正本（estimate-pricing.js）を読み込めなかったため、金額を表示できません。");
+  const feeText = pr ? pr.fees.map(([n, f]) => `${n}台${yen(f)}`).join("／") : "";
+  const profitBlock = !pr
+    ? warn("料金の正本（estimate-pricing.js）を読み込めなかったため、金額を表示できません。")
+    : !pr.ok
+      ? warn(`料金・送料設定の卸価格（${pr.missingLabels.join("・")}）を読めなかったため、粗利と卸価格を表示できません。`)
+      : `<table><tr><th>区分</th><th>1件あたりの粗利（目安・税別）</th></tr>
+        ${pr.profit.map((x) => `<tr><td>${esc(x.label)}</td><td>${profitText(x)}</td></tr>`).join("\n        ")}</table>
+      <p class="muted">粗利は、助成金の上限に収めた売上（税別）から、その件のカードリーダーの卸価格を引いた目安です（USB は Type-A で計算・送料は含みません）。伴走支援費（税込）：${feeText}。任意でタダカヨへ寄付（活動支援）。</p>
+      <h3>カードリーダーの卸価格（タダカヨからの仕入れ・税別・品番ごとに1回の注文の台数で決まります）</h3>
+      <table><tr><th>品番</th>${pr.tiers.map((x) => `<th>${x}</th>`).join("")}</tr>
+        ${pr.wholesale.map((w) => `<tr><td>${esc(w.label)}</td>${w.prices.map((v) => `<td>${yen(v)}</td>`).join("")}</tr>`).join("\n        ")}</table>`;
   return `${styleBlock()}<div class="doc">
     <div class="band"><div class="host">${HOST.name} ／ ${HOST.biz}</div><h1>介護情報基盤 伴走支援パートナー（認定事業者）募集のご案内</h1></div>
     <div class="inner">
@@ -94,21 +171,14 @@ export function briefingHTML(p, s = {}){
       <p>導入・助成金申請・実利用まで伴走。カードリーダー＋初期設定・操作研修・申請支援まで“まるごと”。<b>エンド事業所の自己負担は¥0</b>（補助金上限ぴったり方式）。</p>
 
       <h2>5. 助成金の仕組み</h2>
-      <table><tr><th>区分</th><th>助成上限(税込)</th><th>最大台数</th></tr>
-        <tr><td>訪問・通所・短期滞在系</td><td>¥64,000</td><td>3台</td></tr>
-        <tr><td>居住・入所系</td><td>¥55,000</td><td>2台</td></tr>
-        <tr><td>その他</td><td>¥42,000</td><td>1台</td></tr></table>
+      ${subsidyTable}
       <p class="muted">カードリーダー購入費＋接続サポート費が対象。後払い（買って・つないでから申請）。</p>
 
       <h2>6. 認定事業者の役割</h2>
       <p>地域の介護事業所に案内し、カードリーダー提供＋伴走支援（初期設定・研修・申請支援）を行います。研修・マニュアル・申請テンプレ・問い合わせ対応はタダカヨが支えます。</p>
 
       <h2>7. 収益モデル（1件あたりの粗利・自社で伴走の場合）</h2>
-      <table><tr><th>区分</th><th>1件あたりの粗利（目安）</th></tr>
-        <tr><td>訪問・通所系</td><td>約 ¥34,000〜¥54,000</td></tr>
-        <tr><td>居住・入所系</td><td>約 ¥34,000〜¥46,000</td></tr>
-        <tr><td>その他</td><td>約 ¥30,000〜¥34,000</td></tr></table>
-      <p class="muted">カードリーダー卸価格は AB Circle 仕入と同額（パススルー）：USB 約¥3,490／BT 約¥7,520（数量帯で変動・税別）。伴走支援費：1台¥60,000／2台¥55,000／3台¥50,000。任意でタダカヨへ寄付（活動支援）。</p>
+      ${profitBlock}
 
       <h2>8. 認定までの流れ</h2>
       <p>① お申し込み → ② 面談 → ③ 研修受講＋確認テスト → ④ 協定書の締結 → ⑤ 認定証・発注アカウント発行 → ⑥ 活動開始</p>
