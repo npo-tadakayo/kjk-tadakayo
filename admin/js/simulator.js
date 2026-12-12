@@ -2,6 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { gateRole } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from "/js/fs.js";
+import { exclOfIncl } from "/js/money-rules.js"; // 税込→税抜は消費税の切り捨て（2026-12-12 2-2a。以前は四捨五入）
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -59,7 +60,7 @@ function compute(){
     const crSales = nBT*LIST_BT + nUSB*LIST_USB;       // 税込
     const banSales = cap - crSales;                     // 税込
     const crCost = nBT*costBT + nUSB*costUSB;            // 税別
-    const perBase = Math.round(cap/1.1) - crCost - reward; // 寄付抜き純利益/件（税別）
+    const perBase = exclOfIncl(cap) - crCost - reward; // 寄付抜き純利益/件（税別）
     const perProfit = perBase + donation;
     tr.querySelector(".rCR").textContent = yen(crSales);
     tr.querySelector(".rBan").textContent = yen(banSales);

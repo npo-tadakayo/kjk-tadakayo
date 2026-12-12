@@ -12,6 +12,7 @@ import {
 import { priceIsTaxIncluded, itemPurposeNote, invoiceTotals } from "../admin/js/invoice-doc.js";
 import Pricing from "../admin/js/estimate-pricing.js";
 import { displaySupportFeeName, SUPPORT_FEE_LABEL } from "../admin/js/support-fee-names.js";
+import { inclOfExcl } from "../admin/js/money-rules.js";
 
 let n = 0;
 const t = (fn) => { fn(); n++; };
@@ -30,9 +31,11 @@ function OLD_rowsInit(s) {
       note, qty, price };
   });
   // 送料の行だけは 2026-11-12 に是正した（事業所向け＝単価が税込の領収証では、税抜で保存した送料を税込に直す。
-  //   直し方は請求書の invoiceTotals と同じ Math.round(×1.1)）。それ以外は共通化の前と1円も変わらないことを見る
+  //   直し方は請求書の invoiceTotals と同じ）。それ以外は共通化の前と1円も変わらないことを見る
+  //   2026-12-12 2-2a（決定21・N4）: 税込への直し方を四捨五入 Math.round(×1.1) から切り捨て（money-rules.js の inclOfExcl）に変えた。
+  //   本番に事業所向けで送料のある出荷は0件（12/12 読み取り）なので、発行済みの領収証は変わらない
   if (Number(s.shippingFee) > 0) rowsInit.push({ kind: "X", name: s.shippingLabel || "送料", qty: 1,
-    price: priceIsTaxIncluded(s) ? Math.round(Number(s.shippingFee) * 1.1) : Number(s.shippingFee) });
+    price: priceIsTaxIncluded(s) ? inclOfExcl(Number(s.shippingFee)) : Number(s.shippingFee) });
   return rowsInit;
 }
 // wireReceiptEditor の recompute（DOM を外して、表示する aIncl・bIncl・xIncl・abIncl・rcptGrand と税抜・税額だけ取り出したもの）

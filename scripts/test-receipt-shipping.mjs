@@ -40,19 +40,21 @@ function receiptOf(s, paid) {
 }
 
 // ===== ① 明細合計＝請求書の合計 =====
-t("事業所向け・送料あり（ゆうパック 税抜745円）", () => {
-  const s = office({ shippingFee: 745, shippingLabel: "送料（ゆうパック 60サイズ・近畿）" });
+// 2026-12-12 2-2a（決定18・21）: 送料欄は「税込−切り捨てた消費税」（820円→746円・600円→546円）、税込へは「税抜＋切り捨てた消費税」で戻す。
+//   以前の四捨五入で保存した値（745円・545円）は、事業所向けでは本番に0件（12/12 読み取り）
+t("事業所向け・送料あり（ゆうパック 税込820円→税抜746円で保存）", () => {
+  const s = office({ shippingFee: 746, shippingLabel: "送料（ゆうパック 60サイズ・近畿）" });
   const r = receiptOf(s, 64820);
   const x = r.rows.find((row) => row.kind === "X");
-  assert.equal(x.price, 820);                     // 税抜745円 → 税込820円（請求書の送料の行と同じ）
+  assert.equal(x.price, 820);                     // 税抜746円 → 税込820円（請求書の送料の行と同じ）
   assert.equal(x.price, invoiceTotals(s).shipIncl);
   assert.equal(r.u.X, 820);
   assert.equal(r.itemsTotal, 64820);
   assert.equal(r.itemsTotal, invoiceTotals(s).total);
   assert.equal(r.autoAmount, r.itemsTotal);       // 領収金額＝明細合計＝請求額（差の注記が出ない）
 });
-t("事業所向け・送料あり（レターパック 税込600円→税抜545円で保存）", () => {
-  const s = office({ shippingFee: 545 });
+t("事業所向け・送料あり（レターパック 税込600円→税抜546円で保存）", () => {
+  const s = office({ shippingFee: 546 });
   const r = receiptOf(s, 64600);
   assert.equal(r.u.X, 600);                       // 実費の600円に戻る
   assert.equal(r.itemsTotal, invoiceTotals(s).total);
@@ -98,7 +100,7 @@ t("乱数 1,000 件（10円単位の単価）", () => {
 
 // ===== ② 過入金の充当あり =====
 t("事業所向け・送料あり・過入金の充当 3,000円", () => {
-  const s = office({ shippingFee: 745, creditApplied: 3000 });
+  const s = office({ shippingFee: 746, creditApplied: 3000 }); // 税込820円の送料（2-2a で切り捨て＝746円）
   const r = receiptOf(s, 61820);                  // 充当後の請求額だけ振り込まれた
   assert.equal(r.billable, 61820);
   assert.equal(r.autoAmount, 61820);
@@ -115,19 +117,19 @@ t("認定事業者向け・送料あり・過入金の充当 2,000円", () => {
 
 // ===== ③ A・B は送料で変わらない =====
 t("A・B は送料の有無で同じ", () => {
-  const a = receiptOf(office({ shippingFee: 0 }), 0).u, b = receiptOf(office({ shippingFee: 745 }), 0).u;
+  const a = receiptOf(office({ shippingFee: 0 }), 0).u, b = receiptOf(office({ shippingFee: 746 }), 0).u;
   assert.equal(a.A, b.A); assert.equal(a.B, b.B);
   assert.equal(b.A + b.B, 64000);
 });
 
 // ===== ④ 記録済みの領収証の注意 =====
-t("是正前に記録した領収証（送料 ¥745 が税込の列）だけ注意を出す", () => {
-  const s = office({ shippingFee: 745 });
-  const oldRows = [{ kind: "A", qty: 1, price: 14500 }, { kind: "B", qty: 1, price: 49500 }, { kind: "X", name: "送料", qty: 1, price: 745 }];
+t("是正前に記録した領収証（送料の税抜 ¥746 が税込の列）だけ注意を出す", () => {
+  const s = office({ shippingFee: 746 });
+  const oldRows = [{ kind: "A", qty: 1, price: 14500 }, { kind: "B", qty: 1, price: 49500 }, { kind: "X", name: "送料", qty: 1, price: 746 }];
   const w = receiptShippingWarning(oldRows, s);
   assert.ok(w);
-  assert.equal(w.actual, 745); assert.equal(w.expected, 820);
-  assert.match(w.body, /¥745/); assert.match(w.body, /¥820/);
+  assert.equal(w.actual, 746); assert.equal(w.expected, 820);
+  assert.match(w.body, /¥746/); assert.match(w.body, /¥820/);
   // 直した明細・新しい初期明細では出さない
   assert.equal(receiptShippingWarning(receiptRowsFromShipment(s), s), null);
   assert.equal(receiptShippingWarning([...oldRows.slice(0, 2), { kind: "X", qty: 1, price: 820 }], s), null);

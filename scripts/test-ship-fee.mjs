@@ -55,10 +55,10 @@ t("② 事業所向け: レターパック・ゆうパックを選んでも送�
 });
 
 t("③ 認定事業者向け: 今までどおり（料金表の税込を税抜にして入れる）", () => {
-  assert.equal(taxExclOf(600), 545);
+  assert.equal(taxExclOf(600), 546); // 消費税は切り捨て（2026-12-12 2-2a・決定18。以前の四捨五入では545円で、請求が599円になっていた）
   assert.equal(taxExclOf(1100), 1000);
   assert.deepEqual(autoShipFee({ office: false, method: "letterpack", packs: 1, letterpackFee: LP }),
-    { fee: 545, label: "送料（レターパック 1通）" });
+    { fee: 546, label: "送料（レターパック 1通）" });
   assert.deepEqual(autoShipFee({ office: false, method: "letterpack", packs: 2, letterpackFee: LP }),
     { fee: taxExclOf(1200), label: "送料（レターパック 2通）" });
   assert.deepEqual(autoShipFee({ office: false, method: "yupack", yupackSize: "60", yupackRegion: "近畿", yupackFee: YU }),
@@ -107,7 +107,7 @@ t("⑦ supply.js / supply.html の配線", () => {
   // 自動入力は autoShipFee に任せる（請求先は修正中の出荷 or 画面の出荷種別から）
   const rf = sup.slice(sup.indexOf("function recalcShipFee"), sup.indexOf("function taxInclusiveShipFees"));
   assert.match(rf, /autoShipFee\(\{ office: shipModalBillsOffice\(\), method,/);
-  assert.doesNotMatch(rf, /taxExcl\(/); // 料金表の金額を直に入れる箇所が残っていない
+  assert.doesNotMatch(rf, /\b(taxExcl|exclOfIncl|taxExclOf)\(/); // 料金表の金額を直に入れる箇所が残っていない（2-2a で名前が exclOfIncl に変わったので両方見る）
   const mb = sup.slice(sup.indexOf("function shipModalBillsOffice"), sup.indexOf("function recalcShipFee"));
   assert.match(mb, /editingShip \|\|/);
   assert.match(mb, /return billsOffice\(basis\);/);
@@ -122,7 +122,7 @@ t("⑦ supply.js / supply.html の配線", () => {
   assert.match(rq, /const lpOffice = billsOffice\(s\);/);
   assert.match(rq, /\(feeRestored \? `。\$\{lpBack\.doneText\}` : ""\)/);
   // 認定事業者の受注から作る直送の出荷は今までどおりレターパックの送料
-  assert.match(sup, /shipType:"dropship", partnerEmail:o\.partnerEmail\|\|""[\s\S]{0,300}shippingFee:taxExcl\(packs\*letterpackFee\(\)\)/);
+  assert.match(sup, /shipType:"dropship", partnerEmail:o\.partnerEmail\|\|""[\s\S]{0,300}shippingFee:exclOfIncl\(packs\*letterpackFee\(\)\)/); // 2-2a で money-rules.js の exclOfIncl に
   const html = readFileSync(new URL("../admin/supply.html", import.meta.url), "utf8");
   assert.match(html, /<strong>事業所向けの出荷は送料を請求しません<\/strong>（タダカヨの負担）/);
   assert.match(html, /id="shipMethod" data-tip="事業所向けの出荷は送料を請求しません/);

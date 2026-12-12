@@ -257,7 +257,7 @@ t("持ち出し → 発送で依頼し直すと送料をレターパックに戻
   // 受注から出荷を作るときと同じ計算（3台で1通・税抜）
   // 送料の通数は 2026-11-12 から 6台で1通（ship-steps-rules の letterpackCount）
   assert.match(sup, /const packs=letterpackCount\(items\.reduce\(\(a,i\)=>a\+i\.qty,0\)\);/);
-  assert.match(sup, /shippingMethod:"letterpack", shippingFee:taxExcl\(packs\*letterpackFee\(\)\), shippingLabel:`送料（レターパック \$\{packs\}通）`/);
+  assert.match(sup, /shippingMethod:"letterpack", shippingFee:exclOfIncl\(packs\*letterpackFee\(\)\), shippingLabel:`送料（レターパック \$\{packs\}通）`/);
 });
 
 t("持ち出す人の候補は本番DBの users から読む（練習モードでも空にならない・Codex 指摘2回目）", () => {

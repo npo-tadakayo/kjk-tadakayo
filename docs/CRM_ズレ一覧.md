@@ -46,11 +46,11 @@
 ### お金・同じ処理の重複
 | ID | 内容 | 判定 | 場所（最新） | 決め事 | 直す段 |
 |---|---|---|---|---|---|
-| M1 | 税抜の計算が四捨五入と切り捨てで混在 | 残 | supply.js:102 / ship-fee-rules.js:20 / subsidy-amounts.js:43-44 / invoice-doc.js:36-40 | 12/11決定2：消費税を切り捨て | 2-2 |
-| N4 | invoice-doc.js の中でも、送料の税込化は四捨五入・消費税は切り捨て | 新 | admin/js/invoice-doc.js:36,38 | 同上（送料の税込化も切り捨て側にそろえるか要確認） | 2-2 |
+| M1 | 税抜の計算が四捨五入と切り捨てで混在 | 直した（2-2a） | 正本 admin/js/money-rules.js（taxOfIncl・exclOfIncl・taxOfExcl・inclOfExcl。消費税は切り捨て）。invoice-doc.js・po-doc.js・ship-fee-rules.js・subsidy-amounts.js・simulator.js・supply.js を置き換え。送料欄の自動入力は 600→546・820→746（以前 545・745）。**戻せない金額**（10%を足してちょうど実費になる整数の税抜が無い料金。料金表ではゆうパック 1,770・2,210・2,980・3,860円、レターパック9通 5,400円・20通 12,000円）は請求が1円多い（決定20）。見張り: test-money-rules.mjs・guard-ledger tax-calc-single | 12/11決定2：消費税を切り捨て／12/12決定20 | 2-2 |
+| N4 | invoice-doc.js の中でも、送料の税込化は四捨五入・消費税は切り捨て | 直した（2-2a） | admin/js/invoice-doc.js の invoiceTotals（事業所向けの送料の税込化を money-rules.js の inclOfExcl に）。本番に事業所向けで送料のある出荷は0件（12/12 読み取り）＝発行済みの請求書は変わらない | 12/12決定21：送料の税込化も切り捨て | 2-2 |
 | N6 | 受注を確定したあとに事業所の住所を直しても、出荷データ（住所のコピー）に反映されない（11/4 に OP で改修を約束・未着手） | 新 | 出荷の作成時に住所をコピーする処理（shipments） | 約束した改修（#13） | 2-2 |
 | N7 | 出荷を「発送済」で登録すると在庫が必ず引かれる。別の経路で既に出た分（補填の出荷と重なる等）を後から登録すると、現物とずれる。今は登録のあと在庫調整で戻している（12/12 別セッションの作業で判明） | 新 | admin/js/supply.js（取り込み「すでに発送済として登録」） | 要判断（在庫を引かない登録を許すか） | 2-2 |
-| M2 | 発注書が消費税を自前で計算 | 残 | admin/js/po-doc.js:38 | 計算は1か所 | 2-2 |
+| M2 | 発注書が消費税を自前で計算 | 直した（2-2a） | admin/js/po-doc.js（money-rules.js の taxOfExcl。答えは以前の floor(小計×0.1) と同じ） | 計算は1か所 | 2-2 |
 | M3 | 売上シミュレーターに料金の直書き | 残 | admin/js/simulator.js:16-25 | 料金は正本1か所 | 2-2 |
 | M4 | 料金表が3ファイルにコピー（同期チェックはあるが手で動かす） | 変 | js/・admin/js/・functions/ の estimate-pricing.js | 同上 | 第1段（N3） |
 | N3 | `check-pricing-sync.sh` が `test-all.sh` から呼ばれていない | 新 | scripts/test-all.sh | — | 第1段 |

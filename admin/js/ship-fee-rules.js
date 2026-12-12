@@ -12,12 +12,14 @@
 //    荷物をどう送るかの話で、ここ（請求の送料）とは別。ここでは扱わない。
 import { priceIsTaxIncluded, invoiceTotals } from "./invoice-doc.js";
 import { isLocked } from "./ship-flow.js";
+import { exclOfIncl } from "./money-rules.js";
 
 /** 事業所へ請求する出荷か（＝認定事業者に請求する出荷ではない）。請求書の判定と同じ */
 export function billsOffice(s) { return priceIsTaxIncluded(s); }
 
-/** 料金表（税込の実費）→ 送料欄（税抜）。supply.js の taxExcl と同じ丸め */
-export function taxExclOf(inclusive) { return Math.round((Number(inclusive) || 0) / 1.1); }
+/** 料金表（税込の実費）→ 送料欄（税抜）。消費税は切り捨て（money-rules.js の exclOfIncl そのもの。2026-12-12 2-2a・決定18）。
+ *  実費600円 → 546円（請求で600円に戻る）。10%を足してちょうど実費になる税抜が無い料金は、請求が1円多い（決定20） */
+export function taxExclOf(inclusive) { return exclOfIncl(inclusive); }
 
 export const OFFICE_FEE_NOTE = "送料は当法人負担";
 /** 事業所向けの出荷に手で送料を入れて保存するときの確認 */
