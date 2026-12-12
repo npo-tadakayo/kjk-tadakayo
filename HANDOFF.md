@@ -3,6 +3,16 @@
 > 📁 **2026-09-13 に、9/11 までの完了済みの作業記録を `HANDOFF_ARCHIVE.md` へ移した**（承諾書・㉔セッション・メール送信元・Formspree・見積もり改修の一次/二次・申込モーダルの不具合）。
 > 経緯を追うときはそちらを見る。
 
+## 📝 2026-12-13 CRM改良 第2段 2-1a〜2-4b を本番反映（PR #134〜#145・main `d098e73`）
+
+- **本番反映（12/13 8:33〜8:35 JST・次田さんの指示）**: ①Functions 20本を名指し（新規 `onShipmentBelowStandard`・`onSupportBadgeCreated`／更新 `webhookMitsumori`・`sendQuotePdf`・`resendQuoteMail`・`saveQuotePdf`・`staffCreateQuote`・`acceptQuote`・`staffAcceptQuote`・`reviseQuote`・`setQuoteDiscount`・`setShipmentDiscount`・`notifyShipment`・`updateOffice`・`trainerRecordTalk`・`trainerCourseSubmit`・`trainerCertify`・`trainerRevoke`・`trainerAssign`・`trainerMyAssignment`）→ ②`firestore.rules`（ruleset `c165c807-2cd5-43d3-a8a3-8e3e1b545ac0`）→ ③管理画面（プレビュー `crm2-1213` で照合 → live version `16a114974f8cf20d`）。lp・practice・storage のルールは変更なしで出していない
+- **確かめたこと**: 20本 ACTIVE・新規2本のトリガー先と実行SA（fn-batch-sa・バッジは retry 付き）・ログインなしの onCall は 403・出したあとのエラーログ0件／ルールは本番を読み直して手元と一致／管理画面は変えた75ファイルのハッシュが本番と一致・セキュリティヘッダー全 PASS
+- **未検証**: ログイン後の画面での文字の色の全走査と外部通信（次田さんの判断で省略）。月曜（12/14）の朝にエラーが出ていないかを見る。最初のバッジ付与で練習生がスタッフに変わるか（users の `roleChangedByBadge`）
+- **戻し先**: ルール `node scripts/deploy-rules.mjs --target firestore --rollback b16e2cca-aa80-4348-bc63-0fd2a309f9a7`／管理画面 version `2e960ff9ed03c53a`（`firebase hosting:rollback`）／新規2本は `firebase functions:delete onShipmentBelowStandard onSupportBadgeCreated --region asia-northeast1`／更新18本の直前リビジョン: `webhookmitsumori-00031-paq`・`sendquotepdf-00014-vug`・`resendquotemail-00012-wug`・`savequotepdf-00012-yov`・`staffcreatequote-00014-xab`・`acceptquote-00027-feg`・`staffacceptquote-00015-nik`・`revisequote-00017-qeq`・`setquotediscount-00005-heb`・`setshipmentdiscount-00002-wip`・`notifyshipment-00009-wer`・`updateoffice-00003-jec`・`trainerrecordtalk-00002-yip`・`trainercoursesubmit-00002-zur`・`trainercertify-00002-qem`・`trainerrevoke-00003-gij`・`trainerassign-00001-lif`・`trainermyassignment-00001-kit`（`gcloud run services update-traffic <関数名小文字> --to-revisions=<旧>=100 --region asia-northeast1`）
+- **ハマり**: ①firebase CLI に `--account yoshinao-tsukuda@tadakayo.jp` を付けないと 279 アカウントで `iam.serviceAccounts.ActAs` 403 ②`retry: true` の関数を初めて出すときは `--force` が要る（`Pass the --force option to deploy functions with a failure policy`）③curl で `.html` を照合するときは cleanUrls の転送があるので拡張子なし＋`-L` で取る
+- **スタッフへの影響**: 案件の完全削除・商品マスタの追加/削除/項目変更・認定パートナーの追加/削除/変更は管理者だけになった（在庫の数と案内送付の記録は今までどおり）。TM でお知らせする
+- **次にやること**: マニュアル・教育動画・解説動画・共有ドライブのマニュアルの直し（洗い出しから）／第2段の残り 2-5 並び順と検索・2-6 言葉・2-7 エスケープ
+
 ## 📝 2026-12-12 雪の華の請求書を正しい金額で送付・手動出荷の穴を修正（PR #129・本番反映済み）
 
 - **結果**: #789 デイサービス＝ SH-2026-0475・**43,000円**（見積 EST-2026-0573 v2・伴走支援費なし）／#748 ケアプランセンター＝ SH-2026-0460・**64,000円**。どちらも請求済（期日 12/26）で、小林様へ請求書メールを送付済み（12/12 00:07・00:14 JST。CRM の活動 ID は `outbox/送信台帳.csv` に記録）。旧 v1（64,000円）は置き換え済み。
