@@ -180,14 +180,14 @@ function render() {
         伴走支援を始める前に、事業所から承諾書（条文の版 ${esc(CONSENT_DOCUMENT.version)}）をいただきます。
         署名はオンライン（メール・当日画面・二次元バーコード）と紙のどちらでも取れます。</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn btn-primary" id="consentIssueBtn" data-tip="署名ページのアドレスを発行します。発行しただけでは事業所へ届きません（メール・二次元バーコード・署名ページで渡します）。"><i class="ti ti-signature" aria-hidden="true"></i> 署名を依頼する</button>
+        <button class="btn btn-primary" id="consentIssueBtn" data-viewer-lock data-tip="署名ページのアドレスを発行します。発行しただけでは事業所へ届きません（メール・二次元バーコード・署名ページで渡します）。"><i class="ti ti-signature" aria-hidden="true"></i> 署名を依頼する</button>
         <button class="btn btn-secondary" id="consentPaperBtn" data-tip="紙で署名をもらったことを記録します。確認者のお名前と署名日を聞かれます。"><i class="ti ti-file-text" aria-hidden="true"></i> 紙で取得済みを記録</button>
       </div>`;
   } else if (r.status === "pending" && blocked) {
     // 受注前は、署名待ちの伴走支援だけの承諾書を事業所へ渡す手段（メール・二次元バーコード・署名ページ・URL）を出さない。取り消しだけ
     bodyHtml = `
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn btn-secondary" id="consentCancelBtn" data-tip="この署名依頼を取り消します。送ったアドレスは開けなくなり、元に戻せません。押すと確認が出ます。" style="color:var(--color-danger)">依頼を取り消す</button>
+        <button class="btn btn-secondary" id="consentCancelBtn" data-viewer-lock data-tip="この署名依頼を取り消します。送ったアドレスは開けなくなり、元に戻せません。押すと確認が出ます。" style="color:var(--color-danger)">依頼を取り消す</button>
       </div>`;
   } else if (r.status === "pending") {
     bodyHtml = `
@@ -198,10 +198,10 @@ function render() {
           <button class="btn btn-secondary" id="consentCopyBtn" data-tip="署名ページのアドレスをコピーします。"><i class="ti ti-copy" aria-hidden="true"></i> コピー</button>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-secondary" id="consentMailBtn" data-tip="署名のお願いメールの宛先と文面を確かめる画面を開きます。送るのはその画面の「送信する」です。"><i class="ti ti-mail" aria-hidden="true"></i> メールで依頼を送る</button>
+          <button class="btn btn-secondary" id="consentMailBtn" data-viewer-lock data-tip="署名のお願いメールの宛先と文面を確かめる画面を開きます。送るのはその画面の「送信する」です。"><i class="ti ti-mail" aria-hidden="true"></i> メールで依頼を送る</button>
           <button class="btn btn-secondary" id="consentQrBtn" data-tip="署名ページの二次元バーコードを出す・しまうを切り替えます。事業所のスマートフォンで読み取ると署名ページが開きます。"><i class="ti ti-qrcode" aria-hidden="true"></i> 二次元バーコードを表示</button>
           <a class="btn btn-secondary" id="consentOpenLink" data-tip="署名ページを新しいタブで開きます（当日その場で署名してもらうとき）。" href="${esc(url)}" target="_blank" rel="noopener"><i class="ti ti-external-link" aria-hidden="true"></i> 署名ページを開く</a>
-          <button class="btn btn-secondary" id="consentCancelBtn" data-tip="この署名依頼を取り消します。送ったアドレスは開けなくなり、元に戻せません。押すと確認が出ます。" style="margin-left:auto;color:var(--color-danger)">依頼を取り消す</button>
+          <button class="btn btn-secondary" id="consentCancelBtn" data-viewer-lock data-tip="この署名依頼を取り消します。送ったアドレスは開けなくなり、元に戻せません。押すと確認が出ます。" style="margin-left:auto;color:var(--color-danger)">依頼を取り消す</button>
         </div>
         <div id="consentQrWrap" style="display:${openedQrToken === r._id ? "flex" : "none"};flex-direction:column;align-items:center;gap:8px;padding:14px;background:#fff;border:1px solid var(--color-border);border-radius:12px">
           <div id="consentQrBox">${openedQrToken === r._id ? qrSvg(url, 220) : ""}</div>

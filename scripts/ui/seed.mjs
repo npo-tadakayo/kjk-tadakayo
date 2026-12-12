@@ -37,8 +37,9 @@ export const OFFICES = {
   B: { id: "ui-office-b", corpName: "テスト法人B", officeName: "テスト事業所B", address: "大阪府テスト市2-2-2" },
 };
 
+// A は訪問予定日あり（2026-12-12 2-1c: 案件詳細が訪問の時刻・形式の欄を「使える」に戻す道を通し、閲覧のみで止め直せるかを確かめる）
 export const CASES = {
-  A: { id: "ui-case-a", caseNumber: 1, office: OFFICES.A, status: 3 },
+  A: { id: "ui-case-a", caseNumber: 1, office: OFFICES.A, status: 3, visitInDays: 7 },
   B: { id: "ui-case-b", caseNumber: 2, office: OFFICES.B, status: 7 },
 };
 
@@ -46,6 +47,9 @@ export const SHIPMENT = { id: "ui-ship-1", case: CASES.A };
 
 // 有効な認定パートナー（2026-12-12 2-1a: パートナー管理タブのボタンの出し分けを確かめる。ダミー）
 export const PARTNER = { email: "test-partner@example.com", partnerName: "テストパートナーA" };
+
+// 認定事業者からの受注（2026-12-12 2-1c: 受注の一覧の状態の選択欄が、閲覧のみで止まるかを確かめる。ダミー）
+export const PARTNER_ORDER = { id: "ui-po-1", soNumber: "SO-UI-0001" };
 
 // JS の値を Firestore REST の Value に直す（使う型だけ）
 function val(v) {
@@ -117,6 +121,7 @@ export async function seed() {
   const base = `projects/${PROJECT}/databases/(default)/documents`;
   const now = new Date();
   const daysAgo = (n) => new Date(now.getTime() - n * 86400000);
+  const ymdJst = (d) => new Date(d.getTime() + 9 * 3600000).toISOString().slice(0, 10);
   const docs = [];
   const put = (path, data) => docs.push({ update: { name: `${base}/${path}`, fields: fields(data) } });
 
@@ -136,6 +141,7 @@ export async function seed() {
       source: "manual", status: c.status, assignedUserId: USERS.staff.email, assignedUserName: USERS.staff.name,
       referralSource: null, receivedAt: daysAgo(5 + c.caseNumber), updatedAt: daysAgo(1), cardReaders: [],
       subsidyCategory: null, expectedSubsidyAmount: null, lostReason: null, orderedAt: null, completedAt: null,
+      ...(c.visitInDays != null ? { visitDate: ymdJst(daysAgo(-c.visitInDays)) } : {}),
     });
   }
   const sc = SHIPMENT.case;
@@ -149,6 +155,12 @@ export async function seed() {
     email: PARTNER.email, partnerName: PARTNER.partnerName, corpName: "テスト法人P", postal: "000-0000",
     address: "東京都テスト区3-3-3", phone: "050-0000-0000", contactEmail: PARTNER.email, contacts: [],
     active: true, createdAt: daysAgo(3), updatedAt: daysAgo(3),
+  });
+
+  put(`partnerOrders/${PARTNER_ORDER.id}`, {
+    soNumber: PARTNER_ORDER.soNumber, partnerEmail: PARTNER.email, partnerName: PARTNER.partnerName, status: "received",
+    items: [{ sku: "UI-TEST-SKU", qty: 1 }], shipping: { officeName: OFFICES.A.officeName, company: OFFICES.A.corpName },
+    createdAt: daysAgo(1), updatedAt: daysAgo(1),
   });
 
   await req("POST", `http://${FS}/v1/${base}:commit`, { writes: docs });

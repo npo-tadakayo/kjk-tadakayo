@@ -73,7 +73,7 @@
           <p class="page-intro" style="margin:0 0 var(--space-3)">この案件の状況と、次にやることをここで進めます。</p>
           <div class="case-meta" id="caseMeta"></div>
           <!-- 担当者名・メール・電話の訂正。閲覧のみには出さない（JS で隠す）。見出しの1行は描き直されるので、その外に置く -->
-          <button class="btn btn-ghost" id="editContactBtn" data-tip="担当者名・メール・電話を直す画面を開きます。保存すると対応記録に残り、メールを直したときは、まだ送っていない見積もりの宛先も直ります。" type="button" style="display:none;margin-top:var(--space-2);padding:2px 8px;font-size:12px">
+          <button class="btn btn-ghost" id="editContactBtn" data-viewer-lock data-tip="担当者名・メール・電話を直す画面を開きます。保存すると対応記録に残り、メールを直したときは、まだ送っていない見積もりの宛先も直ります。" type="button" style="display:none;margin-top:var(--space-2);padding:2px 8px;font-size:12px">
             <i class="ti ti-pencil" aria-hidden="true"></i> 連絡先を直す
           </button>
           <div style="margin-top:var(--space-4);display:flex;gap:var(--space-3);flex-wrap:wrap;align-items:center">
@@ -150,8 +150,8 @@
             <a class="btn btn-ghost" id="shipFromCaseBtn" data-tip="出荷・請求・入金の画面へ移り、この案件の事業所・連絡先・台数を入れた出荷の入力欄を開きます。まだ発送していない出荷があれば、新しく作らずにそれを開きます。" href="#">
               <i class="ti ti-truck-delivery" aria-hidden="true"></i> 出荷を作成
             </a>
-            <!-- 閲覧のみには出さない（文言に「コピー」を含むため、role.js の自動無効化が効かない。JS で隠す） -->
-            <button class="btn btn-ghost" id="copyCaseBtn" data-tip="同じ事業所・連絡先で、別の事業種別の案件を作る画面を開きます。見積・出荷・請求・対応記録・書類はコピーしません。" type="button" style="display:none">
+            <!-- 閲覧のみには出さない（JS で隠す）。文言に「コピー」を含み文言では止まらないので、印 data-viewer-lock でも止める（role.js） -->
+            <button class="btn btn-ghost" id="copyCaseBtn" data-viewer-lock data-tip="同じ事業所・連絡先で、別の事業種別の案件を作る画面を開きます。見積・出荷・請求・対応記録・書類はコピーしません。" type="button" style="display:none">
               <i class="ti ti-copy-plus" aria-hidden="true"></i> この案件をコピーして別の事業種別で作る
             </button>
             <button class="btn btn-ghost" id="archiveBtn" data-tip="理由を選んで、この案件を一覧から外す画面を開きます。データは残り、あとで「対象外を解除」で戻せます。" type="button" style="display:none">
@@ -186,8 +186,8 @@
           <div id="dupCandidatesBody"></div>
         </div>
 
-        <!-- タブ -->
-        <div class="tabs" role="tablist">
+        <!-- タブ（切り替えは読むための操作。「対応記録」は文言に「記録」を含むので、印で残す＝data-viewer-ok・role.js） -->
+        <div class="tabs" role="tablist" data-viewer-ok>
           <button class="tab active" role="tab" data-tab="timeline" aria-selected="true" data-tip="対応記録の一覧と追加、見積もりを見ます。">
             <i class="ti ti-timeline" aria-hidden="true"></i> 対応記録
           </button>
@@ -282,8 +282,8 @@
                   <div class="form-group" style="margin-bottom:0">
                     <label class="form-label">写真（その場で撮影／選択）</label>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-                      <button class="btn btn-secondary" id="cameraBtn" data-tip="カメラで写真を撮ります。「伴走支援を記録」を押すまで保存されません。" type="button"><i class="ti ti-camera" aria-hidden="true"></i> カメラで撮影</button>
-                      <button class="btn btn-secondary" id="galleryBtn" data-tip="端末の写真を選びます（複数可）。「伴走支援を記録」を押すまで保存されません。" type="button"><i class="ti ti-photo" aria-hidden="true"></i> 写真を選択</button>
+                      <button class="btn btn-secondary" id="cameraBtn" data-viewer-lock data-tip="カメラで写真を撮ります。「伴走支援を記録」を押すまで保存されません。" type="button"><i class="ti ti-camera" aria-hidden="true"></i> カメラで撮影</button>
+                      <button class="btn btn-secondary" id="galleryBtn" data-viewer-lock data-tip="端末の写真を選びます（複数可）。「伴走支援を記録」を押すまで保存されません。" type="button"><i class="ti ti-photo" aria-hidden="true"></i> 写真を選択</button>
                       <span id="photoCount" style="font-size:12px;color:var(--color-ink-muted)"></span>
                     </div>
                     <input type="file" id="sessionPhotos" accept="image/*" multiple style="display:none">
@@ -537,14 +537,15 @@
               <p style="font-size:12px;color:var(--color-ink-muted);margin-bottom:12px">
                 この案件の情報（問い合わせ内容・対応履歴・伴走メモ）をもとに、Geminiが文面作成や要約を行います。内容は必ず確認のうえご利用ください。
               </p>
+              <!-- AI のボタンは閲覧のみでは使えない（aiAssist は Functions で editor だけ）。data-viewer-lock で止める（role.js） -->
               <div class="ai-actions">
-                <button class="btn btn-ghost ai-btn" data-task="reply_draft" data-tip="この案件の内容から、事業所への返信メールの下書きを AI が作ります。送信はされません。" type="button">
+                <button class="btn btn-ghost ai-btn" data-viewer-lock data-task="reply_draft" data-tip="この案件の内容から、事業所への返信メールの下書きを AI が作ります。送信はされません。" type="button">
                   <i class="ti ti-mail" aria-hidden="true"></i> 返信メール下書き
                 </button>
-                <button class="btn btn-ghost ai-btn" data-task="summary_classify" data-tip="これまでのやり取りを AI が要約・分類します。データは変わりません。" type="button">
+                <button class="btn btn-ghost ai-btn" data-viewer-lock data-task="summary_classify" data-tip="これまでのやり取りを AI が要約・分類します。データは変わりません。" type="button">
                   <i class="ti ti-list-details" aria-hidden="true"></i> 要約・分類
                 </button>
-                <button class="btn btn-ghost ai-btn" data-task="session_report" data-tip="伴走支援のメモから、報告文の下書きを AI が作ります。データは変わりません。" type="button">
+                <button class="btn btn-ghost ai-btn" data-viewer-lock data-task="session_report" data-tip="伴走支援のメモから、報告文の下書きを AI が作ります。データは変わりません。" type="button">
                   <i class="ti ti-clipboard-text" aria-hidden="true"></i> 伴走報告文
                 </button>
               </div>
@@ -552,7 +553,7 @@
                 <label class="form-label" for="aiQuestion">自由に質問する</label>
                 <div style="display:flex;gap:8px">
                   <input class="form-control" type="text" id="aiQuestion" placeholder="例: この事業所への次の一手は？">
-                  <button class="btn btn-secondary ai-btn" data-task="assistant" data-tip="左に入れた質問に、この案件の情報をもとに AI が答えます。データは変わりません。" type="button" style="flex:0 0 auto">
+                  <button class="btn btn-secondary ai-btn" data-viewer-lock data-task="assistant" data-tip="左に入れた質問に、この案件の情報をもとに AI が答えます。データは変わりません。" type="button" style="flex:0 0 auto">
                     <i class="ti ti-send" aria-hidden="true"></i> AIに質問する
                   </button>
                 </div>

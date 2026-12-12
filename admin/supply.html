@@ -30,7 +30,8 @@
     <main class="main-content">
       <div class="page-header"><h1 class="page-title" id="pageTitle">在庫・発注</h1></div>
 
-      <div class="tabs" role="tablist">
+      <!-- タブ・担当の絞り込み・並べ替えは読むための操作（閲覧のみでも使える＝data-viewer-ok・role.js） -->
+      <div class="tabs" role="tablist" data-viewer-ok>
         <button class="tab active" data-tab="inventory" role="tab"><i class="ti ti-building-warehouse" aria-hidden="true"></i> 在庫・商品</button>
         <button class="tab" data-tab="orders" role="tab"><i class="ti ti-shopping-cart" aria-hidden="true"></i> 発注（→AB Circle）</button>
         <button class="tab" data-tab="shipments" role="tab"><i class="ti ti-truck-delivery" aria-hidden="true"></i> 出荷（→認定事業者・事業所）</button>
@@ -90,7 +91,7 @@
           <span style="font-size:13px;color:var(--color-ink-muted)">認定事業者への卸と、事業所への直接販売の両方をここで扱います</span>
           <button class="btn btn-primary" id="newShipBtn" type="button"><i class="ti ti-plus" aria-hidden="true"></i>新規出荷</button>
         </div>
-        <div class="filter-bar" style="margin-bottom:12px">
+        <div class="filter-bar" style="margin-bottom:12px" data-viewer-ok>
           <select id="shipAssigneeFilter" aria-label="元の案件の担当営業で絞り込み">
             <option value="">担当：全員</option>
             <option value="__me">担当：自分</option>
@@ -108,7 +109,7 @@
         </div>
         <div class="alert-bar" id="shipSummary" style="margin-bottom:12px"></div>
         <!-- 発送の5段（2026-11-12）: 段ごとのリストの切り替えと件数。押すとその段の出荷だけを出す -->
-        <div class="ship-steps-bar" id="shipStepBar" role="group" aria-label="発送の段で絞り込み" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px"></div>
+        <div class="ship-steps-bar" id="shipStepBar" role="group" aria-label="発送の段で絞り込み" data-viewer-ok style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px"></div>
         <p id="shipStepNote" style="font-size:12px;color:var(--color-ink-muted);margin:-4px 0 12px"></p>
         <!-- 入金明細の取り込み（2026-10-21 §7）: 銀行のCSVを照合して、人が選んだものだけ入金として記録する -->
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">
@@ -335,7 +336,7 @@
               </label>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <button type="button" class="btn btn-secondary" id="shipPmSave" data-tip="保存済みの明細に値引きの行を入れます（管理者だけ）。この画面で直しかけた内容は保存されないので、先に「修正を保存」してください。">値引きを保存</button>
-                <button type="button" class="btn btn-secondary" id="shipPmRemove" style="display:none" data-tip="値引きの行を外します（理由が要ります）。">値引きを外す</button>
+                <button type="button" class="btn btn-secondary" id="shipPmRemove" style="display:none" data-viewer-lock data-tip="値引きの行を外します（理由が要ります）。">値引きを外す</button>
               </div>
               <p style="font-size:12px;color:var(--color-ink-muted);margin-top:4px">見積もりから作った下書き・依頼済の出荷には、ここでは入れられません。案件の見積もりカードの「値引きを入れる」から入れてください（見積書と出荷の両方がそろいます）。ここで入れるのは、見積もりの無い出荷と、発送済の出荷です。</p>
             </div>
@@ -562,7 +563,7 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" id="cancelShipDoneBtn" type="button">キャンセル</button>
-        <button class="btn btn-primary" id="doShipDoneBtn" type="button"><i class="ti ti-check" aria-hidden="true"></i><span id="shipDoneBtnLabel">発送済にする</span></button>
+        <button class="btn btn-primary" id="doShipDoneBtn" type="button" data-viewer-lock><i class="ti ti-check" aria-hidden="true"></i><span id="shipDoneBtnLabel">発送済にする</span></button>
       </div>
     </div>
   </div>
@@ -785,9 +786,9 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" id="cancelStockBtn" type="button">キャンセル</button>
-        <button class="btn btn-secondary" id="stockAssignBtn" type="button" style="display:none"><i class="ti ti-arrows-exchange" aria-hidden="true"></i>この場所に割り当て</button>
-        <button class="btn btn-secondary" id="stockOutBtn" type="button"><i class="ti ti-arrow-up" aria-hidden="true"></i>出庫（－）</button>
-        <button class="btn btn-primary" id="stockInBtn" type="button"><i class="ti ti-arrow-down" aria-hidden="true"></i>入庫（＋）</button>
+        <button class="btn btn-secondary" id="stockAssignBtn" type="button" style="display:none" data-viewer-lock><i class="ti ti-arrows-exchange" aria-hidden="true"></i>この場所に割り当て</button>
+        <button class="btn btn-secondary" id="stockOutBtn" type="button" data-viewer-lock><i class="ti ti-arrow-up" aria-hidden="true"></i>出庫（－）</button>
+        <button class="btn btn-primary" id="stockInBtn" type="button" data-viewer-lock><i class="ti ti-arrow-down" aria-hidden="true"></i>入庫（＋）</button>
       </div>
     </div>
   </div>

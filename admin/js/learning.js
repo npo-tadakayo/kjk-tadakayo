@@ -579,7 +579,7 @@ function assignControls(r) {
   if (meIsTrainer() && !has) parts.push(take);
   if (meIsAdmin()) { parts.push(sel(has ? "付け替える" : "割り当てる")); if (a) parts.push(release); }
   else if (isCur) { parts.push(sel("付け替える")); parts.push(release); }
-  return parts.filter(Boolean).length ? `<div class="ls-asg-ops">${parts.join("")}</div>` : "";
+  return parts.filter(Boolean).length ? `<div class="ls-asg-ops" data-viewer-lock>${parts.join("")}</div>` : ""; // 割り当ては書き込み（閲覧のみなら止める・role.js）
 }
 function assignCell(r) {
   const a = r.assignment;

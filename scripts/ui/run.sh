@@ -3,7 +3,7 @@
 #   bash scripts/ui/run.sh
 #
 # エミュレータ（Auth・Firestore）を起動 → ダミーデータ → admin/ を http://localhost:${UI_PORT:-5055}/ で配信
-# → Playwright（Chromium）で 4ロール × 3画面 を確かめる → 後片付け（エミュレータ・サーバを止める）。
+# → Playwright（Chromium）で 4ロール × 4画面（＋閲覧のみ・スタッフはほかの画面の読むための操作）を確かめる → 後片付け（エミュレータ・サーバを止める）。
 # 本番（kjk-tadakayo）には繋がない。プロジェクトIDは demo-kjk 以外を受け付けない。
 # 終了コード: 全部合格 0 ／ 1件でも不合格 1 ／ 準備ができない 2
 #

@@ -78,7 +78,8 @@
       <div class="sidebar-footer"><div class="user-info" id="userEmail"></div>
         <button class="btn-logout" id="logoutBtn" type="button"><i class="ti ti-logout" aria-hidden="true"></i>ログアウト</button></div>
     </aside>
-    <main class="main-content">
+    <!-- 動画のページは見るだけ（書き込みが無い）。動画の題名に「記録」「報告」などがあっても止めない＝data-viewer-ok（role.js） -->
+    <main class="main-content" data-viewer-ok>
       <div class="page-header"><h1 class="page-title">動画マニュアル</h1></div>
       <div id="gate" class="loading"><i class="ti ti-loader-2 ti-spin" aria-hidden="true"></i> 認証確認中...</div>
 

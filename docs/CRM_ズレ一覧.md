@@ -70,7 +70,7 @@
 | R2 | 承諾書での受注の状態変更を画面だけで止めている | 直した（2-1b） | order-consent.js:49-60 / kanban.js:117-123（2-1b でルール firestore.rules の match /cases/ の create・update に同じ判定。残る限界：スタッフが先に受注日 orderedAt だけを書いてから状態を進めると通る。統合で受注日を引き継ぐ正規の書き込みがあるので止めない。開発者ツールなどで意図して2回書く場合に限る） | 同上 | 2-1b |
 | R3 | 標準額より安い出荷金額を画面だけで止めている | 見張る（2-1b） | admin/js/manual-support-fee.js:170-183（2-1b で Functions onShipmentBelowStandard が同じ判定で記録 _belowStandardLog・Chat 通知） | 12/12決定19：画面で止め、サーバーが見張って管理者に知らせる（止めはしない） | 2-1b |
 | R4 | 認定事業者・商品の書き込みをルールはスタッフにも許す（画面は管理者だけ） | 直した（2-1a） | firestore.rules:94-103 | 要確認（意図か） | 2-1 |
-| R5 | 閲覧専用の人の無効化がボタンだけ（選択欄・ドラッグ・入力欄は動く） | 残 | admin/js/role.js:68-72 / kanban.js:120-130 | — | 2-1 |
+| R5 | 閲覧専用の人の無効化がボタンだけ（選択欄・ドラッグ・入力欄は動く） | 直した（2-1c） | admin/js/role.js:65-218（applyViewerMode に集約。欄は印 data-viewer-ok の無いものを止める〔文字の欄は readOnly・選択欄等は disabled〕・ボタンは文言＋印 data-viewer-lock・ドラッグは draggable を外し dragstart/drop も止める・画面のコードが戻しても止め直す）。読むための欄の印は cases/kanban/schedule/supply の絞り込みの帯・出荷の発送の段・案件詳細と出荷のタブ・ホームの担当・育成コースの自分の記録・動画のページ。確かめ: scripts/ui/screens.test.mjs（カンバンを追加・閲覧のみの見回り） | — | 2-1c |
 | R6 | `active` 項目が無い人は、画面は通るがサーバーは拒否 | 残 | admin/js/role.js:14 / firestore.rules:30 | — | 2-1 |
 | R7 | バッジ付与が失敗したとき、理由が出ない（ボタンの出し分けは直った） | 変 | admin/js/badges.js:34-37,104-107 | — | 2-4 |
 | R8 | 商品は練習生・未登録の人も読める | 直した（2-1a） | firestore.rules:94-96 | 要確認（意図か） | 2-1 |
