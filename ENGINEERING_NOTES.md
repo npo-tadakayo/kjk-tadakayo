@@ -974,6 +974,15 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - 残り: 人を選ぶ候補の絞り込み7件（`badges.js`・`learning-core.js`・`learning.js`・`supply.js`・`support-checklist.js`・`trainer-rules.js` 2件）は 2-4 で人を選ぶ部品にまとめるときに直す。`sidebar.js` の3件は module でない古い形式で import できない（メニューの出し分けだけ。画面に入れるかは `gateRole`）。どちらも guard-ledger `role-literal-count`（上限10。比較・配列・`.includes` を行で数える）で見張る。ロール未設定の人の扱いが rules だけ違う件は ズレ一覧 N8（本番0人）
 - 出すもの: Hosting admin（`js/role-rules.js` 新規＋置き換えた画面）＋ Functions `notifyShipment`（名指し）。rules は変えていない
 
+**2026-12-12 消費税・税抜・税込の計算を1か所に（CRM改良 2-2a・ズレ一覧 M1・N4・M2・計画書の決定2・18・20・21）**
+- 正本は `admin/js/money-rules.js`（import なし）。`taxOfIncl`（税込に含まれる消費税＝floor(税込×10/110)）・`exclOfIncl`（税込→税抜）・`taxOfExcl`（税抜にかかる消費税＝floor(税抜×10/100)）・`inclOfExcl`（税抜→税込）・`TAX_PERCENT`。1枚・税率ごとに1回なので、呼ぶ側が小計を渡す
+- 置き換えた場所（6ファイル10か所）: `invoice-doc.js` の `invoiceTotals`（4か所）・`po-doc.js`（発注書の消費税・M2）・`ship-fee-rules.js` の `taxExclOf`（中身は `exclOfIncl`。名前は呼び出し側のために残す）・`subsidy-amounts.js` の `taxFnsOf`・`simulator.js`・`supply.js`（自前の `taxExcl` を消して `exclOfIncl`）
+- 変わる金額: 送料欄の自動入力（料金表の税込→税抜）が四捨五入→切り捨て（600→546・820→746）。事業所向けの請求書で送料を税込に直すときも切り捨て（決定21・N4）。売上シミュレーターは上限額（64,000・55,000・42,000円）しか渡さず、どれも四捨五入と同じ答えなので変わらない。ほかの請求（送料のない事業所向け・認定パートナー向け）は同じ答え（`test-money-rules.mjs` で無作為の2,000件を以前の式と比べた）
+- 戻せない金額（決定20）: 10%を足してちょうど実費になる整数の税抜が無い料金（税込のおよそ11分の1）は、請求が1円多い。料金表ではゆうパックの 1,770・2,210・2,980・3,860円、レターパックの9通 5,400円・20通 12,000円
+- 本番（12/12 読み取り・shipments 453件）: 送料ありは認定パートナー向け3件（送料は保存値なので金額は変わらない）・事業所向けは0件 → 発行済みの請求書・領収証は変わらない。以前の四捨五入で保存した送料（545円など）は保存値のまま使う（作り直さない）
+- 見張り: `scripts/test-money-rules.mjs`（14件）・guard-ledger `tax-calc-single`（1.1・10/110・0.1 の掛け算・割り算を `money-rules.js` の外で探す）。`tax-roundtrip-postage` は決定20に合わせ、戻せる料金は必ず戻る・戻せない料金は1円多い、を見る（レターパック1〜30通も見る）
+- 出すもの: Hosting admin だけ（Functions・rules は変えていない。Functions には税の計算が無い）
+
 
 ## §C16 マニュアルに「よくある質問（伴走支援）」の節（2026-11-15・ブランチ `feat/support-faq`）
 

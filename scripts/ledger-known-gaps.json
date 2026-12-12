@@ -1,7 +1,4 @@
 {
-  "tax-floor-ship": { "zure": "M1/N4", "reason": "送料の税抜が四捨五入（600円→545円）。切り捨てなら546円" },
-  "tax-roundtrip-postage": { "zure": "M1/N4", "reason": "料金表43件中28件が 税抜→税込 で元の料金に戻らない（四捨五入のため）" },
-  "no-round-div-1_1": { "zure": "M1", "reason": "Math.round(x/1.1) が ship-fee-rules・simulator・supply に残っている", "max": 3 },
   "prefecture-order": { "zure": "S1", "reason": "cases.js と schedule-core.js が都道府県を五十音順で並べている（公式順にする）" },
   "new-user-trainee": { "zure": "P5", "reason": "ロールの既定値がまだ staff" },
   "assignee-role-filter": { "zure": "P1", "reason": "担当営業の候補をロールで絞っていない（有効なユーザー全員が出る）" },

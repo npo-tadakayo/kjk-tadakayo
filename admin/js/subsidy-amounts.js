@@ -20,6 +20,7 @@
 //   入金・消込（netPaidOf・billableInclOf など）には触れない。
 // invoiceTotals は「領収金額の予定（請求額）」の表示のためだけに使う（請求書と同じ計算。入金・消込の関数は呼ばない）
 import { priceIsTaxIncluded, itemPurposeNote, invoiceTotals } from "./invoice-doc.js";
+import { taxOfIncl, exclOfIncl, taxOfExcl, inclOfExcl } from "./money-rules.js"; // 消費税の計算の正本（2026-12-12 2-2a）
 import { SUPPORT_FEE_LABEL, displaySupportFeeName } from "./support-fee-names.js"; // 品名の無い行の既定の名前・旧い品名の表示の正規化（2026-11-15）
 
 export const BT_SKU = "cir415a-01"; // estimate-pricing.js の SKU.BT と同じ（BT 以外のカードリーダーは USB に数える）
@@ -40,8 +41,8 @@ export function usageOfItem(i) {
 // 単価が税込のときは足さずに割り戻す。税抜のときは区分ごとの小計に1回だけ10%を足す
 export function taxFnsOf(taxIncluded) {
   return taxIncluded
-    ? { incl: (v) => v, taxOf: (v) => Math.floor(v * 10 / 110), exclOf: (v) => v - Math.floor(v * 10 / 110) }
-    : { incl: (e) => e + Math.floor(e * 0.1), taxOf: (e) => Math.floor(e * 0.1), exclOf: (e) => e };
+    ? { incl: (v) => v, taxOf: taxOfIncl, exclOf: exclOfIncl }
+    : { incl: inclOfExcl, taxOf: taxOfExcl, exclOf: (e) => e };
 }
 
 // ===== 領収証の初期明細（発行を記録する前） =====

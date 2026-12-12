@@ -67,8 +67,8 @@
 | D-MONEY-07 | カードリーダーを事業所が自分で購入した（0台）見積もり: 伴走支援費＝上限−購入額。0台で伴走支援費が15,000円を下回るときは管理者だけが作れて、購入額の根拠（200字まで）が必須 | 2026-11-28 | E §C23(1139-1180) | 守れている：estimate-pricing.js `checkOwnReaderPolicy`（`OWN_READER_FLOOR`=15,000）／pm-discount.js `FLOOR` | ○ |
 | D-MONEY-08 | 伴走支援費の PM 値引き: 管理者だけ／理由必須（500字以内）／標準額は変えず別の行（sku `discount`・`pm:true`）であとから引く／台数・区分を変えたら値引きは外れる／値下げでも承諾書の取り直し／請求済の前まで／下限は見積もり・出荷ごとに15,000円（下回るときは画面で承知チェック・サーバーは止めず `belowFloor`）／行の名前は「接続サポート等経費（伴走支援費）の値引き」／0円まで可 | 2026-11-13 | H:174,184-190／E §C15(916-) | 守れている：admin/js/pm-discount.js／functions/pm-discount.mjs／functions `setQuoteDiscount`・`setShipmentDiscount` | ○ |
 | D-MONEY-09 | 事業所向けの出荷は送料を請求しない（0円・名目「…（送料は当法人負担）」）。認定事業者向けは従来どおり送料を請求する。発送後キャンセルの返送料は事業所が配送業者に直接払う | 2026-11-12／11-13 | H:223,248 | 守れている：admin/js/ship-fee-rules.js／scripts/test-ship-fee.mjs | ○ |
-| D-MONEY-10 | 送料は税抜で保存・入力（発注・出荷とも）。請求書は税抜で積み上げ、消費税は小計に1回だけ | 2026-07〜 | H:1072 | 一部：admin/js/supply.js `taxExcl`・ship-fee-rules.js `taxExclOf`（現状は四捨五入） | △ |
-| D-MONEY-11 | 税抜の計算は「消費税を切り捨て」にそろえる（消費税＝floor(税込×10/110)、税抜＝税込−消費税。1枚・税率ごとに1回）。四捨五入の `supply.js` の `taxExcl` と `ship-fee-rules.js` の `taxExclOf` を合わせる | 2026-12-11 | P #2 | 未実装。現状は `Math.round(x/1.1)`（supply.js:102／ship-fee-rules.js:20）で食い違い | ○ |
+| D-MONEY-10 | 送料は税抜で保存・入力（発注・出荷とも）。請求書は税抜で積み上げ、消費税は小計に1回だけ | 2026-07〜 | H:1072 | 守れている：admin/js/money-rules.js が計算の正本。送料欄の自動入力は ship-fee-rules.js の `taxExclOf`（＝`exclOfIncl`）と supply.js（`exclOfIncl`）。請求書は invoice-doc.js の `invoiceTotals`（2026-12-12 2-2a） | △ |
+| D-MONEY-11 | 税抜の計算は「消費税を切り捨て」にそろえる（消費税＝floor(税込×10/110)、税抜＝税込−消費税。税抜から税込は 税抜＋floor(税抜×10/100)。1枚・税率ごとに1回）。10%を足してちょうど実費になる整数の税抜が無い料金は、請求が1円多い（P #20）。事業所向けの請求書で送料を税込に直すときも切り捨て（P #21） | 2026-12-11・12-12 | P #2・#18・#20・#21 | 守れている：admin/js/money-rules.js（`taxOfIncl`・`exclOfIncl`・`taxOfExcl`・`inclOfExcl`）。ほかのファイルでの計算は scripts/test-money-rules.mjs と guard-ledger の `tax-calc-single` が見張る（2026-12-12 2-2a） | ○ |
 | D-MONEY-12 | AB Circle の送料は1便100台以上が無料。地域別は北海道1,500／関西1,100ほか | （既存） | H:1073 | 守れている：admin/js/supply-pricing.js | ○ |
 | D-MONEY-13 | 認定事業所卸価格は `appConfig.settings.partnerPricing`（非パススルー）。CIR415A は8,000円固定 | 2026-07-28 | H:1071 | 未確認 | △ |
 | D-MONEY-14 | 入金・未集金の管理単位は出荷（SH）単位（月締めでまとめる方式は採らない）。支払期限＝請求書の発行日＋14日（`net14`） | 2026-07-30／10-19 | H:1074,621 | 守れている：admin/js/supply-rules.js `dueDateOf` | ○ |
@@ -201,7 +201,7 @@
 
 | # | 内容 | 出どころA | 出どころB | 今の判断（案） |
 |---|---|---|---|---|
-| X-01 | **税抜の丸め**: 決定は「消費税を切り捨て」にそろえる（12/11）。コードは四捨五入（`Math.round(x/1.1)`）が `supply.js:102` と `ship-fee-rules.js:20` に残る。送料は「税抜で保存」（H:1072）だが、請求書・補助金は別の丸め | P #2（12/11・新） | admin/js/supply.js:102／ship-fee-rules.js:20（現状） | 決定が新しい。コード側が未実装（第2段） |
+| X-01 | **税抜の丸め**: 決定は「消費税を切り捨て」にそろえる（12/11）。以前は四捨五入（`Math.round(x/1.1)`）が `supply.js` と `ship-fee-rules.js` に残り、請求書・補助金は別の丸めだった | P #2（12/11）・#20・#21（12/12） | admin/js/money-rules.js（2026-12-12 2-2a で計算をここに集めた） | 直した（2-2a）。戻せない金額は1円多い（P #20） |
 | X-02 | **料金表の古い記述**: `docs/PRICING.md`・ENGINEERING_NOTES §9 は「おまかせパック61,000円（税別）・サポート費30,000円」の旧設計。現行の計算は「伴走支援費50,000〜60,000円（税込・台数別）＋特別割引」（`estimate-pricing.js`） | PRICING.md／E §9(142-150) | estimate-pricing.js・E §C23 | 現行コードが正。PRICING.md と §9 に「旧設計」と明記するか更新が必要（次田さんに確認） |
 | X-03 | **「認定事業者」と「認定パートナー」**: 公式名称は10/18から「認定パートナー」だが、コード・画面・ENGINEERING_NOTES・見積書などに「認定事業者」が多数残る。D-MONEY-18 でも「認定事業者向け書類」と書いている | M kjk-next-year-kpi-assumptions（10/27） | HANDOFF・E・admin 画面・PRICING.md（旧称） | 用語の検査が必要。事業所向けの画面・書類だけ先に直すか、全面か要確認 |
 | X-04 | **「担当（練習生に付けない）」の運用**: 10/27 決定は「練習生には担当を付けない」「担当があるバッジなしの13人は当面スタッフ」。12/11 に「バッジ付与でスタッフに変える」が加わったが、既にバッジのない13人の扱い（その後どうなったか）は記録が無い | M kjk-role-policy（10/27・12/11 追記） | H の10/27 以降の記録 | 13人のその後（バッジ付与・ロール変更の状況）を確認 |

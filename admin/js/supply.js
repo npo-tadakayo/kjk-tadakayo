@@ -8,6 +8,7 @@ import { getFirestore, getProdFirestore, collection, doc, getDoc, getDocs, query
   from "/js/fs.js";
 import { getFunctions, httpsCallable } from "/js/fn.js";
 import { isPracticeMode } from "/js/mode.js";
+import { exclOfIncl } from "/js/money-rules.js"; // 送料の税込→税抜（消費税の切り捨て・2026-12-12 2-2a・決定18）
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject }
   from "/js/st.js";
 import { renderPOHtml, PO_STYLE, DEFAULT_PO_MAIL_SUBJECT, DEFAULT_PO_MAIL_BODY } from "/js/po-doc.js";
@@ -98,8 +99,7 @@ async function nextSeq(counterId){
   });
 }
 function seqFmt(prefix,n){ return `${prefix}-2026-${String(n).padStart(4,"0")}`; }
-/** 税込の実費（郵便料金など）を税抜へ。送料は税抜で保存する（2026-07-28 統一） */
-function taxExcl(inclusive){ return Math.round((Number(inclusive)||0)/1.1); }
+// 税込の実費（郵便料金など）→ 税抜は money-rules.js の exclOfIncl（送料は税抜で保存する・2026-07-28 統一）
 
 // ===== タブ =====
 // 供給管理は1ページのまま、URL の ?tab= で2つの入口（在庫・発注／出荷・請求・入金）を開き分ける契約。
@@ -1566,9 +1566,9 @@ function checkShipFeeTaxIncl(){
   const clear=()=>{ warn.style.display="none"; warn.innerHTML=""; };
   const v=Number(document.getElementById("shipFee").value)||0;
   const incl=taxInclusiveShipFees();
-  if(!(v>0) || !incl.has(v) || taxExcl(v)===v){ clear(); return; }
-  const ambiguous=[...incl].some(x=>taxExcl(x)===v); // 税抜として自動入力されうる値でもある
-  const excl=taxExcl(v);
+  if(!(v>0) || !incl.has(v) || exclOfIncl(v)===v){ clear(); return; }
+  const ambiguous=[...incl].some(x=>exclOfIncl(x)===v); // 税抜として自動入力されうる値でもある
+  const excl=exclOfIncl(v);
   warn.innerHTML = ambiguous
     ? `${yen(v)} は料金表の<strong>税込</strong>の金額とも、別の便の<strong>税抜</strong>の金額とも一致します。`
       + `送料欄は<strong>税抜</strong>です。税込の実費を打っていないかご確認ください（税込なら税抜は ${yen(excl)}）。`
@@ -4331,7 +4331,7 @@ async function shipFromOrder(o){
       soNumber, shipType:"dropship", partnerEmail:o.partnerEmail||"", partnerName:o.partnerName||"",
       status:"requested", partnerOrderId:o._id,
       originLocationId: fromLoc, originLocationName: locationName(fromLoc),
-      shippingMethod:"letterpack", shippingFee:taxExcl(packs*letterpackFee()), shippingLabel:`送料（レターパック ${packs}通）`,
+      shippingMethod:"letterpack", shippingFee:exclOfIncl(packs*letterpackFee()), shippingLabel:`送料（レターパック ${packs}通）`,
       shipDate:ans.shipDate, postal:sh.postal||"", company:sh.company||"", officeName:sh.officeName||"",
       address:sh.address||"", contactName:sh.contactName||"", phone:sh.phone||"",
       desiredDeliveryDate: ans.desiredDeliveryDate, // 依頼の画面で確かめた納品希望日（受注の希望日が初期値・2026-11-12）

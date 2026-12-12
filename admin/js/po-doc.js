@@ -1,5 +1,6 @@
 // 発注書（PO）の描画を supply-print（印刷ページ）と確定プレビュー（供給管理）で共有する共通モジュール。
 // CSS は supply-print.html の <style> 内 .po-* と内容を一致させること（あちらは請求書等と同居のため別管理）。
+import { taxOfExcl } from "./money-rules.js"; // 消費税の計算の正本（切り捨て・2026-12-12 2-2a・ズレ一覧 M2）
 export const PO_DEFAULT = {
   issuerName: "NPO法人タダカヨ",
   issuerAddrLabel: "事務所所在地：",
@@ -35,7 +36,7 @@ export function renderPOHtml(o, st){
   const lines = items.map(i=>({ name:i.name, qty:i.qty, unitPrice:Number(i.unitPrice)||0, amount:(Number(i.unitPrice)||0)*(Number(i.qty)||0) }));
   if (Number(o.shippingFee)>0) lines.push({ name:o.shippingLabel||"送料", qty:1, unitPrice:Number(o.shippingFee), amount:Number(o.shippingFee), plain:true });
   const sub = lines.reduce((a,l)=>a+l.amount,0);
-  const tax = Math.floor(sub*0.1);
+  const tax = taxOfExcl(sub);
   const total = sub + tax;
   const no = (o.poNo!=null && o.poNo!=="") ? o.poNo : (o.poNumber||"");
   const rows = lines.map(l=>`<tr>

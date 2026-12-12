@@ -145,14 +145,19 @@ bool("tax-floor-ship", "M1/N4", "送料の税込→税抜は消費税を切り�
 });
 
 // 決め事: 料金表の全料金 v は 税抜に直して税10%を足すと元に戻る（税込→税抜→税込の往復）。 ズレID: M1/N4
-// 緑にするには: taxExclOf を切り捨て方式に直す（tax-floor-ship と同じ直し）。
-bool("tax-roundtrip-postage", "M1/N4", "料金表（レターパック・ゆうパック）の全料金が 税込→税抜→税込 で元に戻る", async () => {
+// ただし「10%を足してちょうど v になる整数の税抜」が無い料金は、どう計算しても戻せない。その料金は1円多い（v+1）ことを確かめる
+// （決定20・2026-12-12 次田さん。料金表ではゆうパックの 1,770・2,210・2,980・3,860円、レターパックの9通・20通）。
+// 緑にするには: taxExclOf を切り捨て方式（money-rules.js の exclOfIncl）にする。
+bool("tax-roundtrip-postage", "M1/N4", "料金表（レターパック1〜30通・ゆうパック）の全料金が 税込→税抜→税込 で元に戻る（戻せない料金は1円多い・決定20）", async () => {
   const f = "admin/js/supply-pricing.js";
   const { taxExclOf } = await importMod("admin/js/ship-fee-rules.js");
   const sp = await importMod(f);
-  const vals = [sp.LETTERPACK_FEE_DEF, ...Object.values(sp.YUPACK_ROWS_DEF || {}).flat()];
-  const bad = vals.filter((v) => { const t = taxExclOf(v); return t + Math.floor(t / 10) !== v; });
-  return { ok: bad.length === 0, detail: `${vals.length}件中 ${bad.length}件が戻らない${bad.length ? `（例 ${bad.slice(0, 3).join("・")}）` : ""}`, hits: [{ file: f, line: lineOf(read(f), read(f).indexOf("LETTERPACK_FEE_DEF")) }] };
+  const vals = [...Array.from({ length: 30 }, (_, i) => sp.LETTERPACK_FEE_DEF * (i + 1)), ...Object.values(sp.YUPACK_ROWS_DEF || {}).flat()];
+  const back = (v) => { const t = taxExclOf(v); return t + Math.floor(t / 10); };
+  const reachable = (v) => { const e = Math.floor(v * 100 / 110); return [e - 1, e, e + 1, e + 2].some((x) => x >= 0 && x + Math.floor(x / 10) === v); };
+  const bad = vals.filter((v) => (reachable(v) ? back(v) !== v : back(v) !== v + 1));
+  const plus1 = [...new Set(vals.filter((v) => !reachable(v)))];
+  return { ok: bad.length === 0, detail: `${vals.length}件中 ${bad.length}件がずれる${bad.length ? `（例 ${bad.slice(0, 3).join("・")}）` : ""}・戻せない料金 ${plus1.length}件（${plus1.join("・")}）は1円多い`, hits: [{ file: f, line: lineOf(read(f), read(f).indexOf("LETTERPACK_FEE_DEF")) }] };
 });
 
 // 決め事: 税抜への換算に Math.round(x/1.1) を使わない（切り捨てに統一）。 ズレID: M1
@@ -166,6 +171,31 @@ count("no-round-div-1_1", "M1", "Math.round( の中で /1.1 を使う箇所", as
     }
   }
   return { count: hits.length, hits };
+});
+
+// 決め事: 消費税・税抜・税込の計算は admin/js/money-rules.js の1か所だけ（2026-12-12 2-2a）。 ズレID: M1/M2
+// 緑にするには: 1.1・10/110・0.1 を掛けたり割ったりしている箇所を money-rules.js の関数（taxOfIncl・exclOfIncl・taxOfExcl・inclOfExcl）に置き換える。
+bool("tax-calc-single", "M1/M2", "税の計算（1.1・10/110・0.1・11/10 などの掛け算・割り算）を money-rules.js の外でしていない（admin/js・js・functions・admin の HTML）", async () => {
+  const re = /10\s*\/\s*110(?![\d])|100\s*\/\s*110(?![\d])|110\s*\/\s*100(?![\d])|\*\s*11\s*\/\s*10(?![\d])|\/\s*1\.10?(?![\d])|\*\s*1\.10?(?![\d])|\*\s*0?\.10?(?![\d])/;
+  const hits = [];
+  const htmls = fs.readdirSync(path.join(ROOT, "admin")).filter((f) => f.endsWith(".html")).map((f) => path.join("admin", f)); // 画面の HTML に直接書いたスクリプト
+  for (const f of [...codeFiles(), ...htmls]) {
+    if (f === path.join("admin", "js", "money-rules.js")) continue;
+    const isHtml = f.endsWith(".html");
+    let inScript = !isHtml; // HTML は <script> の中だけを見る（説明文の中の式は拾わない）
+    read(f).split("\n").forEach((ln, i) => {
+      if (isHtml) {
+        if (/<script\b(?![^>]*\bsrc=)[^>]*>/i.test(ln)) inScript = true;
+        const was = inScript;
+        if (/<\/script>/i.test(ln)) inScript = false;
+        if (!was) return;
+      }
+      const tr = ln.trim();
+      if (tr.startsWith("//") || tr.startsWith("*")) return;
+      if (re.test(ln.replace(/\/\/.*$/, ""))) hits.push({ file: f, line: i + 1 });
+    });
+  }
+  return { ok: hits.length === 0, detail: `${hits.length}件${hits.length ? `（${hits.slice(0, 3).map(at).join("・")}）` : ""}`, hits };
 });
 
 // 決め事: 都道府県の並びは localeCompare（五十音）でなく、北から南の公式順（area.js の PREFECTURES）。 ズレID: S1

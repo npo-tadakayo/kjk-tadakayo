@@ -1,6 +1,7 @@
 // 請求書（INV）の描画を supply-print（印刷ページ）と経理報告のPDF生成（供給管理）で共有する共通モジュール。
 // po-doc.js と同じ役割・同じ作法。CSS は supply-print.html の <style> 内 .inv-* と内容を一致させること
 // （あちらは送付状・領収書等と同居のため別管理。こちらは .inv 配下で完結する自己完結版）。
+import { inclOfExcl, taxOfIncl, exclOfIncl, taxOfExcl } from "./money-rules.js"; // 消費税の計算の正本（切り捨て・2026-12-12 2-2a）
 import { displaySupportFeeName, ownReaderNoteText } from "./support-fee-names.js"; // 旧い品名を表示のとき新しい呼び名にそろえる（保存値は変えない・2026-11-15）
 function esc(s){ return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
 function yen(n){ const v=Number(n||0); return (v<0?"−":"")+"¥"+Math.abs(v).toLocaleString("ja-JP"); }
@@ -33,16 +34,17 @@ export function invoiceTotals(s){
   let goodsExcl, shipIncl, sub, tax, total;
   if (taxIncluded) {
     // 明細は税込。送料だけ税抜なので税込に直してから足し、消費税は合計から割り戻す
-    shipIncl = Math.round(shipExcl * 1.1);
+    // 送料の税込は「税抜＋切り捨てた消費税」（2026-12-12 決定21・N4。以前は四捨五入で、送料欄を切り捨てで作ると 546→601 にずれた）
+    shipIncl = inclOfExcl(shipExcl);
     total = goods + shipIncl;
-    tax = Math.floor(total * 10 / 110);
+    tax = taxOfIncl(total);
     sub = total - tax;              // 税抜相当
-    goodsExcl = goods - Math.floor(goods * 10 / 110);
+    goodsExcl = exclOfIncl(goods);
   } else {
     goodsExcl = goods;
     shipIncl = shipExcl;
     sub = goodsExcl + shipExcl;
-    tax = Math.floor(sub * 0.1);
+    tax = taxOfExcl(sub);
     total = sub + tax;
   }
   // 過入金の充当（前回多くお振込みいただいた分を今回の請求から差し引く。税込金額に対する充当）
