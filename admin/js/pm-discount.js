@@ -13,6 +13,7 @@
 //   ・見積もりの computeAmounts（estimate-pricing.js）は変えない。値引きは amounts.pmDiscount に持ち、合計などを値引き後にする
 //   ・値引きは税込（事業所向け）の出荷だけ（認定事業者向け＝税抜の卸には入れない）
 
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）。Functions の写し .mjs では functions/money-format.js を読む
 export const PM_DISCOUNT_SKU = "discount";
 export const PM_DISCOUNT_NAME = "接続サポート等経費（伴走支援費）の値引き";
 export const FLOOR = 15000;          // 報酬の下限（税込）。これを下回る値引きは確認を取る
@@ -20,10 +21,7 @@ export const MAX_REASON = 500;
 const B_SKUS = ["support-fee", "discount"];
 
 const num = (v) => Number(v) || 0;
-export function yenText(n) {
-  const v = Math.round(Number(n) || 0);
-  return `${v < 0 ? "−" : ""}¥${String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
-}
+export { yen as yenText }; // 円の表示は money-format.js（2-2b）。名前は呼び出し側・テストのために残す
 
 // ===== 明細の見分け =====
 export function isPmRow(i) {
@@ -72,7 +70,7 @@ export function validatePmDiscount({ amount, reason, standardFee, remove = false
       : (typeof amount === "string" && /^\d+$/.test(amount.trim()) ? Number(amount.trim()) : NaN);
     if (!Number.isInteger(amt) || amt < 1) { errors.push("値引きの額は1円以上の整数（税込）で入れてください"); amt = 0; }
     else if (Number.isFinite(std) && amt > std) {
-      errors.push(`値引きが伴走支援費の標準額（${yenText(std)}）を超えています。値引き後の伴走支援費はマイナスにできません`);
+      errors.push(`値引きが伴走支援費の標準額（${yen(std)}）を超えています。値引き後の伴走支援費はマイナスにできません`);
     }
   }
   const feeAfter = Number.isFinite(std) ? std - amt : 0;
@@ -124,13 +122,13 @@ export function checkPmRows(items, pmMeta) {
     const r = rows[0];
     if (num(r.qty) !== 1 || !r.nonStock || !(num(r.unitPrice) < 0)) errors.push("伴走支援費の値引きの行の形が正しくありません");
     if (!metaAmt) errors.push("伴走支援費の値引きの行に、値引きの記録（判断した人・理由）がありません");
-    else if (-num(r.unitPrice) !== metaAmt) errors.push(`伴走支援費の値引きの行（${yenText(-num(r.unitPrice))}）と記録（${yenText(metaAmt)}）が合いません`);
+    else if (-num(r.unitPrice) !== metaAmt) errors.push(`伴走支援費の値引きの行（${yen(-num(r.unitPrice))}）と記録（${yen(metaAmt)}）が合いません`);
   } else if (metaAmt) {
     errors.push("値引きの記録があるのに、値引きの行がありません（行が消えています）");
   }
   if (rows.length) {
     const after = standardFeeOf(items) - pmAmountOfItems(items);
-    if (after < 0) errors.push(`値引き後の伴走支援費がマイナスになります（標準額 ${yenText(standardFeeOf(items))}・値引き ${yenText(pmAmountOfItems(items))}）。先に値引きを外すか額を直してください`);
+    if (after < 0) errors.push(`値引き後の伴走支援費がマイナスになります（標準額 ${yen(standardFeeOf(items))}・値引き ${yen(pmAmountOfItems(items))}）。先に値引きを外すか額を直してください`);
   }
   return { ok: errors.length === 0, errors };
 }
@@ -164,11 +162,11 @@ export function pmRecalcBelowFloorText({ target = "", prev = null, next = null, 
   const where = target ? `（${target}）` : "";
   const who = byName || byEmail;
   return {
-    subject: `⚠ 下限を下回りました: 伴走支援費の値引き後 ${yenText(r.feeAfter)}${where}`,
+    subject: `⚠ 下限を下回りました: 伴走支援費の値引き後 ${yen(r.feeAfter)}${where}`,
     body: [
-      `出荷の修正で伴走支援費の標準額が変わり、値引き後が報酬の下限 ${yenText(FLOOR)} を下回りました（承知のうえで保存）`,
-      `標準額: ${p.standardFee != null ? `${yenText(p.standardFee)} → ` : ""}${yenText(r.standardFee)}`,
-      `値引き: ${yenText(r.amount)}／値引き後: ${p.feeAfter != null ? `${yenText(p.feeAfter)} → ` : ""}${yenText(r.feeAfter)}`,
+      `出荷の修正で伴走支援費の標準額が変わり、値引き後が報酬の下限 ${yen(FLOOR)} を下回りました（承知のうえで保存）`,
+      `標準額: ${p.standardFee != null ? `${yen(p.standardFee)} → ` : ""}${yen(r.standardFee)}`,
+      `値引き: ${yen(r.amount)}／値引き後: ${p.feeAfter != null ? `${yen(p.feeAfter)} → ` : ""}${yen(r.feeAfter)}`,
       `修正した人: ${who}${byEmail && byName && byName !== byEmail ? `（${byEmail}）` : ""}`,
     ].join("\n"),
   };
@@ -194,24 +192,24 @@ export function pmActivityText({ target = "", prevAmount = 0, rec = null, reason
   const prev = num(prevAmount);
   const where = target ? `（${target}）` : "";
   if (!rec || !(num(rec.amount) > 0)) {
-    return { subject: `伴走支援費の値引きを外した（${yenText(prev)}）${where}`,
+    return { subject: `伴走支援費の値引きを外した（${yen(prev)}）${where}`,
       body: [`理由: ${String(reason).trim()}`, byName ? `判断: ${byName}` : ""].filter(Boolean).join("\n") };
   }
   const head = prev > 0 && prev !== num(rec.amount)
-    ? `伴走支援費の値引きを変更（${yenText(prev)} → ${yenText(rec.amount)}・標準 ${yenText(rec.standardFee)} → ${yenText(rec.feeAfter)}）`
-    : `伴走支援費を値引き（${yenText(rec.amount)}・標準 ${yenText(rec.standardFee)} → ${yenText(rec.feeAfter)}）`;
+    ? `伴走支援費の値引きを変更（${yen(prev)} → ${yen(rec.amount)}・標準 ${yen(rec.standardFee)} → ${yen(rec.feeAfter)}）`
+    : `伴走支援費を値引き（${yen(rec.amount)}・標準 ${yen(rec.standardFee)} → ${yen(rec.feeAfter)}）`;
   return {
     subject: `${rec.belowFloor ? "⚠ " : ""}${head}${where}`,
     body: [
       `理由: ${rec.reason}`,
       `判断: ${rec.byName || rec.byEmail}${rec.byEmail && rec.byName && rec.byName !== rec.byEmail ? `（${rec.byEmail}）` : ""}`,
       rec.belowFloor
-        ? `⚠ 値引き後の伴走支援費 ${yenText(rec.feeAfter)} は、報酬の下限 ${yenText(FLOOR)} を下回ります（承知のうえで入れました）`
-        : `値引き後の伴走支援費は報酬の下限 ${yenText(FLOOR)} 以上です`,
+        ? `⚠ 値引き後の伴走支援費 ${yen(rec.feeAfter)} は、報酬の下限 ${yen(FLOOR)} を下回ります（承知のうえで入れました）`
+        : `値引き後の伴走支援費は報酬の下限 ${yen(FLOOR)} 以上です`,
     ].join("\n"),
   };
 }
 // 台数・区分を変えて見積もりを作り直したとき（reviseQuote）に、値引きが外れたことを残す1行
 export function pmRemovedByReviseText(amount) {
-  return `伴走支援費の値引き（${yenText(amount)}）は外れました（台数・区分が変わったため。必要なら管理者が入れ直してください）`;
+  return `伴走支援費の値引き（${yen(amount)}）は外れました（台数・区分が変わったため。必要なら管理者が入れ直してください）`;
 }

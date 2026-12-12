@@ -206,7 +206,6 @@ section("F. 書いた人の見分け（uid → メール）・結線");
     db, admin,
     getWebhook: async (kind) => (kind === "pm" ? "https://example.invalid/pm" : ""),
     postChatText: async (url, text) => { fakePosts.push({ url, text }); },
-    fmtNum: (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ","),
     maskUrl: (e) => String(e && e.message || e),
     authEmailOf: async (uid) => ({ "uid-staff": STAFF, "uid-admin": ADMIN }[uid] || ""),
   });
@@ -221,7 +220,7 @@ section("F. 書いた人の見分け（uid → メール）・結線");
   // 通知に失敗しても記録は残る（結果を記録に書く）
   const watchNg = makeWatch({ db, admin, getWebhook: async () => "https://example.invalid/pm",
     postChatText: async () => { throw new Error("Chat投稿に失敗しました（500）"); },
-    fmtNum: String, maskUrl: (e) => String(e && e.message || e), authEmailOf: async () => "" });
+    maskUrl: (e) => String(e && e.message || e), authEmailOf: async () => "" });
   await watchNg.handleShipmentWrite(await write("s-f4", ship({ soNumber: "SH-F-4" })));
   const L4 = (await logsOf("s-f4"))[0] || {};
   check("通知に失敗 → 記録は残り notify: error", L4.notify === "error" && /500/.test(L4.notifyError || ""), JSON.stringify(L4));

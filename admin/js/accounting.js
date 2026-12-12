@@ -2,6 +2,7 @@
 // 集計は accounting-rules.js（純粋関数・scripts/test-accounting-rules.mjs）。この画面は読むだけで、何も書き込まない。
 // 本番の記録だけを読む（練習モード中でも getProdFirestore。練習データ _practiceBy は集計側でも除く）。
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { yenOrUnconfirmed as yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getProdFirestore, collection, getDocs, isPracticeMode } from "/js/fs.js";
 import { gateRole } from "/js/role.js";
@@ -15,7 +16,6 @@ const prod = getProdFirestore(app);
 
 const $ = (id) => document.getElementById(id);
 function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-const yen = (n) => (n == null ? "未確認" : `${Number(n) < 0 ? "−" : ""}¥${Math.abs(Number(n) || 0).toLocaleString("ja-JP")}`);
 const qty = (n) => `${Number(n || 0).toLocaleString("ja-JP")}台`;
 const neg = (n) => (Number(n) < 0 ? ' class="num acc-neg"' : ' class="num"');
 function toast(m) { const t = $("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(t._t); t._t = setTimeout(() => (t.style.display = "none"), 2500); }

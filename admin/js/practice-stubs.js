@@ -6,6 +6,7 @@
 // 本番の Functions の書き込み内容は functions/index.js の同名の関数に合わせてある。
 // 本番側を変えたら、ここも合わせること（練習の画面が本番と違う動きにならないように）。
 import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, collection, doc, getDoc, getDocs, query, where, addDoc, updateDoc,
   writeBatch, runTransaction, serverTimestamp, arrayUnion, increment, deleteField, Timestamp }
@@ -38,7 +39,6 @@ function todayJst() {
   return new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 }
 const isMail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || ""));
-const fmtNum = (n) => Number(n || 0).toLocaleString("ja-JP");
 const PRACTICE_NOTE = "【練習モード：実際には送信していません】";
 
 /** 画面の下に「送っていません」を出す（各画面のトーストとは別に、取り違えないよう必ず出す） */
@@ -776,7 +776,7 @@ export const PRACTICE_STUBS = {
     b.set(doc(collection(db(), "activities")), {
       caseId: kase.id, type: "memo", occurredAt: now, userId: u.uid, userName: u.email,
       subject: `見積もりを作成（${estNo}・v${version}・スタッフ）`,
-      body: `プラン: ${calc.plan.label}\n構成: ${calc.ownReaderIncl > 0 ? `カードリーダーは事業所が自分で購入（¥${fmtNum(calc.ownReaderIncl)}・税込）・伴走支援費のみ ¥${fmtNum(calc.accFeeIncl)}` : cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ") + (ci.noAccompany ? "（伴走支援費なし・カードリーダーのみ）" : "")}${connector ? `（USB ${connector === "C" ? "Type-C" : "Type-A"}）` : ""}\n合計（税込）: ¥${fmtNum(calc.totalIncl)}／自己負担: ¥${fmtNum(calc.selfPay)}`
+      body: `プラン: ${calc.plan.label}\n構成: ${calc.ownReaderIncl > 0 ? `カードリーダーは事業所が自分で購入（${yen(calc.ownReaderIncl)}・税込）・伴走支援費のみ ${yen(calc.accFeeIncl)}` : cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ") + (ci.noAccompany ? "（伴走支援費なし・カードリーダーのみ）" : "")}${connector ? `（USB ${connector === "C" ? "Type-C" : "Type-A"}）` : ""}\n合計（税込）: ${yen(calc.totalIncl)}／自己負担: ${yen(calc.selfPay)}`
         + (basis ? `\n購入額の根拠: ${basis}` : "")
         + (note ? `\nメモ: ${String(note).trim()}` : ""),
       attachmentUrls: [],
@@ -888,8 +888,8 @@ export const PRACTICE_STUBS = {
     b.set(doc(collection(db(), "activities")), {
       caseId: base.caseId, type: "memo", occurredAt: now, userId: u.uid, userName: u.email,
       subject: `見積もりを変更（${estNo} v${base.version} → v${version}）`,
-      body: `理由: ${String(reason).trim()}\n変更前: ${before}（¥${fmtNum(Number(base.amounts?.totalIncl || 0))}）\n`
-        + `変更後: ${after}（¥${fmtNum(calc.totalIncl)}）`
+      body: `理由: ${String(reason).trim()}\n変更前: ${before}（${yen(Number(base.amounts?.totalIncl || 0))}）\n`
+        + `変更後: ${after}（${yen(calc.totalIncl)}）`
         + (shipmentId && shipStatus === "draft" ? `\n出荷 ${base.shipmentNo || ""} の下書きも新しい内容に更新しました。` : "")
         + pmNote
         + (consentStale !== true ? "" : consentClearReason
@@ -1006,7 +1006,7 @@ export const PRACTICE_STUBS = {
       attachmentUrls: [],
     });
     await b.commit();
-    showPracticeNotice(newPm ? `伴走支援費の値引き（−¥${fmtNum(newPm)}）を入れた版を作りました（練習用のデータです）` : "値引きを外した版を作りました（練習用のデータです）");
+    showPracticeNotice(newPm ? `伴走支援費の値引き（−${yen(newPm)}）を入れた版を作りました（練習用のデータです）` : "値引きを外した版を作りました（練習用のデータです）");
     return { ok: true, quoteId: quoteRef.id, version, totalIncl: amounts.totalIncl, pmDiscount: newPm, belowFloor: !!(rec && rec.belowFloor),
       mailed: false, shipmentUpdated: !!(shipmentId && shipStatus === "draft"), ...(consentStale == null ? {} : { orderConsentStale: consentStale }) };
   },
@@ -1056,7 +1056,7 @@ export const PRACTICE_STUBS = {
           attachmentUrls: [],
         });
       }
-      showPracticeNotice(newPm ? `出荷に伴走支援費の値引き（−¥${fmtNum(newPm)}）を入れました（練習用のデータです）` : "出荷の値引きを外しました（練習用のデータです）");
+      showPracticeNotice(newPm ? `出荷に伴走支援費の値引き（−${yen(newPm)}）を入れました（練習用のデータです）` : "出荷の値引きを外しました（練習用のデータです）");
       return { ok: true, shipmentId, soNumber: s.soNumber || "", pmDiscount: newPm, belowFloor: !!(rec && rec.belowFloor), standardFee };
     });
   },

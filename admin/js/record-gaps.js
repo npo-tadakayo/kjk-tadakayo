@@ -2,6 +2,7 @@
 // 画面（supply.js / supply-print.js / quote-admin.js / case-detail.js / kanban.js）から呼ぶ純関数だけを置く。
 // Firestore にも DOM にも触らない（node scripts/test-record-gaps.mjs でそのまま試せるように）。
 import { MAILED_PENDING_LABEL, mailedPendingOf, shipStatusOf, paymentsOf, netPaidOf } from "./ship-flow.js";
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { SHIP_CANCEL_STALE_TEXT } from "./ship-cancel-case.js"; // 点検9（出荷キャンセルで見積もり確認中に戻した案件の承諾書）
 
 // ===== 点検3: 請求書・領収証・催促のメールを、案件の対応記録（activities）に残す =====
@@ -81,7 +82,6 @@ export function receiptSaveInfoOf(s) {
 // 発送済（未請求）のうちに入金を記録した出荷は、行を見ても入金が分からなかった。
 // 入金の記録・消込・状態は一切変えない（ここは読むだけ）。請求済・入金済は従来の表示のまま（null を返す）。
 // 金額は ship-flow.js の netPaidOf（入金 − 返金）＝ supply.js の netPaid と同じ数え方。
-const yenText = (n) => "¥" + Number(n || 0).toLocaleString("ja-JP"); // supply.js の yen と同じ書き方
 // キャンセルした出荷・返金して手元に残っていない（差引 0 円以下）出荷は出さない（2026-11-10 PR #62 レビュー指摘。
 // 全額返金でも「入金済 ¥0」と緑で出ていた）。
 export function prepaidNoteOf(s) {
@@ -96,7 +96,7 @@ export function prepaidNoteOf(s) {
   const refunded = net !== pays.reduce((a, p) => a + (Number(p.amount) || 0), 0);
   return {
     net, count: pays.length, lastDate: last,
-    text: `入金済 ${yenText(net)}（請求前に記録${last ? `・${last}` : ""}${pays.length > 1 ? `・${pays.length}回` : ""}${refunded ? "・返金差引後" : ""}）`,
+    text: `入金済 ${yen(net)}（請求前に記録${last ? `・${last}` : ""}${pays.length > 1 ? `・${pays.length}回` : ""}${refunded ? "・返金差引後" : ""}）`,
   };
 }
 

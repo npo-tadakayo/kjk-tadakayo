@@ -21,6 +21,7 @@
 //     connectionLabel(product) を併記する。取得できない品番はそのまま sku を出す
 
 import { normalizeEmail } from "/js/normalize.js";
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 // 案件の事業種別 → プランの既定値（2026-12-04・#539。見積もりページと同じ区分。スタッフが手で変える道は残す）
 import { planOfServiceType, PLAN_LABELS } from "/js/service-types.js";
 import {
@@ -81,7 +82,6 @@ function ymdJst(ts) {
   } catch { return ""; }
 }
 
-function yen(n) { return `¥${(Number(n) || 0).toLocaleString("ja-JP")}`; }
 
 // 品番1件 → 「CIR415A（Bluetooth／USB Type-C）」等の表示名（products に無ければ sku のまま）
 function productDisplayName(sku) {

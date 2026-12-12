@@ -7,6 +7,6 @@
   "simulator-no-price-literal": { "zure": "M3", "reason": "simulator.js に料金・上限額の直書きが残っている", "max": 5 },
   "escape-fn-count": { "zure": "M7", "reason": "HTMLエスケープ関数がファイルごとに自前定義されている", "max": 47 },
   "role-literal-count": { "zure": "M10", "reason": "人を選ぶ候補の絞り込み7件（badges・learning-core・learning・supply・support-checklist・trainer-rules 2件）は 2-4 で人を選ぶ部品にまとめるときに直す。sidebar.js の3件は import できない古い形式（メニューの出し分けだけ）", "max": 10 },
-  "yen-fn-count": { "zure": "M5", "reason": "円の表示関数がファイルごとに自前定義されている", "max": 32 },
+  "yen-public": { "zure": "N9", "reason": "公開ページ（mitsumori.html・js/order-consent-page.js）は普通のスクリプトで money-format.js を読み込めず、円の表示を自前で持つ", "max": 4 },
   "partner-name-count": { "zure": "決定7", "reason": "「認定事業者」の呼び名が画面・書類に残っている（直すたびに max を下げる）", "max": 200 }
 }

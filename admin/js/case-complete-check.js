@@ -4,8 +4,8 @@
 // import は相対パス（ブラウザでは /js/ 配下として、node のテストでもそのまま読める）。
 
 import { invoiceTotals } from "./invoice-doc.js";
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 
-const yen = (n) => "¥" + Math.round(Number(n) || 0).toLocaleString("ja-JP");
 
 /** 出荷の状態（未設定の古い出荷は発送済とみなす。supply.js・case-detail.js と同じ） */
 export function shipStatusOf(s) { return (s && s.status) || "shipped"; }

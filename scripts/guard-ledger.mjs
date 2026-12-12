@@ -319,10 +319,40 @@ count("role-literal-count", "M10", "画面のコードでのロールの直書�
   return { count: hits.length, hits };
 });
 
-// 決め事: 円の表示関数は1つに集約。 ズレID: M5
-// 緑にするには: 共通の yen を1つ作り、各ファイルの自前定義を import に置き換える（max を下げていく）。
-count("yen-fn-count", "M5", "円の表示関数の定義数（admin/js・js・functions）", async () => {
-  const hits = grepFiles(codeFiles(), /\bfunction\s+(yen|fmtYen)\b|\b(const|let|var)\s+(yen|fmtYen)\s*=/g);
+// 決め事: 円の表示は admin/js/money-format.js（Functions は写しの functions/money-format.js）の yen を通す。自前の yen を作らない・その場で "¥" を付けない
+//   （決定22: マイナスは −¥1,000／決定23: 空と0円は今の見え方＝会計は未確認・報告書は —）。 ズレID: M5
+// 例外: 見積もりの価格ロジック estimate-pricing.js（公開ページと同じ中身の普通のスクリプトで読み込めない・正の整数だけ）。公開ページは yen-public（N9）で数える。
+const YEN_DEF = /\bfunction\s+(yen|fmtYen|yenText|yenH|yenL|jpy)\s*\(|\b(const|let|var)\s+(yen|fmtYen|yenText|yenH|yenL|jpy)\s*=/;
+bool("yen-single", "M5", "円の表示関数の定義と、その場で「¥」を付ける整形が money-format.js の外に無い（admin/js・functions・admin の HTML）", async () => {
+  const inline = /(["'`]¥["'`]\s*\+)|¥\$\{/; // 「¥${yen(x)}」も ¥ が二重になるので拾う
+  const own = new Set([["admin", "js", "money-format.js"], ["functions", "money-format.js"], ["admin", "js", "estimate-pricing.js"], ["functions", "estimate-pricing.js"]].map((a) => path.join(...a)));
+  const hits = [];
+  const htmls = fs.readdirSync(path.join(ROOT, "admin")).filter((f) => f.endsWith(".html")).map((f) => path.join("admin", f)); // 画面の HTML に直接書いたスクリプト
+  for (const f of [...walk("admin/js"), ...walk("functions"), ...htmls]) {
+    if (own.has(f)) continue;
+    const isHtml = f.endsWith(".html");
+    let inScript = !isHtml; // HTML は <script> の中だけを見る
+    read(f).split("\n").forEach((ln, i) => {
+      if (isHtml) {
+        if (/<script\b(?![^>]*\bsrc=)[^>]*>/i.test(ln)) inScript = true;
+        const was = inScript;
+        if (/<\/script>/i.test(ln)) inScript = false;
+        if (!was) return;
+      }
+      const tr = ln.trim();
+      if (tr.startsWith("//") || tr.startsWith("*")) return;
+      const code = ln.replace(/\/\/.*$/, "");
+      if (YEN_DEF.test(code) || inline.test(code)) hits.push({ file: f, line: i + 1 });
+    });
+  }
+  return { ok: hits.length === 0, detail: `${hits.length}件${hits.length ? `（${hits.slice(0, 3).map(at).join("・")}）` : ""}`, hits };
+});
+
+// 決め事: 公開ページの円の表示も money-format.js と同じ決まりにする。 ズレID: N9
+// 緑にするには: 公開ページ（mitsumori.html・js/order-consent-page.js）は普通のスクリプトで部品を読み込めない。
+//   公開ページを出す回で、写しを1つにして一致テストで縛る（max を下げていく）。
+count("yen-public", "N9", "公開ページの円の表示関数の自前の定義（js・ルート直下の html）", async () => {
+  const hits = grepFiles([...walk("js"), ...topFiles([".html"])], new RegExp(YEN_DEF.source, "g"));
   return { count: hits.length, hits };
 });
 

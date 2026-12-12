@@ -30,7 +30,8 @@ t("exports（firebase を読まない純粋関数だけ）", () => {
     "recalcPmRecord", "shipmentPmBlockedByQuote", "standardFeeOf", "standardFeeOfAmounts", "validatePmDiscount", "withoutPmRows", "yenText",
     "MSG_PM_CHANGED", "pmChangedSinceOpen", "pmRecalcBelowFloorText",
   ].sort());
-  assert.ok(!/^import /m.test(read("admin/js/pm-discount.js")));
+  // 読み込むのは純粋な円の表示 money-format.js だけ（firebase を読まない・2-2b）
+  assert.deepEqual(read("admin/js/pm-discount.js").split("\n").filter((l) => /^import /.test(l)).map((l) => l.replace(/;.*$/, "")), ['import { yen } from "./money-format.js"']);
   assert.equal(PM.PM_DISCOUNT_NAME, "接続サポート等経費（伴走支援費）の値引き");
   assert.equal(PM.PM_DISCOUNT_SKU, "discount");
   assert.equal(PM.FLOOR, 15000);

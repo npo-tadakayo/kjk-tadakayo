@@ -16,6 +16,7 @@
 //   displaySupportFeeName で新しい呼び名にそろえる（表示のときの正規化・保存値は変えない）。
 //   supply.js の古い出荷の台数の逆引き（/補助対象(\d+)台/）が新しい品名でも効くよう「補助対象N台」は残す。
 
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 /** 事業所向けの呼び名（見積書・領収証・承諾書・見積もりページ） */
 export const SUPPORT_FEE_LABEL = "接続サポート等経費（伴走支援費）";
 /** 助成金の申請手順書で、申請画面の入力欄を指すときの呼び名 */
@@ -30,7 +31,7 @@ export const SUPPORT_FEE_INTERNAL = "伴走支援費";
  * 見積書・請求書・承諾書・見積もりカードで同じ言い方にする。n＝事業所が購入したカードリーダーの金額（税込）
  */
 export function ownReaderNoteText(n) {
-  return `カードリーダーは事業所さまで購入済み（¥${Math.round(Number(n) || 0).toLocaleString("ja-JP")}・税込）`;
+  return `カードリーダーは事業所さまで購入済み（${yen(n)}・税込）`;
 }
 
 /** 自動の伴走支援費の行の品名（請求書・領収証にそのまま出る）。n＝補助対象の台数 */

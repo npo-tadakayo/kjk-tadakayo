@@ -6,9 +6,9 @@
 //   このページは**読むだけ**（署名のボタンは出さない）。焼き込んだ見積もりの内容（見積番号・版・事業所・品目・台数・金額）と署名の情報を出す。
 // ・伴走支援だけの承諾書（v1.1・kind なし）の署名ページの動きは consent-sign.js のまま変えない。
 import { itemsText, ORDER_RECEIVED_VIA } from "./order-consent.js";
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const yen = (n) => `¥${(Number(n) || 0).toLocaleString("ja-JP")}`;
 
 function toDate(v) {
   try {

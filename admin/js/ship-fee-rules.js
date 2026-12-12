@@ -11,6 +11,7 @@
 // ※ 倉庫の「発送済にする」で選ぶ配送の種別（レターパックプラス6台で1通・7台以上はゆうパック）は、
 //    荷物をどう送るかの話で、ここ（請求の送料）とは別。ここでは扱わない。
 import { priceIsTaxIncluded, invoiceTotals } from "./invoice-doc.js";
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { isLocked } from "./ship-flow.js";
 import { exclOfIncl } from "./money-rules.js";
 
@@ -79,7 +80,6 @@ export function needsOfficeFeeConfirm({ office, fee, savesMoney = true }) {
   return !!office && !!savesMoney && (Number(fee) || 0) > 0;
 }
 
-function yen(n) { const v = Number(n || 0); return (v < 0 ? "−" : "") + "¥" + Math.abs(v).toLocaleString("ja-JP"); }
 const OFFICE_FEE_SUFFIX = `（${OFFICE_FEE_NOTE}）`;
 
 /**

@@ -22,9 +22,10 @@
 // appConfig は使わない（区分の上限・品番は estimate-pricing.js が正本）。
 //
 // 記録・通知に利用者の個人情報（氏名・被保険者証番号）は入れない。通知の本文は事業所名・出荷番号・金額・だれ、まで。
-// index.js から require("./below-standard-watch")(deps) で作る（db・投稿先・金額の整形を共有するため）。テスト: scripts/test-below-standard-emu.mjs
+// index.js から require("./below-standard-watch")(deps) で作る（db・投稿先を共有するため。金額の整形は money-format.js）。テスト: scripts/test-below-standard-emu.mjs
 "use strict";
 
+const { yen } = require("./money-format"); // 円の表示（正本 admin/js/money-format.js の写し・2026-12-12 CRM改良 2-2b）
 const Pricing = require("./estimate-pricing");
 const Flow = require("./accept-flow");
 
@@ -77,8 +78,7 @@ function findBelowStandard(msf, { before, after, planLimit, readerSkus = READER_
 }
 
 module.exports = function makeBelowStandardWatch(deps) {
-  const { db, admin, getWebhook, postChatText, fmtNum, maskUrl, authEmailOf } = deps;
-  const jpy = (n) => `¥${fmtNum(n)}`;
+  const { db, admin, getWebhook, postChatText, maskUrl, authEmailOf } = deps;
 
   async function userOf(email) {
     const e = String(email || "").trim();
@@ -110,7 +110,7 @@ module.exports = function makeBelowStandardWatch(deps) {
       "【要確認】標準額より安い伴走支援費の出荷（管理者以外の保存・止めてはいません）",
       `事業所: ${officeName || "—"}`,
       `出荷: ${soNumber || "—"}`,
-      `金額: ${jpy(amount)}（標準額 ${jpy(standard)}）`,
+      `金額: ${yen(amount)}（標準額 ${yen(standard)}）`,
       `保存した人: ${email || `不明（${authType || "—"}・管理者かどうか分かりません。Functions のサービスアカウントに firebaseauth.viewer があるか確かめてください）`}`,
       "意図した値引きか確かめてください（記録は管理者だけが見られる _belowStandardLog に残しています）。",
     ].join("\n");

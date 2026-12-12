@@ -6,6 +6,7 @@
 // スイッチ appConfig/settings.orderByConsent（既定オフ）が切れているあいだ、ここの関数はどれも「今までどおり」を返す。
 // 練習モードでは練習DBの appConfig/settings を読む（fs.js が練習DBへ切り替える。本番の設定は読まない・変えない）。
 import { orderByConsentOn, ORDER_RECEIVED_VIA, isValidYmd, cleanSignedName } from "./order-consent-rules.js";
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 
 export { orderByConsentOn, ORDER_RECEIVED_VIA };
 
@@ -182,7 +183,6 @@ export const PRODUCT_NAMES = {
   "cir315a-04": "介護情報基盤 汎用カードリーダ CIR315A（Type-C）",
 };
 const escH = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const yenH = (n) => `¥${(Number(n) || 0).toLocaleString("ja-JP")}`;
 
 /** 見積もり1件の品目の行（「CIR415A … 補助対象 2台＋追加 1台」） */
 export function itemsText(items, nameOf = (sku) => PRODUCT_NAMES[sku] || sku) {
@@ -215,9 +215,9 @@ export function buildOrderConsentPrintHtml({ document: d, quotes, printedYmd = "
         <td>${escH(q.officeName || "")}</td>
         <td>${escH(Number(q.amounts && q.amounts.ownReaderIncl) > 0
           // カードリーダーは事業所が自分で購入（0台・2026-11-28）。品目の欄に購入済みと伴走支援費だけであることを書く
-          ? `カードリーダーは事業所で購入済み（${yenH(q.amounts.ownReaderIncl)}・税込）・接続サポート等経費（伴走支援費）のみ`
+          ? `カードリーダーは事業所で購入済み（${yen(q.amounts.ownReaderIncl)}・税込）・接続サポート等経費（伴走支援費）のみ`
           : (q.amounts && q.amounts.noAccompany === true) ? `${itemsText(q.items, nameOf)}（接続サポート等経費（伴走支援費）なし・カードリーダーのみ）` : itemsText(q.items, nameOf))}</td>
-        <td class="num">${yenH(q.amounts && q.amounts.totalIncl)}<br><span class="sub">自己負担 ${yenH(q.amounts && q.amounts.selfPay)}</span></td>
+        <td class="num">${yen(q.amounts && q.amounts.totalIncl)}<br><span class="sub">自己負担 ${yen(q.amounts && q.amounts.selfPay)}</span></td>
       </tr>`).join("");
   const sections = (d && Array.isArray(d.sections) ? d.sections : [])
     .map((s) => `<h3>${escH(s.title)}</h3><p>${escH(s.body)}</p>`).join("");
@@ -255,7 +255,7 @@ export function buildOrderConsentPrintHtml({ document: d, quotes, printedYmd = "
   <table>
     <thead><tr><th style="width:22%">見積番号・版</th><th style="width:22%">事業所</th><th>品目・台数</th><th style="width:18%">金額（税込）</th></tr></thead>
     <tbody>${rows}</tbody>
-    ${list.length > 1 ? `<tfoot><tr><th colspan="3" style="text-align:right">合計（${list.length}事業所）</th><td class="num"><strong>${yenH(total)}</strong><br><span class="sub">自己負担 ${yenH(self)}</span></td></tr></tfoot>` : ""}
+    ${list.length > 1 ? `<tfoot><tr><th colspan="3" style="text-align:right">合計（${list.length}事業所）</th><td class="num"><strong>${yen(total)}</strong><br><span class="sub">自己負担 ${yen(self)}</span></td></tr></tfoot>` : ""}
   </table>
   <p class="note">見積書の内容（品目・台数・金額）が変わった場合は、変更後の見積書であらためて本書をいただきます。</p>
   ${d && d.preamble ? `<p>${escH(d.preamble)}</p>` : ""}

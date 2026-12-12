@@ -3,9 +3,9 @@
 // ネットバンキング・ATM・銀行窓口・ゆうちょ銀行（郵便局）それぞれでの書き方を案内する。
 // 振込先は設定（appConfig/settings.billing*）、番号は invoice-doc.js の payerCodeOf を使う。
 import { payerCodeOf, invoiceNoOf, invoiceTotals, buildOnePagePdf, paymentDueText } from "/js/invoice-doc.js";
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 
 function esc(v){ return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
-const yen = (n) => "¥" + Math.round(Number(n)||0).toLocaleString("ja-JP");
 
 export const FURIKOMI_STYLE = `
 .fg{width:190mm;box-sizing:border-box;background:#fff;color:#000;font-family:"Noto Sans JP","Hiragino Sans",system-ui,sans-serif;font-size:10.5pt;line-height:1.65;padding:4mm 6mm;}

@@ -14,6 +14,8 @@
 // そのため import は持たない（pm-discount.js と同じ）。品名の初期値は正本 support-fee-names.js の SUPPORT_FEE_LABEL の写しで、
 // 一致は scripts/test-support-fee-names.mjs が確かめる。
 
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）。Functions の写し .mjs では functions/money-format.js を読む
+export { yen as yenText }; // 名前は呼び出し側・テストのために残す
 export const SUPPORT_FEE_SKU = "support-fee";
 // 品名の初期値（請求書・領収証に出る＝事業所向けの呼び名。2026-11-15 に「伴走支援費」から変更。保存済みの行の品名は書き換えない）
 // ＝ support-fee-names.js の SUPPORT_FEE_LABEL と同じ文字列（上の注記のとおり import せず写す）
@@ -38,7 +40,6 @@ export function parseYen(v) {
   return /^\d+$/.test(s) ? Number(s) : NaN;
 }
 const isBlank = (v) => v === null || v === undefined || String(v).trim() === "";
-export function yenText(n) { return `¥${Number(n).toLocaleString("ja-JP")}`; }
 
 // ===== 明細の見分け =====
 export function supportFeeRows(items) {
@@ -82,7 +83,7 @@ export function manualLimit({ planLimit, priorBuyerReaderCost, readerCost } = {}
 }
 export function limitText(lim) {
   if (!lim || !lim.known) return "入力できる上限：未確定（助成区分を選ぶと表示します）";
-  return `入力できる上限：${yenText(lim.limit)}`;
+  return `入力できる上限：${yen(lim.limit)}`;
 }
 
 // ===== 入力の検査（画面の入力欄の値を渡す） =====
@@ -107,9 +108,9 @@ export function validateManual({ amount, name, priorBuyerReaderCost, planLimit, 
   if (limit.known) {
     if (!Number.isNaN(amt) && amt >= 1 && amt > limit.limit) {
       errors.push(limit.limit > 0
-        ? `金額が上限を超えています。入力できる上限は ${yenText(limit.limit)} です`
-          + `（助成区分の上限 ${yenText(limit.planLimit)} − カードリーダー購入費 ${yenText(limit.prior + limit.reader)}）`
-        : `上限が0円のため、伴走支援費は入れられません（助成区分の上限 ${yenText(limit.planLimit)} − カードリーダー購入費 ${yenText(limit.prior + limit.reader)}）`);
+        ? `金額が上限を超えています。入力できる上限は ${yen(limit.limit)} です`
+          + `（助成区分の上限 ${yen(limit.planLimit)} − カードリーダー購入費 ${yen(limit.prior + limit.reader)}）`
+        : `上限が0円のため、伴走支援費は入れられません（助成区分の上限 ${yen(limit.planLimit)} − カードリーダー購入費 ${yen(limit.prior + limit.reader)}）`);
     }
   } else {
     // 区分が未選択だと上限が決まらず、上限を超える金額を止められない。区分を選ぶまで保存できない（2026-11-09 レビュー指摘）
@@ -165,7 +166,7 @@ export function checkSupportFeeRows(items, { planLimit, readerSkus } = {}) {
     const rest = (Array.isArray(items) ? items : []).filter((i) => i !== r);
     const lim = manualLimit({ planLimit, priorBuyerReaderCost: r.priorBuyerReaderCost ?? "", readerCost: readerCostOf(rest, readerSkus) });
     if (lim.known && !Number.isNaN(amt) && amt > lim.limit) {
-      errors.push(`任意の伴走支援費が上限を超えています（入力できる上限 ${yenText(lim.limit)}・入力 ${yenText(amt)}）`);
+      errors.push(`任意の伴走支援費が上限を超えています（入力できる上限 ${yen(lim.limit)}・入力 ${yen(amt)}）`);
     }
   }
   return { ok: errors.length === 0, errors };
@@ -185,9 +186,9 @@ export function belowStandardCheck({ amount, priorBuyerReaderCost, planLimit, re
   const errors = [];
   if (below && !unchanged) {
     if (!isAdmin) {
-      errors.push(`標準額（${yenText(lim.limit)}）より下げられるのは管理者だけです。標準額で入れるか、値引きは管理者に依頼してください`);
+      errors.push(`標準額（${yen(lim.limit)}）より下げられるのは管理者だけです。標準額で入れるか、値引きは管理者に依頼してください`);
     } else if (!String(memo ?? "").trim()) {
-      errors.push(`標準額（${yenText(lim.limit)}）より下げるときは、メモに理由を書いてください（値引きの判断の記録になります）`);
+      errors.push(`標準額（${yen(lim.limit)}）より下げるときは、メモに理由を書いてください（値引きの判断の記録になります）`);
     }
   }
   return { ok: errors.length === 0, errors, below, standard: lim.known ? lim.limit : null };
@@ -198,7 +199,7 @@ export function manualActivityText(item, { removed } = {}) {
   if (removed) return { subject: "任意の伴走支援費を外した", body: "" };
   const lines = [];
   if (item.name && item.name !== DEFAULT_MANUAL_NAME) lines.push(`品名: ${item.name}`);
-  if (item.priorBuyerReaderCost !== undefined) lines.push(`先方が購入したカードリーダー費用: ${yenText(item.priorBuyerReaderCost)}`);
+  if (item.priorBuyerReaderCost !== undefined) lines.push(`先方が購入したカードリーダー費用: ${yen(item.priorBuyerReaderCost)}`);
   if (item.manualMemo) lines.push(`メモ: ${item.manualMemo}`);
-  return { subject: `伴走支援費を任意の金額で設定（${yenText(item.unitPrice)}）`, body: lines.join("\n") };
+  return { subject: `伴走支援費を任意の金額で設定（${yen(item.unitPrice)}）`, body: lines.join("\n") };
 }

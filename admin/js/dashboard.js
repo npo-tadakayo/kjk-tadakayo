@@ -1,4 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { gateRole, applyViewerMode } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -20,7 +21,6 @@ const ENGAGED = ENGAGED_STATUSES;
 const APPLIED = [10, 11, 12, 13];
 const ADOPTED = [11, 12, 13];
 
-function yen(n) { return "¥" + Number(n || 0).toLocaleString("ja-JP"); }
 
 // ===== 今日やること（先頭カード） =====
 // cases / shipments それぞれ「読み込み中」「取得できませんでした」「件数」の3状態を持つ。
