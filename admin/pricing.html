@@ -30,6 +30,8 @@
     </aside>
     <main class="main-content">
       <div class="page-header"><h1 class="page-title">料金・送料設定</h1><button class="btn btn-primary" id="saveBtn" type="button"><i class="ti ti-device-floppy" aria-hidden="true"></i> 保存</button></div>
+      <!-- 設定を読めなかったときの知らせ（2026-12-12 CRM改良 2-3・M6）。表は既定値のまま見せ、保存はできない -->
+      <div id="settingsLoadError" role="alert" style="display:none;background:#fdecea;color:#8a1c1c;border:1px solid #f5c2c0;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:13px;font-weight:600"></div>
       <p class="page-intro">認定事業者への卸価格・送料の設定です。保存すると請求書などに反映されます。</p>
 
       <div class="card" id="loadingEl"><div class="card-body"><i class="ti ti-loader-2 ti-spin" aria-hidden="true"></i> 読み込み中...</div></div>

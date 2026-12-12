@@ -2,7 +2,6 @@
   "prefecture-order": { "zure": "S1", "reason": "cases.js と schedule-core.js が都道府県を五十音順で並べている（公式順にする）" },
   "new-user-trainee": { "zure": "P5", "reason": "ロールの既定値がまだ staff" },
   "assignee-role-filter": { "zure": "P1", "reason": "担当営業の候補をロールで絞っていない（有効なユーザー全員が出る）" },
-  "snapshot-error-handler": { "zure": "W1", "reason": "cases.js・kanban.js の onSnapshot 4箇所にエラー用の引数が無い" },
   "status-labels-single": { "zure": "M9", "reason": "report.js が STATUS_LABELS を独自に持っている" },
   "escape-fn-count": { "zure": "M7", "reason": "HTMLエスケープ関数がファイルごとに自前定義されている", "max": 47 },
   "role-literal-count": { "zure": "M10", "reason": "人を選ぶ候補の絞り込み7件（badges・learning-core・learning・supply・support-checklist・trainer-rules 2件）は 2-4 で人を選ぶ部品にまとめるときに直す。sidebar.js の3件は import できない古い形式（メニューの出し分けだけ）", "max": 10 },

@@ -52,6 +52,27 @@ function toast(msg) {
   t._timer = setTimeout(() => { t.style.display = "none"; }, 2500);
 }
 
+// 読み込みに失敗したときの知らせ（2026-12-12 CRM改良 2-3・ズレ一覧 W1）。「読み込み中」のまま止めない。
+// 案件そのもの（what が "案件"）: 一度も読めていなければ読み込み中の表示を知らせに差し替え、一覧を描かない（casesLoadFailed）。
+//   一度読めたあとの失敗は、表示が古いままであることを知らせる。それ以外（事業所・重複の確定）は案内だけ出す
+let casesLoadedOnce = false, casesLoadFailed = false;
+function showLoadFailed(what, e) {
+  const reason = (e && (e.code || e.message)) || "不明なエラー";
+  console.error(`${what}の読み込みに失敗`, e);
+  if (what === "案件" && !casesLoadedOnce) {
+    casesLoadFailed = true;
+    const el = document.getElementById("loadingEl");
+    el.style.display = "block";
+    el.setAttribute("role", "alert");
+    el.setAttribute("aria-busy", "false");
+    el.innerHTML = `<p style="margin:12px 0;color:#8a1c1c;font-weight:600">案件を読み込めませんでした。画面を読み込み直してください（${String(reason).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])}）</p>`;
+  } else if (what === "案件") {
+    toast("案件の更新を読み込めませんでした（表示は古いままです）。画面を読み込み直してください");
+  } else {
+    toast(`${what}を読み込めませんでした（一部の表示が欠けます）。画面を読み込み直してください`);
+  }
+}
+
 // appConfig/settings（紹介元の一覧などを持つ）
 let appSettings = {};
 let deadline = DEADLINE;
@@ -327,11 +348,12 @@ onAuthStateChanged(auth, async (user) => {
 
   const q = query(collection(db, "cases"), orderBy("receivedAt", "desc"));
   onSnapshot(q, (snap) => {
+    casesLoadedOnce = true; casesLoadFailed = false;
     allCases = snap.docs.map((d) => ({ _id: d.id, ...d.data() })).filter((c) => !c.archived);
     document.getElementById("loadingEl").style.display = "none";
     document.getElementById("kanbanBoard").style.display = "flex";
     fillAssigneeSelect(document.getElementById("assigneeFilter"), allCases, user.email);
     renderAlerts();
     renderBoard();
-  });
+  }, (e) => showLoadFailed("案件", e));
 });

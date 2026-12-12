@@ -1024,6 +1024,19 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - 呼び名（「認定事業者」→「認定パートナー」）は PDF では今回は変えない（第2段の言葉の回。12/12 次田さん「認定パートナーに統一」）。新しく足した知らせの文にも旧称は使っていない
 - 出すもの: Hosting admin（`partner-doc.js`・`partner-admin.js`・`partner-admin.html`）。Functions・ルールは変えていない
 
+**2026-12-12 設定を読めなかったら黙らない（CRM改良 2-3・ズレ一覧 M6・W1・決め事台帳 D-MONEY-28・D-UX-05・計画書の決定29）**
+- 設定（`appConfig/settings`）の読み込みは `admin/js/settings-load.js` の `readSettings(() => getDoc(doc(db,"appConfig","settings")))` に1つ。返り値は `{ data, error }`
+  - 文書が無い（まだ保存されていない）→ `data:{}`・`error:""`。項目ごとの既定値で動く（**本番の設定に `letterpackFee`・`yupackTable` は保存されたことがなく、送料はコードの既定値 `supply-pricing.js` で計算している**。料金・送料設定の画面も同じ既定値を出すので表示と計算は合っている）
+  - 読めなかった（通信・権限のエラー）→ `data:{}`・`error` に理由（code → message → 「不明なエラー」）
+- 読めなかったときの扱い（前は `try{…}catch(_){}` で黙って `{}` にし、直送の単価が `unitPriceFor`＝AB Circle の仕入値に、送料・発注者・経理の報告先が既定値になり、振込先の無い請求書が出た）
+  - 出荷・請求（`supply.js`）: 起動時に `settingsError` を持ち、画面の上の帯 `#settingsBanner` に `settingsBannerText` を出す。入口の関数（`openOrder`・`saveOrder`・`sendConfirmedOrder`・`openShip`・`saveShip`・`saveShipEdit`・`requestDraftShipment`・`reselectAndRequest`〔下書きへ戻す前〕・`openShipTypeModal`・`doChangeShipType`・`shipFromOrder`・`prefillShipFromCase`）の頭で `settingsBlocked(何を)` が alert を出して止める。一覧の表示は止めない（経理への報告・発送の段の表示は既定の設定で出る。帯に一言書いてある）
+  - メール4つ（`confirmOrder`・`openDunning`・`openInvoiceReport`〔請求済にする・経理への報告〕・`openGuideMail`）: 開くたびに読み直し、読めなければ開かない（`settingsBlockMessage`）。読めたら `settingsRecovered` で `appSettings` を新しくし、帯を消す（自然に直る）
+  - 料金・送料設定（`pricing.js`）: 表は既定値のまま見せるが、保存と「確定値をセット」のボタンを押せなくし、`#settingsLoadError` に知らせる（`save` の頭でも止める）。前は読めないまま保存すると既定値で本番の卸価格・送料を上書きした
+  - 印刷（`supply-print.js`）: 請求書・領収証・返金明細書・発注書・宛名は、書類の代わりに知らせを出し、印刷ボタンと Ctrl+P を止める（知らせを印刷させない）。宛名の印刷（`letterpack-print.js`）も同じ。認定事業者（`partner-admin.js`）は 2-2e の `appSettingsError` をこの部品で埋める
+- 範囲外（今までどおり黙って既定値）: 案件の一覧の紹介元・申請期限の帯、ホームの申請期限の帯、練習モードの代役。**カンバン・案件詳細は設定から `orderByConsent`（承諾書のサイン＝発注）も決めており、読めないとスイッチがオフ扱いになる**（ズレ一覧 N11）。協定書は設定を読めなくても作られ、甲の所在地が仮の文字になる（N12）
+- 一覧・カンバン（W1）: `onSnapshot` 4か所にエラー用の引数を付けた。案件を一度も読めていなければ読み込み中の表示を「案件を読み込めませんでした」に差し替え、一覧は描かない（`casesLoadFailed`。絞り込みで「0件」に見せない）。一度読めたあとの失敗は「表示は古いままです」と toast。事業所・重複の確定の失敗は案内（toast）だけ
+- 見張り: `scripts/test-settings-load.mjs`（12件）・`scripts/guard-ledger.mjs` の `settings-load-single`（M6）と `snapshot-error-handler`（W1・既知のズレから外した）・画面テスト（`scripts/ui/screens.test.mjs` の `runSettingsFailed` 8件。`settings-load.js` を「いつも読めなかった」を返すものに差し替えて、帯・新規出荷/新規発注の止め・一覧が見えること・料金・送料設定の保存の止め・請求書が出ないことを見る）。一覧・カンバンの失敗表示は画面テストで見ていない（onSnapshot を失敗させる手段が無い）
+
 ## §C16 マニュアルに「よくある質問（伴走支援）」の節（2026-11-15・ブランチ `feat/support-faq`）
 
 - `admin/manual.html` に章 `ch-sfaq`（目次・検索・開閉・印刷は既存の仕組みのまま）。**正本は `02_ケアプー事業/_共通/伴走支援FAQ/` の Markdown**（更新はそこ・CRM は写し）。載せるのは「回答あり／一部回答あり」の14件と「最近の注意」（証明書）だけ。要確認の10件は載せない。個人名・事業所名・地名は一般化。テスト `scripts/test-manual-support-faq.mjs`（6）。ケアプー記録・社内ポータルはリンクだけ（写しを持たない）

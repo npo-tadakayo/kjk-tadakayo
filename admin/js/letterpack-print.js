@@ -12,6 +12,7 @@ import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/
 import { getFirestore, doc, getDoc, getDocs, collection, updateDoc, serverTimestamp } from "/js/fs.js";
 import { renderLabel, fitLabel as fitLabelEl, labelTypeOf } from "/js/letterpack-label.js";
 import { locationSender, defaultLocationIdOf } from "/js/warehouse-rules.js";
+import { readSettings, settingsBlockMessage } from "/js/settings-load.js"; // 設定の読み込み（読めなければ宛名を作らない・2026-12-12 CRM改良 2-3・M6）
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -81,8 +82,10 @@ onAuthStateChanged(auth, async (user) => {
     const snap = await getDoc(doc(db, "shipments", id));
     if (!snap.exists()) { loading.textContent = "出荷が見つかりません"; return; }
     const s = snap.data();
-    let st = {};
-    try { const ss = await getDoc(doc(db, "appConfig", "settings")); st = ss.exists() ? ss.data() : {}; } catch (_) {}
+    // 差出人は設定から。読めないと差出人が選べない宛名になるので作らない（2026-12-12 2-3・M6）
+    const loaded = await readSettings(() => getDoc(doc(db, "appConfig", "settings")));
+    if (loaded.error) { loading.textContent = settingsBlockMessage("宛名の作成", loaded.error).replace(/\n/g, " "); return; }
+    const st = loaded.data;
     let loc = null;
     try {
       const ls = await getDocs(collection(db, "locations"));
