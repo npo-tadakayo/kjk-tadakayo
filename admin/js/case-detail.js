@@ -24,6 +24,7 @@ import { buildContactUpdate, contactChangeActivity, quoteNeedsEmailFix } from "/
 import { initSupportChecklist } from "/js/support-checklist.js";
 import { dateDefault, resolveTab, activityRefLink, sessionAnchorId } from "/js/onsite-record.js";
 import { trackUnsaved, unsavedSpanHtml, discardUnsaved } from "/js/save-mode.js";
+import { PURPOSE, peopleOptionsHtml } from "/js/people-pick.js"; // 人を選ぶ候補の決まり（2026-12-13 2-4a）
 import { initConsentCard, refreshConsentCard } from "/js/consent-admin.js";
 import { initPreGuideCard } from "/js/pre-guide.js";
 import { shouldAskSupportDone, supportDoneAskText, SUPPORT_DONE_STATUS } from "/js/record-gaps-case.js";
@@ -243,7 +244,7 @@ async function saveVisitExtras() {
 }
 
 // ===== 担当営業（assignedUserId / assignedUserName） =====
-// users コレクション（doc id = メールアドレス）から候補を作る。role では絞らない（全員が候補）。
+// users コレクション（doc id = メールアドレス）から候補を作る。だれを出すかは people-pick.js の ASSIGNEE（有効なスタッフ・管理者だけ・2026-12-13 2-4a）。
 // 一覧・カンバンは assignedUserName を表示するため、保存時は必ず ID と 氏名 の両方を書く。
 function userDisplayName(u) { return (u && (u.name || u._id)) || ""; }
 
@@ -251,18 +252,12 @@ function renderAssigneeSelect() {
   const sel = document.getElementById("assigneeSelect");
   if (!sel) return;
   const cur = currentCase?.assignedUserId || "";
-  const actives = usersList.filter((u) => u.active !== false)
-    .slice().sort((a, b) => userDisplayName(a).localeCompare(userDisplayName(b), "ja"));
-  let html = `<option value="">未割当</option>`
-    + actives.map((u) => `<option value="${escHtml(u._id)}">${escHtml(userDisplayName(u))}</option>`).join("");
-  // 無効化された／削除されたユーザーが割り当て済みの場合も、その人を選択肢に残す
-  // （勝手に別の人へ化けたり「未割当」に戻ったりしないように。紹介元と同じ考え方）
-  if (cur && !actives.some((u) => u._id === cur)) {
-    const known = usersList.find((u) => u._id === cur);
-    const name = userDisplayName(known) || currentCase?.assignedUserName || cur;
-    html += `<option value="${escHtml(cur)}">${escHtml(name)}（無効）</option>`;
-  }
-  sel.innerHTML = html;
+  // 候補の決まりは people-pick.js：有効なスタッフ・管理者だけ（練習生・閲覧のみ・倉庫は出さない＝D-ROLE-03）・自分→名前順。
+  // いまの担当が候補から外れていても（練習生・無効・削除済み）、勝手に別の人や「未割当」に化けないよう印を付けて残す
+  sel.innerHTML = peopleOptionsHtml(usersList, PURPOSE.ASSIGNEE, {
+    myId: currentUser?.email || "", practice: isPracticeMode(), selectedId: cur,
+    fallbackName: currentCase?.assignedUserName || "", blankLabel: "未割当",
+  });
   sel.value = cur;
 }
 

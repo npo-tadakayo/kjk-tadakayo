@@ -1037,6 +1037,23 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - 一覧・カンバン（W1）: `onSnapshot` 4か所にエラー用の引数を付けた。案件を一度も読めていなければ読み込み中の表示を「案件を読み込めませんでした」に差し替え、一覧は描かない（`casesLoadFailed`。絞り込みで「0件」に見せない）。一度読めたあとの失敗は「表示は古いままです」と toast。事業所・重複の確定の失敗は案内（toast）だけ
 - 見張り: `scripts/test-settings-load.mjs`（12件）・`scripts/guard-ledger.mjs` の `settings-load-single`（M6）と `snapshot-error-handler`（W1・既知のズレから外した）・画面テスト（`scripts/ui/screens.test.mjs` の `runSettingsFailed` 8件。`settings-load.js` を「いつも読めなかった」を返すものに差し替えて、帯・新規出荷/新規発注の止め・一覧が見えること・料金・送料設定の保存の止め・請求書が出ないことを見る）。一覧・カンバンの失敗表示は画面テストで見ていない（onSnapshot を失敗させる手段が無い）
 
+
+**2026-12-13 人を選ぶ部品を1つに（CRM改良 2-4a・ズレ一覧 P1・P2・P7・決め事台帳 D-ROLE-03・D-ASSIGN-03・D-SORT-02・計画書の決定32）**
+- 人を選ぶプルダウンの決まりは `admin/js/people-pick.js` に1つ（import は `role-rules.js` だけ・node で読める）。`peopleChoices(users, PURPOSE.X, opts)` → `[{ id, name, user, kept? }]`、`peopleOptionsHtml(users, PURPOSE.X, { ...opts, blankLabel })`、並びだけの `sortPeople(list, myId)`
+  - `ASSIGNEE`（担当営業）: 有効（`active === true`）なスタッフ・管理者・ロール未設定。練習生・閲覧のみ・倉庫は出さない
+  - `PERFORMER`（実施者）: 担当営業と同じ。`opts.mode === "training"` のときだけ練習生も（決定32）
+  - `TRAINER`（トレーナー）: `opts.trainerIds`（名簿。`support-evaluation.js` の `trainerIds(users, rosterIds)`）にいて、有効なスタッフ・管理者・ロール未設定
+  - `PICKUP`（持ち出す人）: 有効なスタッフ・管理者・倉庫（以前の「項目が無ければ有効」から `active === true` に。サーバーと同じ）
+  - 並びは自分（メールの大文字小文字を区別しない）→ 名前順。いま選ばれている人が候補から外れていても消さず、「（無効）」「（練習生）」「（閲覧のみ）」「（倉庫）」「（トレーナー名簿にいない）」を付けて末尾に残す（users にいなければ `fallbackName`＝案件に入っている氏名）
+  - `opts.practice`（練習モード）: 練習用の名簿（自分と架空の人・ロールも名簿も無い）なので、ロールとトレーナー名簿では絞らない
+- 使う所: 案件詳細の担当営業（`case-detail.js` の `renderAssigneeSelect`）／実施の記録の実施者・トレーナー（`support-checklist.js` の `fillPerfOptions` → `support-performance.js` の `fillPeopleSelect(…, pick)`。区分を変えたら `syncPerfMode` が選んでいる人を保ったまま作り直す。トレーナー名簿が届いたらもう一度作る。`rosterIds` の宣言は実施の記録の上へ移した）／出荷・請求の持ち出す人（`supply.js` の `loadPickupUsers`）／育成コースの担当トレーナーの候補（`learning.js` の `trainerOptions`。絞り込みはサーバーの `buildAssign` と同じ `isCandidateUser` のまま、並びだけ `sortPeople`）
+- 保存の前にも確かめる: `buildPerformance` は、実施者が練習生（users のロール）で区分がトレーニング以外ならエラー（練習モードの名簿はロールが無いので止まらない）。人はメールの大文字小文字を区別せずに探す（職員一覧を読めなかったときは確かめられない。データのルールでは止めない）
+- 選択欄の作り直し（`fillPeopleSelect`）: 一度作った欄（`data-people-built`）で keepCurrent のときは、わざと空にした選択も保つ（区分を変えたら保存済みの人に戻る、を起こさない）。いまの人が候補にメールの大文字小文字だけ違って入っているときは、その行の値をいまの値にそろえる（2行出さない・値を書き換えない）
+- 範囲外で見つけたずれ: 育成コースの担当トレーナーの候補とサーバーの割り当ては `isCandidateUser`（active が false でなければ有効）のまま＝ズレ一覧 N13（2-4b）
+- 範囲外: 担当の絞り込み（`assignee-filter.js`）は案件から作る別物（自分は専用の行・ほかは名前順のまま）。バッジ台帳の付与の相手（P3）・新規ユーザーの既定（P5）・一覧の列（P6）・付与の失敗の理由（R7）・バッジ→スタッフ（決定30）は 2-4b
+- 見張り: `scripts/test-people-pick.mjs`（16件）・`scripts/test-save-mode.mjs`（職員にロールと有効を入れた）・`scripts/test-role-rules.mjs`（2-4 に回した行から supply.js を外し、戻っていないことを確かめる）・`scripts/test-supply-wiring.mjs`（持ち出す人は PICKUP）・guard-ledger の `assignee-role-filter`（P1・部品を import して練習生などが出ないことを確かめる形に直し、既知のズレから外した）と `people-pick-single`（P2/P7・新規）・`role-literal-count` の上限 10→9（supply.js の1件を部品へ）・画面テスト（担当営業の候補・実施者の候補が区分で変わる・トレーナーの候補＝初期データに名簿〔管理者・スタッフ・練習生〕を入れて、練習生が出ないこと・練習モードで担当営業とトレーナーの候補の先頭が自分）
+- 出すもの: Hosting admin のみ（`people-pick.js` 新規・`case-detail.js`・`support-checklist.js`・`support-performance.js`・`supply.js`・`learning.js`・`manual.html`）。Functions・ルールは変えていない
+
 ## §C16 マニュアルに「よくある質問（伴走支援）」の節（2026-11-15・ブランチ `feat/support-faq`）
 
 - `admin/manual.html` に章 `ch-sfaq`（目次・検索・開閉・印刷は既存の仕組みのまま）。**正本は `02_ケアプー事業/_共通/伴走支援FAQ/` の Markdown**（更新はそこ・CRM は写し）。載せるのは「回答あり／一部回答あり」の14件と「最近の注意」（証明書）だけ。要確認の10件は載せない。個人名・事業所名・地名は一般化。テスト `scripts/test-manual-support-faq.mjs`（6）。ケアプー記録・社内ポータルはリンクだけ（写しを持たない）

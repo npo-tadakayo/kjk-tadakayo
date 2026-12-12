@@ -137,6 +137,8 @@ export async function seed() {
   for (const u of Object.values(STOPPED_USERS)) {
     put(`users/${u.email}`, "active" in u ? { role: u.role, active: u.active, name: u.name } : { role: u.role, name: u.name });
   }
+  // トレーナー名簿（2026-12-13 2-4a）: 管理者・スタッフ・練習生。練習生は名簿にいてもトレーナーの候補に出ないことを見る
+  put("appConfig/supportTrainers", { ids: [USERS.admin.email, USERS.staff.email, USERS.trainee.email] });
   for (const o of Object.values(OFFICES)) {
     put(`offices/${o.id}`, {
       corpName: o.corpName, officeName: o.officeName, address: o.address,

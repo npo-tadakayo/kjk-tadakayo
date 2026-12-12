@@ -239,12 +239,13 @@ t("指摘4: 職員一覧が後から届いたら、未保存でも選択肢を�
   const sel = fakeSelect();
   fillPeopleSelect(sel, [], "a@tadakayo.jp", false, false);           // 一覧が届く前
   assert.equal(sel.innerHTML.includes("山田"), false);
-  const users = [{ _id: "a@tadakayo.jp", name: "山田" }, { _id: "b@tadakayo.jp", name: "鈴木" }];
+  // 候補は有効なスタッフ・管理者（人を選ぶ決まり people-pick.js・2026-12-13 2-4a）
+  const users = [{ _id: "a@tadakayo.jp", name: "山田", role: "staff", active: true }, { _id: "b@tadakayo.jp", name: "鈴木", role: "staff", active: true }];
   fillPeopleSelect(sel, users, "a@tadakayo.jp", false, true);         // 未保存のまま一覧が届く
   assert.ok(sel.innerHTML.includes(">山田<") && sel.innerHTML.includes(">鈴木<"), "選択肢ができる");
   assert.equal(sel.value, "a@tadakayo.jp", "選んでいなければ既定（担当営業）");
   sel.value = "b@tadakayo.jp";                                          // 利用者が B を選ぶ（未保存）
-  fillPeopleSelect(sel, [...users, { _id: "c@tadakayo.jp", name: "佐藤" }], "a@tadakayo.jp", false, true);
+  fillPeopleSelect(sel, [...users, { _id: "c@tadakayo.jp", name: "佐藤", role: "staff", active: true }], "a@tadakayo.jp", false, true);
   assert.equal(sel.value, "b@tadakayo.jp", "選んでいる値は保つ");
   assert.ok(sel.innerHTML.includes(">佐藤<"));
   fillPeopleSelect(sel, users, "a@tadakayo.jp", false, false);        // 未保存でなければ保存済みの値

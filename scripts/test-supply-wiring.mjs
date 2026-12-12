@@ -355,7 +355,8 @@ await t("持ち出し: 依頼・受け渡し・差し戻し表示が supply.js /
   for(const id of ["shipDoneMode", "shipDonePickupBy", "shipDoneLpWrap"]) assert.ok(html.includes(`id="${id}"`), id);
   assert.match(js, /持ち出す人を選んでください/);
   // 倉庫・スタッフ・管理者の有効な人だけを持ち出す人の候補にする
-  assert.match(js, /\["admin","staff","warehouse"\]\.includes/);
+  // 持ち出す人の候補（有効なスタッフ・管理者・倉庫の人・自分→名前順）は人を選ぶ部品 people-pick.js の PICKUP（2026-12-13 2-4a）
+  assert.match(js, /peopleChoices\(.*PURPOSE\.PICKUP/);
 });
 
 await t("倉庫ロール: role.js のゲート・サイドバー・練習モード・ユーザー管理", () => {

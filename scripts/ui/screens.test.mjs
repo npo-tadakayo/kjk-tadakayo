@@ -148,7 +148,7 @@ async function runRole(browser, roleKey) {
   let screen = "login";
   page.on("pageerror", (e) => errs.push({ screen, msg: `pageerror: ${e.message}` }));
   page.on("console", (m) => { if (m.type() === "error") errs.push({ screen, msg: `console.error: ${m.text()}` }); });
-  page.on("dialog", (d) => { dialogs.push({ screen, msg: d.message() }); d.accept().catch(() => {}); });
+  page.on("dialog", (d) => { dialogs.push({ screen, msg: d.message(), type: d.type() }); d.accept().catch(() => {}); });
   const noErrors = (s) => check(role, SCREEN_WORDS[s], "ページのエラー（pageerror・console.error）が0件", () => {
     const mine = errs.filter((e) => e.screen === s);
     assert(mine.length === 0, `${mine.length}件: ${mine.map((e) => e.msg).join(" / ").slice(0, 160)}`);
@@ -268,6 +268,22 @@ async function runRole(browser, roleKey) {
       await waitText(page, "#caseTitle", ["【練習】あなたの担当 A"]);
       assert((await page.title()).includes("【練習】あなたの担当 A"), `タイトル: ${await page.title()}`);
     });
+    // 練習モードでは、練習用の名簿（自分と架空の人）から担当営業を選べる＝練習生が自分を担当にして練習できる（2026-12-13 2-4a）
+    await check(role, "案件詳細", "練習モード: 担当営業の候補の先頭が自分（練習生でも自分を選べる）", async () => {
+      await page.waitForFunction(() => (document.getElementById("assigneeSelect")?.options.length || 0) > 2, null, { timeout: WAIT });
+      const v = await page.locator("#assigneeSelect option").nth(1).getAttribute("value");
+      assert(v === user.email, `2行目（未割当の次）: ${v}`);
+    });
+    // 練習用の名簿にはロールもトレーナー名簿も無い。練習モードの印が無いと、トレーナーの候補が空になる（2-4a レビュー低4）
+    await check(role, "案件詳細", "練習モード: トレーナーの候補は練習用の名簿の全員（自分が先頭）", async () => {
+      await page.locator('.tabs [role="tab"][data-tab="onsite"]').click({ timeout: WAIT });
+      await page.locator("#tab-onsite.active").waitFor({ timeout: WAIT });
+      await page.waitForFunction(() => (document.getElementById("sc-perf-trainer")?.options.length || 0) >= 4, null, { timeout: WAIT })
+        .catch(() => { throw new Error("トレーナーの候補が練習用の名簿で作られない"); });
+      const vals = await page.locator("#sc-perf-trainer option").evaluateAll((os) => os.map((o) => o.value));
+      assert(vals[1] === user.email, `トレーナーの候補の先頭: ${vals[1]}`);
+      assert(vals.includes("practice-taro@example.jp") && vals.includes("practice-hanako@example.jp"), `候補: ${vals.join("・")}`);
+    });
   } else {
     await check(role, "案件詳細", "一覧の行から開ける（タイトルに事業所名）", async () => {
       await page.goto(`${BASE}/cases.html?emu=1`);
@@ -348,6 +364,49 @@ async function runRole(browser, roleKey) {
         await expectUsableAll(page, DETAIL_SELECTS);
         await expectUsableAll(page, DETAIL_TEXTS);
         await expectUsableAll(page, DETAIL_CHECKS);
+      });
+    }
+    // ===== 人を選ぶ候補（2026-12-13 2-4a・ズレ一覧 P1・P2・P7／決定32）: 決まりは people-pick.js =====
+    const optTexts = (sel) => page.locator(`${sel} option`).allTextContents();
+    const NOT_PICKABLE = [USERS.trainee.name, USERS.viewer.name, STOPPED_USERS.inactive.name, STOPPED_USERS.noactive.name];
+    await check(role, "案件詳細", "担当営業の候補: 有効なスタッフ・管理者だけ（練習生・閲覧のみ・停止中は出ない）。自分がいれば先頭", async () => {
+      await page.waitForFunction(() => (document.getElementById("assigneeSelect")?.options.length || 0) > 2, null, { timeout: WAIT });
+      const t = await optTexts("#assigneeSelect");
+      assert(t[0] === "未割当", `1行目: ${t[0]}`);
+      const names = t.slice(1);
+      assert([...names].sort().join(",") === [USERS.admin.name, USERS.staff.name].sort().join(","), `候補: ${names.join("・")}`);
+      if (role !== "viewer") assert(names[0] === user.name, `先頭が自分でない: ${names[0]}`);
+      for (const n of NOT_PICKABLE) assert(!t.some((x) => x.includes(n)), `${n} が出ている`);
+    });
+    if (role !== "viewer") {
+      await check(role, "案件詳細", "実施者の候補: 練習生は区分が「トレーニング」のときだけ出る。トレーナーの候補に練習生は出ない（決定32）", async () => {
+        await page.locator('.tabs [role="tab"][data-tab="onsite"]').click({ timeout: WAIT });
+        await page.locator("#tab-onsite.active").waitFor({ timeout: WAIT });
+        const radio = (v) => page.locator(`input[name="sc-perf-mode"][value="${v}"]`);
+        const hasTrainee = () => page.evaluate((n) => [...document.querySelectorAll("#sc-perf-performer option")].some((o) => o.textContent.includes(n)), USERS.trainee.name);
+        await radio("solo").check({ timeout: WAIT });
+        assert(!(await hasTrainee()), "単独で練習生が出た");
+        const solo = await optTexts("#sc-perf-performer");
+        assert(solo[1] === user.name, `「選んでください」の次が自分でない: ${solo[1]}`);
+        await radio("training").check({ timeout: WAIT });
+        await page.waitForFunction((n) => [...document.querySelectorAll("#sc-perf-performer option")].some((o) => o.textContent.includes(n)), USERS.trainee.name, { timeout: WAIT })
+          .catch(() => { throw new Error("トレーニングにしても練習生が出ない"); });
+        // トレーナー名簿は 管理者・スタッフ・練習生（seed）。候補は名簿の有効なスタッフ・管理者だけで、自分が先頭
+        await page.waitForFunction(() => (document.getElementById("sc-perf-trainer")?.options.length || 0) > 2, null, { timeout: WAIT })
+          .catch(() => { throw new Error("トレーナーの候補が名簿から作られない"); });
+        const tr = await optTexts("#sc-perf-trainer");
+        assert(!tr.some((x) => x.includes(USERS.trainee.name)), `トレーナーの候補に練習生: ${tr.join("・")}`);
+        assert(tr[0] === "—" && tr[1] === user.name, `トレーナーの候補の先頭: ${tr.slice(0, 2).join("・")}`);
+        assert([...tr.slice(1)].sort().join(",") === [USERS.admin.name, USERS.staff.name].sort().join(","), `トレーナーの候補: ${tr.join("・")}`);
+        await radio("observe").check({ timeout: WAIT });
+        assert(!(await hasTrainee()), "見学で練習生が出た");
+        for (const n of NOT_PICKABLE.slice(1)) assert(!(await optTexts("#sc-perf-performer")).some((x) => x.includes(n)), `${n} が出ている`);
+        // 区分を変えて「未保存」になった入力を、読み直して捨てる。未保存なので離れるときの確認（beforeunload）が出るのが正しい
+        screen = "detail-leave";
+        await page.reload();
+        screen = "detail";
+        assert(dialogs.some((d) => d.screen === "detail-leave" && d.type === "beforeunload"), "未保存なのに離れるときの確認が出ない");
+        await waitText(page, "#caseTitle", [OFFICES.A.officeName]);
       });
     }
     // タブの切り替えは読むための操作（閲覧のみでも使える）。「対応記録」へ戻れることも確かめる
@@ -597,7 +656,8 @@ async function runRole(browser, roleKey) {
     });
   }
 
-  const stray = dialogs.filter((d) => !(role === "trainee" && d.screen === "detail" && d.msg.includes("案件が見つかりません")));
+  const stray = dialogs.filter((d) => !(role === "trainee" && d.screen === "detail" && d.msg.includes("案件が見つかりません"))
+    && !(d.screen === "detail-leave" && d.type === "beforeunload")); // 実施者の候補の検査で、未保存のまま読み直したときの確認（2-4a）
   await check(role, "全体", "思わぬ確認・お知らせ（alert/confirm）が出ていない", () =>
     assert(stray.length === 0, stray.map((d) => `${d.screen}: ${d.msg}`).join(" / ").slice(0, 160)));
   await ctx.close();

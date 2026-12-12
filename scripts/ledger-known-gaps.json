@@ -1,10 +1,34 @@
 {
-  "prefecture-order": { "zure": "S1", "reason": "cases.js と schedule-core.js が都道府県を五十音順で並べている（公式順にする）" },
-  "new-user-trainee": { "zure": "P5", "reason": "ロールの既定値がまだ staff" },
-  "assignee-role-filter": { "zure": "P1", "reason": "担当営業の候補をロールで絞っていない（有効なユーザー全員が出る）" },
-  "status-labels-single": { "zure": "M9", "reason": "report.js が STATUS_LABELS を独自に持っている" },
-  "escape-fn-count": { "zure": "M7", "reason": "HTMLエスケープ関数がファイルごとに自前定義されている", "max": 47 },
-  "role-literal-count": { "zure": "M10", "reason": "人を選ぶ候補の絞り込み7件（badges・learning-core・learning・supply・support-checklist・trainer-rules 2件）は 2-4 で人を選ぶ部品にまとめるときに直す。sidebar.js の3件は import できない古い形式（メニューの出し分けだけ）", "max": 10 },
-  "yen-public": { "zure": "N9", "reason": "公開ページ（mitsumori.html・js/order-consent-page.js）は普通のスクリプトで money-format.js を読み込めず、円の表示を自前で持つ", "max": 4 },
-  "partner-name-count": { "zure": "決定7", "reason": "「認定事業者」の呼び名が画面・書類に残っている（直すたびに max を下げる）", "max": 200 }
+  "prefecture-order": {
+    "zure": "S1",
+    "reason": "cases.js と schedule-core.js が都道府県を五十音順で並べている（公式順にする）"
+  },
+  "new-user-trainee": {
+    "zure": "P5",
+    "reason": "ロールの既定値がまだ staff"
+  },
+  "status-labels-single": {
+    "zure": "M9",
+    "reason": "report.js が STATUS_LABELS を独自に持っている"
+  },
+  "escape-fn-count": {
+    "zure": "M7",
+    "reason": "HTMLエスケープ関数がファイルごとに自前定義されている",
+    "max": 47
+  },
+  "role-literal-count": {
+    "zure": "M10",
+    "reason": "人を選ぶ候補の絞り込み6件（badges・learning-core・learning・support-checklist・trainer-rules 2件）は 2-4b（育成）で直す（supply.js は 2-4a で people-pick.js に移した）。sidebar.js の3件は import できない古い形式（メニューの出し分けだけ）",
+    "max": 9
+  },
+  "yen-public": {
+    "zure": "N9",
+    "reason": "公開ページ（mitsumori.html・js/order-consent-page.js）は普通のスクリプトで money-format.js を読み込めず、円の表示を自前で持つ",
+    "max": 4
+  },
+  "partner-name-count": {
+    "zure": "決定7",
+    "reason": "「認定事業者」の呼び名が画面・書類に残っている（直すたびに max を下げる）",
+    "max": 200
+  }
 }

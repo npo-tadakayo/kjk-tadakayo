@@ -140,9 +140,9 @@ const CONVERTED = [
   "admin/js/practice-stubs.js", "admin/js/practice-stubs-trainer.js",
 ];
 // 2-4（人の選び方）に回した候補の絞り込み。この PR では触らず、guard-ledger の role-literal-count（上限）で見張る
+// （supply.js の持ち出す人の候補は 2-4a〔12/13〕で people-pick.js の PICKUP に移した）
 const LEFT_FOR_2_4 = [
-  `["admin","staff","warehouse"].includes(u.role||"staff")`, // supply.js 出荷の担当の候補
-  `["", "staff", "admin", "trainee"].includes(r.role)`,      // learning.js 担当トレーナーの割り当ての候補
+  `["", "staff", "admin", "trainee"].includes(r.role)`,      // learning.js 担当トレーナーの割り当ての候補（2-4b）
 ];
 t("M10: 書き換えた画面にロールの直書きの比較が残っていない（コメント行・2-4 に回した候補の絞り込みを除く）", () => {
   for (const f of CONVERTED) {
@@ -155,9 +155,9 @@ t("M10: 書き換えた画面にロールの直書きの比較が残っていな
     });
   }
 });
-t("M10: 2-4 に回した2行は実在する（直したら LEFT_FOR_2_4 と guard-ledger の上限を下げる）", () => {
-  assert.ok(read("admin/js/supply.js").includes(LEFT_FOR_2_4[0]));
-  assert.ok(read("admin/js/learning.js").includes(LEFT_FOR_2_4[1]));
+t("M10: 2-4 に回した1行は実在する（直したら LEFT_FOR_2_4 と guard-ledger の上限を下げる）", () => {
+  assert.ok(read("admin/js/learning.js").includes(LEFT_FOR_2_4[0]));
+  assert.ok(!read("admin/js/supply.js").includes(`["admin","staff","warehouse"].includes`), "supply.js に持ち出す人の候補の直書きが戻っている（people-pick.js の PICKUP を使う）");
 });
 t("M10: 書き換えた画面は role-rules.js の判定を読み込んで使っている（role.js 経由を含む）", () => {
   const USE = /\b(hasRole|isAdmin|isAdminRole|canEdit|canUseWarehouse|roleAllows|isActiveUser|roleInfoOf|isViewer)\(/;
