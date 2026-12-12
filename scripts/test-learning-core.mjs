@@ -391,7 +391,7 @@ t("評価シート・バッジ台帳・マニュアル・ルールのつなぎ",
   assert.match(sc, /"learningProgress"/);
   assert.match(sc, /getProdFirestore\(/);
   const bj = src("../admin/js/badges.js");
-  // 2026-12-14 2-4b（決定30）: 付けたあとの文言は部品の roleAfterGrantText（練習生はサーバーが自動でスタッフに変える）
+  // 2026-12-13 2-4b（決定30）: 付けたあとの文言は部品の roleAfterGrantText（練習生はサーバーが自動でスタッフに変える）
   assert.match(bj, /roleAfterGrantText\(/);
   assert.doesNotMatch(bj, /ロールを「スタッフ」に変えてください/);
   const man = src("../admin/manual.html");
@@ -525,7 +525,7 @@ t("memberRows: 担当トレーナー（2026-11-22）・OJT待ち・担当なし�
     { _id: "a@x.jp", name: "A さん", role: "trainee" }, { _id: "b@x.jp", name: "B さん", role: "staff" },
     { _id: "c@x.jp", name: "C さん", role: "staff" }, { _id: "d@x.jp", name: "D さん", role: "staff" },
     { _id: "tr@x.jp", name: "トレーナー", role: "staff", active: true }, { _id: "old@x.jp", name: "元トレーナー", role: "staff", active: true },
-  ]; // 有効は active が true のときだけ（2026-12-14 2-4b・ズレ一覧 N13）
+  ]; // 有効は active が true のときだけ（2026-12-13 2-4b・ズレ一覧 N13）
   const full = progressThrough(5);
   const rows = L.memberRows({
     users, rosterIds: ["tr@x.jp"],
