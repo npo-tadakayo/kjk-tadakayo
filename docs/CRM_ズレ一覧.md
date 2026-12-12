@@ -77,7 +77,7 @@
 | R9 | 出荷の通知の関数が共通の権限判定を使わない | 直した（2-1d） | functions/index.js notifyShipment が requireStaff（allow "editor"）を使う。使われなくなった rejectTrainee は外した。拒否の文言だけ変わる（「出荷指示を投稿する権限がありません」→ requireStaff の文言） | — | 2-1d |
 | N1 | users の個別ルール（本人と管理者だけ）が、全体のルールで実質無効（職員は全員分を読める） | 直した（2-1a） | firestore.rules:61-62 と 293-296 | 要確認（担当の候補に使うので読ませる意図か） | 2-1 |
 | R10 | analytics.js のコメントと実装が違う | 直した（2-1d） | 違っていたのは functions/analytics.js の collectAnalyticsNow のコメント（「登録スタッフのみ」→ 実装は管理者だけ）。admin/js/analytics.js:165 は正しかった。コメントだけの修正 | — | 2-1d |
-| N10 | 認定パートナー向けの説明文書に「カードリーダー卸価格は AB Circle 仕入と同額（パススルー）：USB 約¥3,490／BT 約¥7,520」とある。2026-06-13 の決定（卸はパススルーではない＝仕入＋一定の卸益・数量帯別。pricing.js:15）と食い違う | 新（2-2c で発見） | admin/js/partner-doc.js:111 | 卸はパススルーではない（2026-06-13） | 2-2e（料金の文書） |
+| N10 | 認定パートナー向けの「募集のご案内」（説明資料 PDF）に「カードリーダー卸価格は AB Circle 仕入と同額（パススルー）：USB 約¥3,490／BT 約¥7,520」とあった。2026-06-13 の決定（卸はパススルーではない＝仕入＋一定の卸益・数量帯別。pricing.js:15）と食い違う | 直した（2-2e） | admin/js/partner-doc.js の briefingHTML が、卸価格を料金・送料設定（appConfig.settings.partnerPricing）から表にし、助成金の上限・伴走支援費は estimate-pricing.js から、粗利は briefingPricing で計算する（直書きなし。12/12 の本番の設定で粗利の数字は前と同じ）。卸価格が読めないと説明資料を作らずに知らせる（partner-admin.js の openDoc）。見張り: scripts/test-partner-doc.mjs・guard-ledger の partner-doc-price-single | 卸はパススルーではない（2026-06-13）・決定28 | 2-2 |
 | N9 | 公開ページ（mitsumori.html の3つ・js/order-consent-page.js の1つ）の円の表示が自前。普通のスクリプトで money-format.js を読み込めない。見積もりの価格ロジック estimate-pricing.js（公開ページと同じ中身）も、その場で「¥」を付けている | 新（2-2b で発見） | mitsumori.html:2048・2469・2723／js/order-consent-page.js:42／{functions,js,admin/js}/estimate-pricing.js:145・180・182 | 表示するのは正の金額だけで、見え方は yen と同じ。mitsumori.html の2つは toLocaleString() にロケールを付けていない。公開ページを出す回で、写しを1つにして一致テストで縛る（guard-ledger yen-public・上限4） | 公開ページの回 |
 | N8 | ロール未設定の登録者を、画面と Functions はスタッフ扱い（書ける）、firestore.rules は「読めるが書けない」（isEditor が .role を直接読み、項目が無いと評価エラー） | 新（2-1d で発見） | admin/js/role-rules.js・functions/accept-flow.js ／ firestore.rules:41-43・scripts/test-rules.mjs の LEGACY | 本番の該当は0人（12/12 実測）。ユーザー管理はロールを必ず保存するので、今は起きない。直すならルールの isEditor を get('role','') にする（ルールの出し直しが要る） | 未定 |
 
@@ -105,7 +105,7 @@
 | PR | 中身 | 含むID | 先に要る決め事 |
 |---|---|---|---|
 | 2-1 権限 | 削除を管理者だけに（最初）→ 承諾書・標準額割れをサーバー経由に → 閲覧専用の無効化 → 権限判定を role.js に集約 | R1〜R6, R8〜R10, N1, P8, M10 | R4・R8・N1 が意図どおりか |
-| 2-2 お金 | 税・円の表示を1つの部品に（切り捨て）。発注書・シミュレーターを正本から読む | M1〜M3, M5, N4 | 送料の税込化も切り捨てにするか（N4） |
+| 2-2 お金 | 税・円の表示を1つの部品に（切り捨て）。発注書・シミュレーター・募集のご案内を正本から読む。出荷の届け先の写し（N6）。料金の文書（PRICING.md・技術メモ §9） | M1〜M3, M5, N4, N6, N10 | 送料の税込化も切り捨てにするか（N4） |
 | 2-3 読み込みの失敗 | 設定の読み込みを1つにし、失敗を画面に出す。一覧・カンバンの失敗表示 | M6, W1 | — |
 | 2-4 人の選び方と育成 | 人を選ぶ部品を1つに。新規は練習生。バッジ付与と同時にスタッフへ。ユーザー管理にバッジ列 | P1〜P7, R7 | 付与できるのがトレーナー（管理者でない）のとき、ロールの変更をどうするか |
 | 2-5 並び順と検索 | 都道府県は北から・人は自分→名前順・既定はログインした人。文字のゆれを吸収する検索の部品 | S1〜S7 | — |

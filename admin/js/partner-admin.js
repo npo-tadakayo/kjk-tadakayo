@@ -2,7 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { gateRole } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, collection, getDocs, serverTimestamp } from "/js/fs.js";
-import { agreementHTML, briefingHTML } from "/js/partner-doc.js";
+import { agreementHTML, briefingHTML, briefingPricing } from "/js/partner-doc.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -13,6 +13,7 @@ function toast(m){ const t=$("toast"); t.textContent=m; t.style.display="block";
 
 let partners = [];      // [{email, ...}]
 let appSettings = {};
+let appSettingsError = ""; // 料金・送料設定（appConfig/settings）を読めなかったときの理由（説明資料は作らない）
 let editingEmail = null;
 let currentDoc = null;  // {type, p, filename}
 
@@ -81,7 +82,14 @@ async function saveEdit(user){
 
 function openDoc(type, email){
   const p = partners.find(x=>x.email===email); if(!p) return;
-  const html = type==="agreement" ? agreementHTML(p, appSettings) : briefingHTML(p, appSettings);
+  // 説明資料の金額は料金の正本と料金・送料設定の卸価格から作る。読めなければ作らずに知らせる（2026-12-12 CRM改良 2-2e・決定28）
+  if(type!=="agreement"){
+    if(!window.EstimatePricing){ alert("料金の正本（estimate-pricing.js）を読み込めていないため、説明資料を作れません。画面を読み込み直してください。"); return; }
+    if(appSettingsError){ alert(`料金・送料設定を読み込めなかったため、説明資料を作れません（${appSettingsError}）。\n画面を読み込み直してから、もう一度作ってください。`); return; }
+    const pr = briefingPricing(window.EstimatePricing, appSettings);
+    if(!pr.ok){ alert(`料金・送料設定の卸価格（${pr.missingLabels.join("・")}）を読めないため、説明資料を作れません。\n料金・送料設定の画面で卸価格を確かめて保存してから、もう一度作ってください。`); return; }
+  }
+  const html = type==="agreement" ? agreementHTML(p, appSettings) : briefingHTML(p, appSettings, window.EstimatePricing);
   const label = type==="agreement" ? "協定書" : "説明資料";
   $("docTitle").textContent = `${label} — ${p.company||p.partnerName||p.email}`;
   $("docPreview").innerHTML = html;
@@ -117,7 +125,7 @@ onAuthStateChanged(auth, async (user)=>{
   if(!(await gateRole(db,user,{adminOnly:true}))) return;
   $("userEmail").textContent = user.displayName || user.email;
   $("logoutBtn").addEventListener("click", ()=>signOut(auth).then(()=>location.href="/index.html"));
-  try{ const ss=await getDoc(doc(db,"appConfig","settings")); appSettings = ss.exists()?ss.data():{}; }catch(_){}
+  try{ const ss=await getDoc(doc(db,"appConfig","settings")); appSettings = ss.exists()?ss.data():{}; }catch(e){ appSettingsError = (e && (e.code||e.message)) || "不明なエラー"; }
   $("newBtn").addEventListener("click", ()=>openEdit(null));
   $("editClose").addEventListener("click", closeEdit);
   $("editCancel").addEventListener("click", closeEdit);

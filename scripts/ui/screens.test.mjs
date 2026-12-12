@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, BRIEF_PARTNER_PRICING, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
@@ -671,6 +671,49 @@ async function runSimulator(browser) {
   await ctx.close();
 }
 
+// 「募集のご案内」（説明資料・2026-12-12 2-2e・ズレ一覧 N10・決定28）: 管理者だけ。シミュレーターのあとに動かす。
+// 卸価格が読めないときは作らずに知らせ、読めるときは料金・送料設定の卸価格の表と、正本から計算した粗利が出る（「パススルー」は出ない）
+async function runPartnerBrief(browser) {
+  const role = "admin", S = "募集のご案内";
+  const ctx = await browser.newContext({ locale: "ja-JP", timezoneId: "Asia/Tokyo" });
+  const page = await ctx.newPage();
+  const errs = [], dialogs = [];
+  page.on("pageerror", (e) => errs.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error") errs.push(`console.error: ${m.text()}`); });
+  page.on("dialog", (d) => { dialogs.push(d.message()); d.accept().catch(() => {}); });
+  const open = async () => {
+    await page.goto(`${BASE}/partner-admin.html?emu=1`);
+    await waitText(page, "#rows", [PARTNER.partnerName]);
+  };
+  const briefBtn = () => page.locator(`button.doc-b[data-email="${PARTNER.email}"]`);
+  let opened = false;
+  await check(role, S, "管理者がログインして認定事業者の画面を開ける", async () => {
+    await login(ctx, page, USERS.admin);
+    await open();
+    opened = true;
+  });
+  if (!opened) { await ctx.close(); return; }
+  await check(role, S, "料金・送料設定の卸価格が無いときは、説明資料を作らずに知らせる", async () => {
+    await briefBtn().click({ timeout: WAIT });
+    await page.waitForTimeout(300);
+    assert(dialogs.some((m) => m.includes("料金・送料設定の卸価格") && m.includes("説明資料を作れません")), `知らせ: ${dialogs.join(" / ").slice(0, 160)}`);
+    assert(!(await page.locator("#docModal.open").count()), "説明資料のプレビューが開いた");
+  });
+  await check(role, S, "卸価格を入れると、設定の卸価格の表と正本から計算した粗利が出る（パススルーは出ない）", async () => {
+    await seedPartnerPricing();
+    await open();
+    await briefBtn().click({ timeout: WAIT });
+    await page.locator("#docModal.open").waitFor({ state: "visible", timeout: WAIT });
+    const txt = await textOf(page, "#docPreview");
+    for (const arr of Object.values(BRIEF_PARTNER_PRICING)) for (const v of arr) assert(txt.includes(yen(v)), `卸価格 ${yen(v)} が無い`);
+    for (const s of ["約 ¥34,000〜¥54,000", "約 ¥34,000〜¥46,000", "約 ¥30,000〜¥34,000"]) assert(txt.includes(s), `粗利 ${s} が無い`);
+    for (const p of Object.values(EP.PLANS)) assert(txt.includes(p.label) && txt.includes(yen(p.limit)), `上限 ${p.label}`);
+    assert(!/パススルー|7,520|3,490/.test(txt), "古い卸価格の1文が残っている");
+  });
+  await check(role, S, "ページのエラー（pageerror・console.error）が0件", () => assert(errs.length === 0, errs.join(" / ").slice(0, 160)));
+  await ctx.close();
+}
+
 const t0 = Date.now();
 let server, browser;
 try {
@@ -696,6 +739,8 @@ try {
   if (roles.includes("admin")) {
     console.log("== 売上シミュレーター（管理者）");
     await runSimulator(browser);
+    console.log("== 募集のご案内（管理者）");
+    await runPartnerBrief(browser);
   }
 } catch (e) {
   record("-", "準備", "テストの準備", false, e.message);

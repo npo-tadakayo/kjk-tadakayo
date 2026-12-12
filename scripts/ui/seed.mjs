@@ -195,6 +195,24 @@ export async function seedSimulator() {
   await req("POST", `http://${FS}/v1/${base}:commit`, { writes });
 }
 
+// 「募集のご案内」（説明資料）の確認用（2026-12-12 CRM改良 2-2e・N10・決定28）。
+// 種の最初は appConfig/settings が無い（＝卸価格が読めない）。確認の途中で卸価格だけを入れる（ほかの設定は触らない）。
+// 値は 12/12 の本番の料金・送料設定と同じ（税別・[1台, 2〜10台, 11〜30台, 31台〜]）
+export const BRIEF_PARTNER_PRICING = {
+  "cir415a-01": [8000, 8000, 8000, 8000],
+  "cir315a-02": [4000, 4000, 3510, 3460],
+  "cir315a-04": [4000, 4000, 3670, 3610],
+};
+export async function seedPartnerPricing() {
+  assertLocal();
+  const base = `projects/${PROJECT}/databases/(default)/documents`;
+  const writes = [{
+    update: { name: `${base}/appConfig/settings`, fields: fields({ partnerPricing: BRIEF_PARTNER_PRICING }) },
+    updateMask: { fieldPaths: ["partnerPricing"] },
+  }];
+  await req("POST", `http://${FS}/v1/${base}:commit`, { writes });
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   seed().then((r) => console.log(`seed: ${r.docs} 件を入れた（project=${PROJECT}）`))
     .catch((e) => { console.error(e.message); process.exit(1); });

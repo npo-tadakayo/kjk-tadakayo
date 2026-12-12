@@ -287,6 +287,25 @@ bool("simulator-price-single", "M3", "売上シミュレーター（simulator.js
   return { ok: hits.length === 0, detail: hits.length ? `${hits.length}件` : "0件", hits };
 });
 
+// 決め事: 認定パートナー向けの「募集のご案内」（partner-doc.js の briefingHTML）に料金の数字を直書きしない。
+//   上限・伴走支援費は estimate-pricing.js、卸価格は料金・送料設定（appConfig.settings.partnerPricing）、粗利はそこから計算。
+//   「パススルー」（卸は AB Circle 仕入と同額）とも書かない（2026-06-13 の決定と食い違う）。 ズレID: N10（2-2e で直した・決定28）
+// 崩れたら: briefingHTML に足した金額を消し、briefingPricing（正本と設定から作る）の値を使う（scripts/test-partner-doc.mjs も赤になる）。
+//   見る範囲は「// ---- 説明資料の金額」の印からファイルの最後まで（金額の計算 briefingPricing と briefingHTML。協定書は範囲外）・コメント行は除く。
+//   金額は「¥ のあとに1〜9」「3桁区切り」「4桁以上の数字（年は除く）」で拾う。出力の検査は scripts/test-partner-doc.mjs（ありえない値に差し替える）。
+const BRIEF_PRICE_LITERAL = /¥\s*[1-9][\d,]*|(?<![\d#])\d{1,3},\d{3}(?!\d)|(?<![\d#\w])[1-9]\d{3,}(?![\d年])/g;
+bool("partner-doc-price-single", "N10", "募集のご案内（partner-doc.js の金額の計算と briefingHTML）に料金の数字を直書きせず、「パススルー」とも書いていない", async () => {
+  const f = "admin/js/partner-doc.js"; const src = read(f);
+  const i = src.indexOf("// ---- 説明資料の金額");
+  if (i < 0 || src.indexOf("export function briefingHTML") < i) return { ok: false, detail: "説明資料の金額の印が見つからない", hits: [] };
+  const hits = [];
+  const masked = src.slice(i).split("\n").map((l) => (/^\s*\/\//.test(l) ? "" : l)).join("\n"); // コメント行は空にして行番号を保つ
+  for (const m of masked.matchAll(BRIEF_PRICE_LITERAL)) hits.push({ file: f, line: lineOf(src, i + m.index), text: m[0] });
+  const pass = /パススルー/.exec(src);
+  if (pass) hits.push({ file: f, line: lineOf(src, pass.index), text: "パススルー" });
+  return { ok: hits.length === 0, detail: hits.length ? `${hits.length}件` : "0件", hits };
+});
+
 // 決め事: 事業所を直したら、まだ出していない出荷の届け先の写しも直す（下書きは直す・依頼済みは直さず知らせる）。
 //   ズレID: N6（2-2d で直した・決定26・27・D-SHIP-10）
 // 崩れたら: functions/index.js の updateOffice から syncOfficeShipments を呼び、判定は office-merge の shipmentSyncPlan を使う。
