@@ -181,7 +181,7 @@ export const COURSE_QUIZ = {
     { id: "T1-02", q: "育成コースの画面の「受講中の方の進み具合」で、支援先（OJT）の割り当てはどの方から組みますか。", choices: ["「OJTに入れます」になっている方から", "登録した日が古い方から", "動画を1本でも見た方から"], answer: 0, why: "「OJTに入れます」（STEP1〜5 が済んだ方）から、支援先の割り当てを組みます。「見る」でステップごとの状態とテストの点数も確かめられます。", src: "見守り方 場面03・04" },
     { id: "T1-03", q: "OJTの当日、案件の「当日」タブの「実施の記録」はどう残しますか。", choices: ["区分は「単独」、実施者は自分", "区分は「見学」、実施者は新人の方", "区分は「トレーニング」、実施者は新人の方、トレーナーは自分"], answer: 2, why: "OJTは区分「トレーニング」で、実施者は新人の方、トレーナーは自分です。トレーナーが立ち会わないOJT・見学は評価の対象になりません。", src: "見守り方 場面05" },
     { id: "T1-04", q: "評価シートで「独り立ち可」にできる基準はどれですか。", choices: ["8つの観点のうち半分以上が「ひとりでできる」", "個人情報・安全が「ひとりでできる」、ほかがすべて「助言があればできる」以上、OJTで1回でも合格", "OJTに3回以上立ち会ったこと"], answer: 1, why: "独り立ち可は、④個人情報・安全が◎（ひとりでできる）、ほかがすべて○（助言があればできる）以上、そしてOJTで1回でも合格です。", src: "見守り方 場面06・07" },
-    { id: "T1-05", q: "バッジを付与した方のロールが「練習生」のままでした。どうしますか。", choices: ["管理者が、ユーザー管理でロールを「スタッフ」に変える", "そのままでよい（バッジがあれば本番の案件を担当できる）", "バッジを取り消して、もう一度付与する"], answer: 0, why: "練習生のままでは本番の案件を見られません。管理者がユーザー管理でロールを「スタッフ」に変えると、本番の案件を担当できます。", src: "見守り方 場面09" },
+    { id: "T1-05", q: "練習生の方にバッジを付与しました。ロールはどうなりますか。", choices: ["数秒後に自動で「スタッフ」に変わる。しばらくしても練習生のままなら管理者に知らせる", "管理者が、ユーザー管理でロールを「スタッフ」に変えるまで練習生のまま", "バッジを取り消して、もう一度付与する"], answer: 0, why: "バッジを付けると、サーバーが自動で練習生をスタッフに変えます（2026-12-13〜）。練習生のままでは本番の案件を見られないので、変わらないときは管理者に知らせてください。", src: "見守り方 場面09" },
     { id: "T1-06", q: "評価や付与の判断で迷いました。どうしますか。", choices: ["自分の判断で、とりあえず「独り立ち可」にしておく", "新人の方に、自分で判定してもらう", "迷ったら TM_介護情報基盤普及推進室で相談する"], answer: 2, why: "評価や付与で迷ったときは、TM_介護情報基盤普及推進室で相談します。", src: "見守り方 場面10" },
   ],
 };
@@ -265,9 +265,10 @@ export function isTrainerId(userId, users, rosterIds) {
   const id = low(userId);
   return !!id && trainerIds(users, rosterIds).some((x) => low(x) === id);
 }
-/** トレーナーになれる人か（有効・ロールが管理者かスタッフか未設定。閲覧のみ・練習生・倉庫は外す） */
+/** トレーナーになれる人か（有効・ロールが管理者かスタッフか未設定。閲覧のみ・練習生・倉庫は外す）
+ *  有効は active が true のときだけ（2026-12-13 ズレ一覧 N13。以前は「項目が無ければ有効」で、ルール・role-rules.js と食い違っていた） */
 export function isCandidateUser(u) {
-  if (!u || u.active === false) return false;
+  if (!u || u.active !== true) return false;
   const r = u.role == null ? "" : u.role;
   return r === "" || r === "staff" || r === "admin";
 }
@@ -287,7 +288,7 @@ export function staleRosterEntries(users, rosterIds) {
   const out = [];
   for (const id of trainerIds(list, rosterIds)) {
     const u = list.find((x) => low(x._id) === low(id));
-    const why = !u ? "missing" : u.active === false ? "inactive" : !isCandidateUser(u) ? "role" : "";
+    const why = !u ? "missing" : u.active !== true ? "inactive" : !isCandidateUser(u) ? "role" : "";
     if (why) out.push({ id, name: u ? (u.name || u._id) : "", why });
   }
   return out;
@@ -435,6 +436,8 @@ export const ASSIGN_NOTE_MAX = 200;
 export const ASSIGN_HISTORY_MAX = 20;
 export const ASSIGN_ACTIONS = ["assign", "take", "release"];
 const ASSIGN_LEARNER_ROLES = ["", "staff", "admin", "trainee"];
+/** 担当トレーナーを付けられるロールか（育成の画面の操作ボタンもこれで決める・2026-12-13 2-4b） */
+export const isAssignableLearnerRole = (role) => ASSIGN_LEARNER_ROLES.includes(role == null ? "" : role);
 
 /** 保存されている割り当て → { trainerId, trainerName, at, byId, byName, note } か null（担当なし） */
 export function assignmentOf(doc) {
@@ -467,7 +470,7 @@ export function buildAssign(input, ctx) {
   if (!ASSIGN_ACTIONS.includes(action)) return { error: "操作を指定してください。" };
   if (!a.isAdmin && !a.isTrainer) return { error: "担当トレーナーを決められるのは、トレーナーと管理者だけです。" };
   if (!l) return { error: "受講する方が見つかりません。画面を更新してください。" };
-  if (l.active === false || !ASSIGN_LEARNER_ROLES.includes(l.role == null ? "" : l.role)) {
+  if (l.active !== true || !isAssignableLearnerRole(l.role)) {
     return { error: "この方には担当トレーナーを付けられません（有効なスタッフ・練習生・管理者だけです）。" };
   }
   const cur = assignmentOf(ctx.current);

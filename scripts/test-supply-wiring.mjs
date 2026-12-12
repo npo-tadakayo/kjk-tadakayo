@@ -374,7 +374,7 @@ await t("倉庫ロール: role.js のゲート・サイドバー・練習モー�
   assert.match(users, /locationIds/);
   assert.match(users, /collection\(db,"locations"\)/);
   assert.match(uh, /<option value="viewer">/);
-  assert.match(uh, /<option value="trainee">/);
+  assert.match(uh, /<option value="trainee"( selected)?>/);
 });
 
 

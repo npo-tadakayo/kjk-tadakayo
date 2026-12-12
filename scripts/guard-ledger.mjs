@@ -220,12 +220,66 @@ bool("prefecture-order", "S1", "都道府県の並びを localeCompare で決め
   return { ok: hits.length === 0, detail: `${hits.length}箇所が五十音順`, hits };
 });
 
-// 決め事: 新しく作るユーザーのロールの既定は練習生（trainee）。 ズレID: P5
-// 緑にするには: users.js の `u.role||"staff"` を `u.role||"trainee"` に（users.html の selected も合わせる）。
-bool("new-user-trainee", "P5", "ユーザー編集のロール既定値が trainee", async () => {
-  const f = "admin/js/users.js"; const src = read(f);
-  const m = /\$\("uRole"\)\.value\s*=\s*u\.role\s*\|\|\s*["'](\w+)["']/.exec(src);
-  return { ok: !!m && m[1] === "trainee", detail: `既定値=${m ? m[1] : "不明"}`, hits: m ? [{ file: f, line: lineOf(src, m.index) }] : [] };
+// 決め事: 新しく作るユーザーのロールの既定は練習生（trainee）。いまの人はいまのロールのまま。 ズレID: P5（2026-12-13 2-4b で緑）
+// 緑の条件: users.js の roleForForm が「いまの人は u.role（未設定はスタッフ）、新しい人は ROLE.TRAINEE」で、選択欄の既定（selected）も練習生。
+bool("new-user-trainee", "P5", "ユーザー編集のロール既定値が trainee（users.js の roleForForm・users.html の selected）", async () => {
+  const f = "admin/js/users.js"; const src = read(f); const html = read("admin/users.html");
+  const m = /const roleForForm\s*=\s*\(u\)\s*=>([^;]+);/.exec(src);
+  const wired = /\$\("uRole"\)\.value\s*=\s*roleForForm\(u\)/.test(src);
+  // 式を取り出して実際に評価する（新しい人＝練習生・いまの人＝いまのロール・ロール未設定＝スタッフ）
+  let rule = false;
+  try {
+    const f2 = new Function("ROLE", `return (u) =>${m[1]};`);
+    const R = { STAFF: "staff", TRAINEE: "trainee", ADMIN: "admin" };
+    const g = f2(R);
+    rule = g(null) === "trainee" && g({}) === "trainee" && g({ _id: "a", role: "staff" }) === "staff"
+      && g({ _id: "a", role: "admin" }) === "admin" && g({ _id: "a" }) === "staff";
+  } catch (_) { rule = false; }
+  const sel = /<option value="trainee" selected>/.test(html) && !/<option value="staff" selected>/.test(html);
+  const ok = wired && rule && sel;
+  return { ok, detail: ok ? "新しい人は練習生・いまの人はいまのロール" : `roleForForm=${rule ? "OK" : "NG"} 結線=${wired ? "OK" : "NG"} 選択欄=${sel ? "OK" : "NG"}`,
+    hits: m ? [{ file: f, line: lineOf(src, m.index) }] : [] };
+});
+
+// 決め事: 独り立ちバッジを付けられる相手は有効な練習生だけ（決定31）。画面の候補（people-pick.js の BADGE）と保存の前（buildGrant）の両方で止める。 ズレID: P3（2026-12-13 2-4b）
+bool("badge-target-trainee", "P3", "バッジの相手は練習生だけ（buildGrant が止める・バッジ台帳の候補は PURPOSE.BADGE）", async () => {
+  const hits = [];
+  let rule = false, pick = false;
+  try {
+    const SE = await importMod("admin/js/support-evaluation.js");
+    const P = await importMod("admin/js/people-pick.js");
+    const users = ["trainee", "staff", "admin", "viewer"].map((role) => ({ _id: `${role}@x`, name: role, role, active: true }))
+      .concat([{ _id: "tr@x", name: "トレーナー", role: "staff", active: true }]);
+    const ctx = { users, rosterIds: ["tr@x"], grants: [], evaluations: [], actorId: "tr@x", actor: "t", now: 1 };
+    const ok = (id) => !SE.buildGrant({ userId: id, date: "2026-12-14", basis: "discretion", reason: "x" }, ctx).error;
+    rule = ok("trainee@x") && !ok("staff@x") && !ok("admin@x") && !ok("viewer@x");
+    pick = P.peopleChoices(users, P.PURPOSE.BADGE, {}).map((c) => c.id).join(",") === "trainee@x";
+  } catch (_) { rule = false; }
+  const f = "admin/js/badges.js"; const src = read(f);
+  const fbr = functionBody(src, "render");
+  const wired = !!fbr && /peopleChoices\(\s*users\s*,\s*PURPOSE\.BADGE/.test(fbr.body);
+  if (!wired) hits.push({ file: f, line: 1 });
+  const ok = rule && pick && wired;
+  return { ok, detail: ok ? "練習生だけ" : `buildGrant=${rule ? "OK" : "NG"} 候補=${pick ? "OK" : "NG"} 台帳の結線=${wired ? "OK" : "NG"}`, hits };
+});
+
+// 決め事: バッジが付いたら、サーバーが練習生をスタッフに変える（決定30）。 ズレID: P4（2026-12-13 2-4b）
+// 緑の条件: index.js が本番の supportBadges の作成を見張り（onSupportBadgeCreated）、判定 planRoleChange が練習生だけを変える。
+// ここは判定と結線だけ。ハンドラが判定どおりに書くか（名簿の読み直し・何度呼ばれても同じ）は scripts/test-badge-role-emu.mjs（エミュレータ）が見る。
+bool("badge-role-watch", "P4", "バッジの作成をサーバーが見張り、練習生だけをスタッフに変える（functions/badge-role-watch.js）", async () => {
+  const f = "functions/index.js"; const idx = read(f);
+  const i = idx.indexOf("exports.onSupportBadgeCreated =");
+  const b = i < 0 ? "" : idx.slice(i, idx.indexOf("\n);", i));
+  const wired = /onDocumentCreated\(/.test(b) && /document: "supportBadges\/\{badgeId\}"/.test(b) && /database: "\(default\)"/.test(b);
+  let rule = false;
+  try {
+    const { createRequire } = await import("node:module");
+    const W = createRequire(path.join(ROOT, "functions", "index.js"))(path.join(ROOT, "functions", "badge-role-watch.js"));
+    const ch = (role) => W.planRoleChange({ userId: "x" }, { role, active: true }).change;
+    rule = ch("trainee") && !ch("staff") && !ch("admin") && !ch("viewer") && !ch(undefined);
+  } catch (_) { rule = false; }
+  const ok = wired && rule;
+  return { ok, detail: ok ? "見張りあり・練習生だけ" : `結線=${wired ? "OK" : "NG"} 判定=${rule ? "OK" : "NG"}`, hits: i < 0 ? [{ file: f, line: 1 }] : [] };
 });
 
 // 決め事: 担当営業の候補はロールで絞る（有効なスタッフ・管理者だけ。練習生・閲覧のみ・倉庫は出さない＝D-ROLE-03）。 ズレID: P1

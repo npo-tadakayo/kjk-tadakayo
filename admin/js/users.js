@@ -19,6 +19,13 @@ const ROLE_LABEL={admin:"管理者",staff:"スタッフ",viewer:"閲覧のみ",t
 const ROLE_BADGE={admin:9,staff:2,viewer:4,trainee:6,warehouse:5};
 
 let usersCache=[], myEmail="", editing=null, locationsCache=[];
+let badgeByUser=new Map(); // 独り立ちバッジ（supportBadges・本番）。メールの小文字 → 付与の記録（2026-12-13 2-4b・ズレ一覧 P6）
+// 新しく作る人のロールの既定は練習生（決め事 D-ROLE-02・ズレ一覧 P5）。いまの人はいまのロールのまま（未設定はスタッフと同じ）
+const roleForForm = (u) => (u && u._id) ? (u.role || ROLE.STAFF) : ROLE.TRAINEE;
+function badgeCell(u){
+  const g=badgeByUser.get(String(u._id||"").toLowerCase());
+  return g ? `<span class="badge badge-3">済</span><div style="font-size:12px;color:var(--color-ink-muted)">${esc(g.grantedDate||"")}</div>` : '<span style="color:var(--color-ink-muted)">—</span>';
+}
 let editingAreas=null; // 編集中の人の伺える地域（モーダルを開いたときの値。null＝未入力）
 function fmtAt(v){ const ms = v && typeof v.toMillis==="function" ? v.toMillis() : (typeof v==="number"?v:null); return ms==null?"":new Date(ms).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",year:"numeric",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}); }
 const locName=(id)=>(locationsCache.find(l=>l._id===id)||{}).name||id;
@@ -31,8 +38,9 @@ function render(list){
       <td><strong>${esc(u.name||"")}</strong>${u._id===myEmail?' <span style="font-size:12px;color:var(--color-primary)">(あなた)</span>':""}</td>
       <td style="font-size:12px">${esc(u._id)}</td>
       <td><span class="badge badge-${ROLE_BADGE[u.role]||2}">${ROLE_LABEL[u.role]||u.role||"—"}</span>${hasRole(u, ROLE.WAREHOUSE)?`<div style="font-size:12px;color:var(--color-ink-muted)">${(u.locationIds&&u.locationIds.length)?esc(u.locationIds.map(locName).join("・")):'<span style="color:var(--color-danger)">保管場所が未選択</span>'}</div>`:""}</td>
+      <td>${badgeCell(u)}</td>
       <td class="sa-cell${SA.hasEnteredAreas(u.serviceAreas)&&u.serviceAreas.length?"":" sa-none"}" style="max-width:260px">${esc(SA.areasText(u.serviceAreas))}</td>
-      <td>${u.active!==false?'<span class="badge badge-3">有効</span>':'<span class="badge badge-4">停止</span>'}</td>
+      <td>${u.active===true?'<span class="badge badge-3">有効</span>':'<span class="badge badge-4">停止</span>'}</td>
       <td>${u.chatUserId?'<span class="badge badge-3">設定済</span>':'<span class="badge badge-4">未設定</span>'}</td>
       <td style="white-space:nowrap">
         <button class="btn btn-secondary edit-u" data-email="${esc(u._id)}" style="font-size:12px;padding:4px 8px"><i class="ti ti-edit"></i>編集</button>
@@ -63,8 +71,8 @@ function openModal(u){
   $("userModalTitle").textContent = editing?"ユーザーを編集":"ユーザーを追加";
   $("uEmail").value=u._id||""; $("uEmail").disabled=!!editing;
   $("uName").value=u.name||"";
-  $("uRole").value=u.role||"staff";
-  $("uActive").value=(u.active!==false)?"true":"false";
+  $("uRole").value = roleForForm(u);
+  $("uActive").value=(!u._id||u.active===true)?"true":"false"; // 有効は active が true のときだけ（新しい人は有効で作る）
   $("uChatId").value=u.chatUserId||"";
   renderLocationChecks(u.locationIds||[]);
   syncLocationsWrap();
@@ -121,6 +129,11 @@ onAuthStateChanged(auth, async (user)=>{
   $("saveUserBtn").addEventListener("click",save);
   $("uRole").addEventListener("change",syncLocationsWrap);
   $("uAreas").addEventListener("click",(e)=>{ const b=e.target.closest("[data-area-region]"); if(b) SA.toggleRegion($("uAreas"),b); });
+  // 独り立ちバッジ（一覧の「独り立ち」の列）。付けたらサーバーがロールを練習生→スタッフに変える（決定30）ので、両方の列が並ぶ
+  onSnapshot(collection(db, "supportBadges"),(snap)=>{
+    badgeByUser=new Map(snap.docs.map(d=>d.data()).filter(g=>g&&g.userId).map(g=>[String(g.userId).toLowerCase(),g]));
+    render(usersCache);
+  },(e)=>console.warn("supportBadges:",e.message));
   onSnapshot(query(collection(db,"locations")),(snap)=>{
     locationsCache=snap.docs.map(d=>({_id:d.id,...d.data()})).sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"ja"));
     render(usersCache); // 一覧の保管場所の名前を引き直す

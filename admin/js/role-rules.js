@@ -23,6 +23,17 @@ export const ROLE = Object.freeze({
   WAREHOUSE: "warehouse",
 });
 
+/** ロールの表示名（画面の一覧・バッジ台帳など。2026-12-13 2-4b） */
+export const ROLE_LABEL = Object.freeze({
+  admin: "管理者", staff: "スタッフ", viewer: "閲覧のみ", trainee: "練習生", warehouse: "倉庫",
+});
+/** その人のロールの表示名（未設定はスタッフ・知らないロールはそのまま） */
+export function roleLabel(user) {
+  const r = roleOf(user);
+  if (r === "") return ROLE_LABEL.staff;
+  return ROLE_LABEL[r] || String(r);
+}
+
 /** 登録（users の文書の中身）のロール。未設定は ""（スタッフと同じ扱い）。文字でない値もそのまま返す（一致させない） */
 export function roleOf(user) {
   return user && user.role != null ? user.role : "";

@@ -563,7 +563,7 @@ function trainerOptions(exclude) {
   return sortPeople(list, me.email).map((u) => ({ id: u._id, name: u.name || u._id }));
 }
 function assignControls(r) {
-  if (isPracticeMode() || r.badge || !["", "staff", "admin", "trainee"].includes(r.role) || lowMail(r.email) === lowMail(me.email)) return "";
+  if (isPracticeMode() || r.badge || !T.isAssignableLearnerRole(r.role) || lowMail(r.email) === lowMail(me.email)) return "";
   if (r.roleLabel === "（ユーザー管理にいない）") return "";
   const a = r.assignment, has = L.hasTrainer(r);
   const isCur = has && lowMail(a.trainerId) === lowMail(me.email);

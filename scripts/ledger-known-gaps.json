@@ -3,10 +3,6 @@
     "zure": "S1",
     "reason": "cases.js と schedule-core.js が都道府県を五十音順で並べている（公式順にする）"
   },
-  "new-user-trainee": {
-    "zure": "P5",
-    "reason": "ロールの既定値がまだ staff"
-  },
   "status-labels-single": {
     "zure": "M9",
     "reason": "report.js が STATUS_LABELS を独自に持っている"
@@ -19,7 +15,7 @@
   "role-literal-count": {
     "zure": "M10",
     "reason": "人を選ぶ候補の絞り込み6件（badges・learning-core・learning・support-checklist・trainer-rules 2件）は 2-4b（育成）で直す（supply.js は 2-4a で people-pick.js に移した）。sidebar.js の3件は import できない古い形式（メニューの出し分けだけ）",
-    "max": 9
+    "max": 6
   },
   "yen-public": {
     "zure": "N9",

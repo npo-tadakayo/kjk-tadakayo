@@ -5026,3 +5026,15 @@ exports.onShipmentBelowStandard = onDocumentWrittenWithAuthContext(
   { document: "shipments/{shipId}", database: "(default)", region: "asia-northeast1", secrets: [CHAT_WEBHOOK_URL], serviceAccount: SA_BATCH },
   (event) => BelowStandardWatch.handleShipmentWrite(event)
 );
+
+// ===== 独り立ちバッジ → ロールをスタッフに（2026-12-13 計画書の決定30・ズレ一覧 P4・CRM改良 2-4b）=====
+// 本番の supportBadges に記録が作られたら、その人が有効な練習生ならスタッフに変え、どのバッジで変わったかを users に残す。
+// 名簿のスタッフ（トレーナー）は users を書けないので、サーバーが代わりに変える。作った人がいまの名簿にいなければ変えない。本体と判定は functions/badge-role-watch.js。
+// 一時的な失敗は再試行（retry: true・何度呼ばれても同じ結果）。⚠️ 出す順番: この関数を先に出してから Hosting（画面は「自動で変わる」と書くため）。
+// 本番の (default) データベースだけ（練習DB のバッジでは動かない）。⚠️ region は onCaseAssigned の注記と同じく Firestore のロケーションに合わせる。
+const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+const BadgeRoleWatch = require("./badge-role-watch")({ db, admin });
+exports.onSupportBadgeCreated = onDocumentCreated(
+  { document: "supportBadges/{badgeId}", database: "(default)", region: "asia-northeast1", serviceAccount: SA_BATCH, retry: true },
+  (event) => BadgeRoleWatch.handleBadgeCreated(event)
+);

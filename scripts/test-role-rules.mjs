@@ -138,12 +138,12 @@ const CONVERTED = [
   "admin/js/analytics.js", "admin/js/kanban.js", "admin/js/case-detail.js", "admin/js/supply.js",
   "admin/js/learning.js", "admin/js/trainer-course.js", "admin/js/trainer-badges.js", "admin/js/users.js",
   "admin/js/practice-stubs.js", "admin/js/practice-stubs-trainer.js",
+  "admin/js/badges.js", "admin/js/support-evaluation.js", // 2-4b（12/13）: バッジの相手・付与のあとの文言
 ];
-// 2-4（人の選び方）に回した候補の絞り込み。この PR では触らず、guard-ledger の role-literal-count（上限）で見張る
-// （supply.js の持ち出す人の候補は 2-4a〔12/13〕で people-pick.js の PICKUP に移した）
-const LEFT_FOR_2_4 = [
-  `["", "staff", "admin", "trainee"].includes(r.role)`,      // learning.js 担当トレーナーの割り当ての候補（2-4b）
-];
+// 2-4（人の選び方）に回した候補の絞り込み。どちらも直したので空（guard-ledger の role-literal-count の上限でも見張る）
+// （supply.js の持ち出す人の候補は 2-4a〔12/13〕で people-pick.js の PICKUP に、learning.js の担当トレーナーの割り当ての対象は
+//   2-4b〔12/13〕で trainer-rules.js の isAssignableLearnerRole に移した）
+const LEFT_FOR_2_4 = [];
 t("M10: 書き換えた画面にロールの直書きの比較が残っていない（コメント行・2-4 に回した候補の絞り込みを除く）", () => {
   for (const f of CONVERTED) {
     const lines = read(f).split("\n");
@@ -155,15 +155,17 @@ t("M10: 書き換えた画面にロールの直書きの比較が残っていな
     });
   }
 });
-t("M10: 2-4 に回した1行は実在する（直したら LEFT_FOR_2_4 と guard-ledger の上限を下げる）", () => {
-  assert.ok(read("admin/js/learning.js").includes(LEFT_FOR_2_4[0]));
+t("M10: 2-4 に回した2か所に直書きが戻っていない（2-4a 持ち出す人・2-4b 担当トレーナーの割り当ての対象）", () => {
+  assert.ok(!read("admin/js/learning.js").includes(`["", "staff", "admin", "trainee"].includes`), "learning.js に割り当ての対象の直書きが戻っている（trainer-rules.js の isAssignableLearnerRole を使う）");
+  assert.match(read("admin/js/learning.js"), /T\.isAssignableLearnerRole\(r\.role\)/);
   assert.ok(!read("admin/js/supply.js").includes(`["admin","staff","warehouse"].includes`), "supply.js に持ち出す人の候補の直書きが戻っている（people-pick.js の PICKUP を使う）");
 });
 t("M10: 書き換えた画面は role-rules.js の判定を読み込んで使っている（role.js 経由を含む）", () => {
   const USE = /\b(hasRole|isAdmin|isAdminRole|canEdit|canUseWarehouse|roleAllows|isActiveUser|roleInfoOf|isViewer)\(/;
   for (const f of CONVERTED) {
     const src = read(f);
-    assert.ok(/from "\/js\/role-rules\.js"|from "\/js\/role\.js"/.test(src), `${f} が role-rules.js も role.js も読んでいない`);
+    // node からも読む純粋な部品（support-evaluation.js など）は相対の "./role-rules.js"
+    assert.ok(/from "(\/js\/|\.\/)role-rules\.js"|from "\/js\/role\.js"/.test(src), `${f} が role-rules.js も role.js も読んでいない`);
     const code = src.split("\n").filter((l) => !l.trim().startsWith("//") && !/^\s*(import|export)\b/.test(l)).join("\n");
     assert.ok(USE.test(code), `${f} が role-rules.js の判定を呼んでいない`);
   }

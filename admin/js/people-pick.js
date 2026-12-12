@@ -6,6 +6,7 @@
 //     実施者（PERFORMER）  … 担当営業と同じ。区分が「トレーニング（トレーナー立会い）」のときだけ練習生も出す（決定32）
 //     トレーナー（TRAINER）… トレーナー名簿にいて、動ける人（有効なスタッフ・管理者）だけ
 //     持ち出す人（PICKUP） … 有効なスタッフ・管理者・倉庫の人
+//     バッジの相手（BADGE）… 有効な練習生で、まだバッジのない人（opts.excludeIds＝バッジを持っている人。決定31・2-4b）
 //   並び … 自分を先頭、そのあと名前順（P7・案L）
 //   いま選ばれている人 … 候補から外れていても消さない（別の人や「未割当」に化けないように）。理由を名前のあとに付けて残す
 //   練習モード … 練習用の名簿（自分と架空の人。ロールも名簿も無い）なので、ロール・トレーナー名簿では絞らない
@@ -18,6 +19,7 @@ export const PURPOSE = Object.freeze({
   PERFORMER: "performer",
   TRAINER: "trainer",
   PICKUP: "pickup",
+  BADGE: "badge",
 });
 
 const UNSET = ""; // ロール未設定（スタッフと同じ扱い・role-rules.js）
@@ -58,6 +60,10 @@ export function isPickable(u, purpose, opts) {
     }
     case PURPOSE.PICKUP:
       return hasRole(u, ...WORKER_ROLES, ROLE.WAREHOUSE);
+    case PURPOSE.BADGE: {
+      const held = (Array.isArray(o.excludeIds) ? o.excludeIds : []).map(low);
+      return hasRole(u, ROLE.TRAINEE) && !held.includes(low(personId(u)));
+    }
     default:
       return false; // 知らない用途は誰も出さない
   }
@@ -76,13 +82,15 @@ function keptMark(u, purpose) {
 /**
  * 候補 → [{ id, name, user, kept? }]。
  *   opts: { myId（自分のメール）, selectedId（いま選ばれている人）, fallbackName（users にいないときの名前・案件に入っている氏名など）,
- *           mode（実施の区分・PERFORMER のとき）, trainerIds（トレーナー名簿・TRAINER のとき）, practice（練習モード） }
+ *           mode（実施の区分・PERFORMER のとき）, trainerIds（トレーナー名簿・TRAINER のとき）,
+ *           excludeIds（外す人・BADGE のとき＝バッジを持っている人）, practice（練習モード） }
  */
 export function peopleChoices(users, purpose, opts) {
   const o = opts || {};
   const list = Array.isArray(users) ? users : [];
+  const skip = (Array.isArray(o.excludeIds) ? o.excludeIds : []).map(low);
   const ok = o.practice
-    ? list.filter((u) => u && u.active !== false)
+    ? list.filter((u) => u && u.active !== false && !skip.includes(low(personId(u))))
     : list.filter((u) => isPickable(u, purpose, o));
   const out = sortPeople(ok, o.myId).map((u) => ({ id: personId(u), name: personName(u), user: u }));
   const sel = String(o.selectedId || "");
