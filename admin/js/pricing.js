@@ -4,11 +4,14 @@ import { gateRole } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from "/js/fs.js";
 import { letterpackCount } from "/js/ship-steps-rules.js"; // レターパックプラス1通に6台（2026-11-12 送4）
+import { readSettings, settingsBlockMessage } from "/js/settings-load.js"; // 設定の読み込み（読めなければ保存させない・2026-12-12 CRM改良 2-3・M6）
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 const $ = (id)=>document.getElementById(id);
+// 設定を読めなかった理由（2026-12-12 2-3・M6）。読めないまま保存すると、画面の既定値で本番の卸価格・送料を上書きしてしまうので保存させない
+let settingsError = "";
 function toast(m){const t=$("toast");t.textContent=m;t.style.display="block";clearTimeout(t._t);t._t=setTimeout(()=>t.style.display="none",2500);}
 
 // 商品（認定事業者 卸価格・確定値）税別・数量帯: 1台 / 2〜10台 / 11〜30台 / 31台〜
@@ -70,6 +73,7 @@ function calcLp(){
 }
 
 async function save(user){
+  if(settingsError){ alert(settingsBlockMessage("料金・送料の保存", settingsError)); return; }
   const partnerPricing={};
   PRODUCTS.forEach(([sku])=>{ partnerPricing[sku]=[0,1,2,3].map(i=>Number($(`wp_${sku}_${i}`).value)||0); });
   const regions = Array.from($("yuHead").querySelectorAll(".yu-region")).map(i=>i.value.trim());
@@ -90,7 +94,9 @@ onAuthStateChanged(auth, async (user)=>{
   if(!(await gateRole(db,user,{adminOnly:true}))) return;
   $("userEmail").textContent = user.displayName || user.email;
   $("logoutBtn").addEventListener("click", ()=>signOut(auth).then(()=>location.href="/index.html"));
-  let s={}; try{ const ss=await getDoc(doc(db,"appConfig","settings")); s=ss.exists()?ss.data():{}; }catch(_){}
+  const loaded = await readSettings(()=>getDoc(doc(db,"appConfig","settings")));
+  const s = loaded.data;
+  settingsError = loaded.error;
   renderWhole(s.partnerPricing);
   if(typeof s.letterpackFee==="number") $("lpFee").value=s.letterpackFee;
   renderYu(s.yupackTable);
@@ -99,6 +105,16 @@ onAuthStateChanged(auth, async (user)=>{
   ["yuSize","yuRegion"].forEach(id=>$(id).addEventListener("change", calcYu));
   $("saveBtn").addEventListener("click", ()=>save(user));
   calcLp();
+  if(settingsError){
+    // 読めなかった: 表は既定値のまま見せるが、保存・確定値のセットはできない（本番の値を既定値で上書きしない）
+    $("saveBtn").disabled = true;
+    $("setStdBtn").disabled = true;
+    const st=$("saveStatus");
+    st.style.color="var(--color-danger)";
+    st.textContent = settingsBlockMessage("料金・送料の保存", settingsError).replace(/\n/g," ");
+    $("settingsLoadError").textContent = st.textContent;
+    $("settingsLoadError").style.display = "block";
+  }
   $("loadingEl").style.display="none";
   $("app").style.display="block";
 });

@@ -255,7 +255,7 @@ await t("画面（partner-admin）は、卸価格が読めないと説明資料�
   assert.match(body, /alert\(/);
   assert.match(body, /missingLabels/, "欠けた卸価格を品名で知らせていない");
   assert.match(body, /if\(appSettingsError\)/, "設定の読み込み失敗を分けて知らせていない");
-  assert.match(src, /catch\(e\)\{ appSettingsError = /, "設定の読み込み失敗を覚えていない");
+  assert.match(src, /appSettingsError = loaded\.error/, "設定の読み込み失敗を覚えていない（2-3 から settings-load.js の readSettings）");
   assert.match(body, /briefingHTML\(p,\s*appSettings,\s*window\.EstimatePricing\)/);
 });
 

@@ -3,6 +3,7 @@ import { gateRole } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, collection, getDocs, serverTimestamp } from "/js/fs.js";
 import { agreementHTML, briefingHTML, briefingPricing } from "/js/partner-doc.js";
+import { readSettings } from "/js/settings-load.js"; // 設定の読み込み（2026-12-12 CRM改良 2-3・M6）
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -125,7 +126,7 @@ onAuthStateChanged(auth, async (user)=>{
   if(!(await gateRole(db,user,{adminOnly:true}))) return;
   $("userEmail").textContent = user.displayName || user.email;
   $("logoutBtn").addEventListener("click", ()=>signOut(auth).then(()=>location.href="/index.html"));
-  try{ const ss=await getDoc(doc(db,"appConfig","settings")); appSettings = ss.exists()?ss.data():{}; }catch(e){ appSettingsError = (e && (e.code||e.message)) || "不明なエラー"; }
+  { const loaded = await readSettings(()=>getDoc(doc(db,"appConfig","settings"))); appSettings = loaded.data; appSettingsError = loaded.error; } // 2-3（M6）: 読み込みは settings-load.js に1つ
   $("newBtn").addEventListener("click", ()=>openEdit(null));
   $("editClose").addEventListener("click", closeEdit);
   $("editCancel").addEventListener("click", closeEdit);

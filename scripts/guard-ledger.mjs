@@ -268,6 +268,23 @@ bool("snapshot-error-handler", "W1", "cases.js・kanban.js の onSnapshot すべ
   return { ok: hits.length === 0, detail: `${total}箇所中 ${hits.length}箇所に無い`, hits };
 });
 
+// 決め事: お金・書類を設定から決める画面は、設定（appConfig/settings）を黙って読まない。読めなかったら知らせて操作を止める。 ズレID: M6
+//   （2026-12-12 CRM改良 2-3・決定29。読み込みは admin/js/settings-load.js の readSettings に1つ。テストは scripts/test-settings-load.mjs）
+// 緑にするには: try{ getDoc(…"appConfig","settings"…) }catch(_){} をやめ、readSettings で読んで error のときに止める。
+bool("settings-load-single", "M6", "出荷・請求／印刷／宛名／料金・送料設定／認定事業者の画面が、設定を readSettings で読み、黙って既定値に落とさない", async () => {
+  const SILENT = /try\s*\{[^{}]*getDoc\(\s*doc\(\s*db\s*,\s*"appConfig"\s*,\s*"settings"\s*\)\s*\)[^{}]*\}\s*catch\s*\(\s*_?\s*\)\s*\{\s*\}/g;
+  const hits = []; let total = 0;
+  for (const f of ["admin/js/supply.js", "admin/js/supply-print.js", "admin/js/letterpack-print.js", "admin/js/pricing.js", "admin/js/partner-admin.js"]) {
+    const src = read(f);
+    for (const m of src.matchAll(SILENT)) hits.push({ file: f, line: lineOf(src, m.index), text: "黙って読む" });
+    const reads = (src.match(/getDoc\(\s*doc\(\s*db\s*,\s*"appConfig"\s*,\s*"settings"\s*\)\s*\)/g) || []).length;
+    const viaHelper = (src.match(/readSettings\(\s*\(\)\s*=>\s*getDoc\(\s*doc\(\s*db\s*,\s*"appConfig"\s*,\s*"settings"\s*\)\s*\)\s*\)/g) || []).length;
+    total += reads;
+    if (reads !== viaHelper) hits.push({ file: f, line: 1, text: `設定を読む ${reads} か所のうち readSettings を通すのは ${viaHelper} か所` });
+  }
+  return { ok: hits.length === 0, detail: `設定を読む ${total} か所・問題 ${hits.length} 件`, hits };
+});
+
 // 決め事: ステータス名の表は constants.js の STATUS_LABELS だけ（二重管理しない）。 ズレID: M9
 // 緑にするには: report.js の独自の STATUS_LABELS を消し、constants.js から import する。
 bool("status-labels-single", "M9", "report.js が独自のステータス名の表を持たない", async () => {

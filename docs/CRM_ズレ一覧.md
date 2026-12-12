@@ -55,7 +55,7 @@
 | M4 | 料金表が3ファイルにコピー（同期チェックはあるが手で動かす） | 変 | js/・admin/js/・functions/ の estimate-pricing.js | 同上 | 第1段（N3） |
 | N3 | `check-pricing-sync.sh` が `test-all.sh` から呼ばれていない | 新 | scripts/test-all.sh | — | 第1段 |
 | M5 | 円の表示関数が約35個（負数・0 の出し方が違う） | 直した（2-2b） | 正本 admin/js/money-format.js（yen・yenOrUnconfirmed・yenOrDash。Functions は写しの functions/money-format.js〔CommonJS・同じ答えをテストで確かめる〕）。自前の定義32＋名前の違う整形6・その場で「¥」を付けていた34行を置き換え。マイナスは −¥1,000（決定22）、空と0円は今の見え方（決定23）、小数は円単位に四捨五入・¥NaN は出さない。見張り: test-money-format.mjs・guard-ledger yen-single。公開ページは N9 | 12/12決定22・23 | 2-2 |
-| M6 | 設定が読めないと黙って既定値・0円になる | 残 | letterpack-print.js:85 / partner-admin.js:120 / pricing.js:93 / supply.js:912,3846,3904,4451,4517 | — | 2-3 |
+| M6 | 設定が読めないと黙って既定値・0円になる | 直した（2-3・12/12・決定29）: 読み込みを `admin/js/settings-load.js` の `readSettings` に1つにし、「読めなかった」と「まだ保存されていない」を分けた。読めなかったら 出荷・請求は帯を出して出荷・発注を作る・直す操作とメール4つを止める／料金・送料設定は保存できない／請求書・領収証・返金・発注書・宛名は出さない。見張り `settings-load-single` | letterpack-print.js / partner-admin.js / pricing.js / supply.js / supply-print.js | — | 2-3 |
 | M7 | HTMLの文字の置き換えが約45個、`"` `>` を変換しないもの・既定で置き換えないものがある | 残 | invoice-doc.js:5 / partner-doc.js:5 / po-doc.js:11 / supply-print.js:43 / assignee-filter.js:52 / case-ship-step.js:23 | — | 2-7 |
 | M8 | 電話番号・担当者名の直書き（正本なし） | 不明 | （約10か所の見込み・件数未確定）。文書では docs/CRM_DESIGN.md:1004 に旧番号（11/16 に使わなくなった番号）が残る | 対外の電話は 050-8894-9502 | 2-6 |
 | M9 | ステータス名が4か所に複製・直書き | 残 | constants.js:8 / report.js:17 / functions/notify-text.mjs:14 / case-detail.html:85-105 | 正本は constants.js | 2-6 |
@@ -77,6 +77,8 @@
 | R9 | 出荷の通知の関数が共通の権限判定を使わない | 直した（2-1d） | functions/index.js notifyShipment が requireStaff（allow "editor"）を使う。使われなくなった rejectTrainee は外した。拒否の文言だけ変わる（「出荷指示を投稿する権限がありません」→ requireStaff の文言） | — | 2-1d |
 | N1 | users の個別ルール（本人と管理者だけ）が、全体のルールで実質無効（職員は全員分を読める） | 直した（2-1a） | firestore.rules:61-62 と 293-296 | 要確認（担当の候補に使うので読ませる意図か） | 2-1 |
 | R10 | analytics.js のコメントと実装が違う | 直した（2-1d） | 違っていたのは functions/analytics.js の collectAnalyticsNow のコメント（「登録スタッフのみ」→ 実装は管理者だけ）。admin/js/analytics.js:165 は正しかった。コメントだけの修正 | — | 2-1d |
+| N12 | 協定書（`partner-doc.js` の agreementHTML）は設定を読めなくても作られ、甲（タダカヨ）の所在地が「（甲の所在地）」の仮の文字になる（2-2e より前からの動き） | 残（2-3 のレビューで見つけた・12/12） | admin/js/partner-admin.js / partner-doc.js | — | 未定（次田さんと相談） |
+| N11 | カンバン・案件詳細は設定を黙って読み（`kanban.js`・`case-detail.js`）、読めないと `orderByConsent`（承諾書のサイン＝発注）がオフ扱いになる。管理者は受注確定などへ理由の入力なしで進められる（管理者以外はルールの `caseStatusChangeAllowed` で止まる） | 残（2-3 のレビューで見つけた・12/12） | admin/js/kanban.js / case-detail.js | — | 未定（次田さんと相談） |
 | N10 | 認定パートナー向けの「募集のご案内」（説明資料 PDF）に「カードリーダー卸価格は AB Circle 仕入と同額（パススルー）：USB 約¥3,490／BT 約¥7,520」とあった。2026-06-13 の決定（卸はパススルーではない＝仕入＋一定の卸益・数量帯別。pricing.js:15）と食い違う | 直した（2-2e） | admin/js/partner-doc.js の briefingHTML が、卸価格を料金・送料設定（appConfig.settings.partnerPricing）から表にし、助成金の上限・伴走支援費は estimate-pricing.js から、粗利は briefingPricing で計算する（直書きなし。12/12 の本番の設定で粗利の数字は前と同じ）。卸価格が読めないと説明資料を作らずに知らせる（partner-admin.js の openDoc）。見張り: scripts/test-partner-doc.mjs・guard-ledger の partner-doc-price-single | 卸はパススルーではない（2026-06-13）・決定28 | 2-2 |
 | N9 | 公開ページ（mitsumori.html の3つ・js/order-consent-page.js の1つ）の円の表示が自前。普通のスクリプトで money-format.js を読み込めない。見積もりの価格ロジック estimate-pricing.js（公開ページと同じ中身）も、その場で「¥」を付けている | 新（2-2b で発見） | mitsumori.html:2048・2469・2723／js/order-consent-page.js:42／{functions,js,admin/js}/estimate-pricing.js:145・180・182 | 表示するのは正の金額だけで、見え方は yen と同じ。mitsumori.html の2つは toLocaleString() にロケールを付けていない。公開ページを出す回で、写しを1つにして一致テストで縛る（guard-ledger yen-public・上限4） | 公開ページの回 |
 | N8 | ロール未設定の登録者を、画面と Functions はスタッフ扱い（書ける）、firestore.rules は「読めるが書けない」（isEditor が .role を直接読み、項目が無いと評価エラー） | 新（2-1d で発見） | admin/js/role-rules.js・functions/accept-flow.js ／ firestore.rules:41-43・scripts/test-rules.mjs の LEGACY | 本番の該当は0人（12/12 実測）。ユーザー管理はロールを必ず保存するので、今は起きない。直すならルールの isEditor を get('role','') にする（ルールの出し直しが要る） | 未定 |
@@ -84,7 +86,7 @@
 ### 画面の言葉・状態
 | ID | 内容 | 判定 | 場所（最新） | 決め事 | 直す段 |
 |---|---|---|---|---|---|
-| W1 | 一覧・カンバンは読み込みに失敗すると「読み込み中」のまま（ホームは直った） | 変 | admin/js/cases.js:686 / kanban.js:329 | 初心者が迷わない | 2-3 |
+| W1 | 一覧・カンバンは読み込みに失敗すると「読み込み中」のまま（ホームは直った） | 直した（2-3・12/12）: onSnapshot 4か所にエラー用の引数を付け、案件を読めなければ「案件を読み込めませんでした」と出す（事業所・重複の確定は案内だけ）。見張り `snapshot-error-handler` が緑 | admin/js/cases.js / kanban.js | 初心者が迷わない | 2-3 |
 | W2 | マニュアルとメニューの「在庫・発注」が画面のタブ名と違う | 残 | MANUAL.md:33 / supply.html:34-35 / sidebar.js:17 | — | 2-6 |
 | W3 | 呼び名のゆれ（出荷／発送、見積もり／見積書、伴走支援費／接続サポート等経費 など） | 残 | case-detail.js:774,2176,2194 ほか | 用語集 | 2-6 |
 | W4 | 「担当者」が営業の担当と事業所の窓口の両方の意味 | 不明 | （全体は未確認） | 用語集 | 2-6 |
@@ -106,7 +108,7 @@
 |---|---|---|---|
 | 2-1 権限 | 削除を管理者だけに（最初）→ 承諾書・標準額割れをサーバー経由に → 閲覧専用の無効化 → 権限判定を role.js に集約 | R1〜R6, R8〜R10, N1, P8, M10 | R4・R8・N1 が意図どおりか |
 | 2-2 お金 | 税・円の表示を1つの部品に（切り捨て）。発注書・シミュレーター・募集のご案内を正本から読む。出荷の届け先の写し（N6）。料金の文書（PRICING.md・技術メモ §9） | M1〜M3, M5, N4, N6, N10 | 送料の税込化も切り捨てにするか（N4） |
-| 2-3 読み込みの失敗 | 設定の読み込みを1つにし、失敗を画面に出す。一覧・カンバンの失敗表示 | M6, W1 | — |
+| 2-3 読み込みの失敗 | 設定の読み込みを1つにし、失敗を画面に出す。一覧・カンバンの失敗表示（**済 12/12**） | M6, W1 | — |
 | 2-4 人の選び方と育成 | 人を選ぶ部品を1つに。新規は練習生。バッジ付与と同時にスタッフへ。ユーザー管理にバッジ列 | P1〜P7, R7 | 付与できるのがトレーナー（管理者でない）のとき、ロールの変更をどうするか |
 | 2-5 並び順と検索 | 都道府県は北から・人は自分→名前順・既定はログインした人。文字のゆれを吸収する検索の部品 | S1〜S7 | — |
 | 2-6 言葉 | 用語集を作り、ステータス名・呼び名・電話番号・マニュアルの画面名を正本から | M8, M9, M11, M12, W2〜W7 | 用語集の中身 |

@@ -10,6 +10,7 @@ import { getFirestore, getProdFirestore, collection, doc, getDoc, getDocs, query
 import { getFunctions, httpsCallable } from "/js/fn.js";
 import { isPracticeMode } from "/js/mode.js";
 import { exclOfIncl } from "/js/money-rules.js"; // 送料の税込→税抜（消費税の切り捨て・2026-12-12 2-2a・決定18）
+import { readSettings, settingsBlockMessage, settingsBannerText } from "/js/settings-load.js"; // 設定の読み込み（読めなければ操作を止める・2026-12-12 2-3・M6・決定29）
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject }
   from "/js/st.js";
 import { renderPOHtml, PO_STYLE, DEFAULT_PO_MAIL_SUBJECT, DEFAULT_PO_MAIL_BODY } from "/js/po-doc.js";
@@ -74,6 +75,23 @@ let locations = [];          // 保管場所マスタ（2026-09-12 追加）
 let transfers = [];          // 保管場所間の移動（2026-09-30 追加）
 let currentUser = null;
 let appSettings = {};
+// 設定（appConfig/settings）を読めなかった理由（2026-12-12 CRM改良 2-3・ズレ一覧 M6・決定29）。空なら読めた（または未保存）。
+// 読めないまま動くと、直送の単価が AB Circle の仕入値に・送料と発注者が既定値になるので、
+// 画面の上に帯を出し、お金を設定から決める操作（出荷・発注を作る・直す）の入口で止める。一覧は見られる
+let settingsError = "";
+function settingsBlocked(what){
+  if(!settingsError) return false;
+  alert(settingsBlockMessage(what, settingsError));
+  return true;
+}
+// メールを開くときの読み直しで読めたら、画面の設定を新しくして帯を消す（自然に直る・2-3 レビュー低3）
+function settingsRecovered(data){
+  appSettings = data;
+  if(!settingsError) return;
+  settingsError = "";
+  const band = document.getElementById("settingsBanner");
+  if(band){ band.style.display = "none"; band.textContent = ""; }
+}
 let shipments = [];          // 出荷一覧（受注タブの入金状況表示に流用）
 let partnerOrdersCache = []; // 受注一覧（出荷の更新時に再描画するため保持）
 // 出荷にひも付く受注（いまの状態・画面が持っている受注一覧から）。無ければ null
@@ -476,6 +494,7 @@ function fillOrderShipTo(){
 }
 let editingOrderId = null;
 function openOrder(o){
+  if(settingsBlocked("発注の作成・編集")) return;
   o = o || null;
   editingOrderId = o ? o._id : null;
   document.getElementById("orderModalTitle").textContent = o ? `発注の編集（${o.poNumber||"下書き"}）` : "新規発注（→AB Circle）";
@@ -544,6 +563,7 @@ function updateOrderTotal(){ const items=collectItems("orderItems");
   const total=items.reduce((s,i)=>s+i.qty*i.unitPrice,0);
   document.getElementById("orderTotal").textContent = items.length?`合計(税別): ${yen(total)}`:""; }
 async function saveOrder(){
+  if(settingsBlocked("発注の保存")) return;
   const items=collectItems("orderItems");
   if(!items.length){ alert("数量を入力してください"); return; }
   if(document.getElementById("orderDropship").checked && !document.getElementById("orderPartnerSelect").value){
@@ -909,8 +929,10 @@ async function revertOrderToDraft(o){
 let confirmingOrder = null;
 async function confirmOrder(o){
   confirmingOrder = o;
-  let s = {};
-  try{ const ss=await getDoc(doc(db,"appConfig","settings")); s = ss.exists()?ss.data():{}; }catch(_){}
+  const loaded = await readSettings(()=>getDoc(doc(db,"appConfig","settings")));
+  if(loaded.error){ alert(settingsBlockMessage("発注のメールの作成", loaded.error)); return; }
+  settingsRecovered(loaded.data);
+  const s = loaded.data;
   const supplierName = s.supplierName || "AB Circle Japan 株式会社";
   const supplierContact = s.supplierContact || "野田 様";
   const summary = (o.items||[]).map(i=>`${i.name} × ${i.qty}`).join("\n");
@@ -932,6 +954,7 @@ async function confirmOrder(o){
   document.getElementById("confirmModal").classList.add("open");
 }
 async function sendConfirmedOrder(){
+  if(settingsBlocked("発注の送信")) return;
   const o = confirmingOrder; if(!o) return;
   const to = document.getElementById("cfTo").value.trim();
   const cc = document.getElementById("cfCc").value.trim();
@@ -1236,6 +1259,7 @@ function staleMsg(cur){
 // 出荷の下書き(draft) → 依頼済(requested)（旧 confirmDraftShipment）。
 // 在庫は動かさない。出荷指示を投稿する。トランザクションで「まだ下書きか」を確かめる（2人が同時に押しても依頼は1回）
 async function requestDraftShipment(s){
+  if(settingsBlocked("出荷の依頼")) return;
   // 物の出荷が無い（伴走支援費だけの）出荷は倉庫に出す荷物が無い。依頼せず「すでに発送済（記録のみ）」にしてもらう（2026-11-09）
   if(shipQtySummary(s.items).total===0){
     alert("この出荷には物の出荷がありません（伴走支援費だけです）。倉庫へは依頼できません。\n行の「その他」→「すでに発送済（記録のみ）」にしてください（出荷指示は投稿されません）。"); return; }
@@ -1445,6 +1469,7 @@ async function finalConfirmShipment(s){
 }
 // 発送不可（在庫がなく納品希望日に間に合わない・入力の不備）のあと: 下書きへ戻して、倉庫や入力を選び直して依頼し直す
 async function reselectAndRequest(s){
+  if(settingsBlocked("出荷の依頼し直し")) return; // 下書きへ戻す（書き込み）より前に止める（2-3 レビュー中1）
   if(!(await revertToDraft(s))) return;
   try{
     const snap = await getDoc(doc(db,"shipments",s._id));
@@ -2044,6 +2069,7 @@ function updateShipTotal(){
 }
 
 function openShip(existing){
+  if(settingsBlocked("出荷の作成・直し")) return;
   editingShip = existing || null;
   shipQtyFeeAnswer = null; // 台数変更で送料を0円にするかの答えは、開くたびに聞き直す
   prefillCaseId = null;   // 案件から開いた場合は prefillShipFromCase が開いた後に入れ直す
@@ -2215,6 +2241,7 @@ function syncShipDeliveryMode(changed){
 }
 
 async function saveShip(){
+  if(settingsBlocked("出荷の保存")) return;
   if(editingShip) return await saveShipEdit();
   const office=document.getElementById("shipOffice").value.trim();
   if(!office){ alert("事業所名を入力してください"); return; }
@@ -2363,6 +2390,7 @@ async function saveShip(){
 // 以前は下書きでも差分を動かしていたため、確定のときにもう一度全量を引いて二重に減っていた（2026-10-21 既存バグ2）。
 // 判定は ship-flow.js の qtyDelta（stockDeducted が偽なら空）。
 async function saveShipEdit(){
+  if(settingsBlocked("出荷の保存")) return;
   const s0 = editingShip; if(!s0) return;
   const locked = shipIsLocked(s0);
   const office=document.getElementById("shipOffice").value.trim();
@@ -2515,6 +2543,7 @@ async function saveShipEdit(){
 
 // 案件（事業所の申し込み）→ 直接出荷フォームに取り込み
 async function prefillShipFromCase(caseId){
+  if(settingsBlocked("出荷の作成")) return;
   try{
     const cs=await getDoc(doc(db,"cases",caseId)); if(!cs.exists()){ alert("案件が見つかりません"); return; }
     const c=cs.data();
@@ -3479,6 +3508,7 @@ function renderShipTypePreview(){
     `請求額（税込・送料込み）: ${yen(before)} → <span style="color:${after!==before?"var(--color-warn,#c87a1f)":"inherit"}">${yen(after)}</span>`;
 }
 function openShipTypeModal(s){
+  if(settingsBlocked("出荷の種類の変更")) return;
   typeChangingShip=s;
   const cur=s.shipType==="dropship"?"dropship":"direct";
   document.getElementById("stcTitle").textContent=`出荷種別（請求先）の変更（${s.soNumber||""}）`;
@@ -3505,6 +3535,7 @@ function openShipTypeModal(s){
   document.getElementById("shipTypeModal").classList.add("open");
 }
 async function doChangeShipType(){
+  if(settingsBlocked("出荷の種類の変更")) return;
   const s=typeChangingShip; if(!s) return;
   const err=document.getElementById("stcError"); err.style.display="none"; err.textContent="";
   const newType=stcSelectedType();
@@ -3872,9 +3903,11 @@ const DEFAULT_DUNNING_BODY = `{{請求先}}
 NPO法人タダカヨ 介護情報基盤事務局`;
 let dunningShip=null;
 async function openDunning(s){
+  const loaded = await readSettings(()=>getDoc(doc(db,"appConfig","settings")));
+  if(loaded.error){ alert(settingsBlockMessage("督促メールの作成", loaded.error)); return; }
+  settingsRecovered(loaded.data);
   dunningShip=s;
-  let st={};
-  try{ const ss=await getDoc(doc(db,"appConfig","settings")); st=ss.exists()?ss.data():{}; }catch(_){}
+  const st = loaded.data;
   const invNo=(s.soNumber||"").replace(/^SH/,"INV");
   const fill=(t)=>String(t||"")
     .split("{{請求先}}").join(billToOf(s))
@@ -3930,9 +3963,11 @@ let invReportCtx = null; // { id, st, salesRepName, serviceType, invoicedAt } �
 let invReportOnly = false; // true = すでに請求済のものを後から報告する（ステータスは変えない）
 async function openInvoiceReport(s, opts){
   invReportShip = s;
+  const loaded = await readSettings(()=>getDoc(doc(db,"appConfig","settings")));
+  if(loaded.error){ alert(settingsBlockMessage("請求済にする操作（請求書のメール・経理への報告）", loaded.error)); return; }
+  settingsRecovered(loaded.data);
   invReportOnly = !!(opts && opts.reportOnly);
-  let st = {};
-  try{ const ss=await getDoc(doc(db,"appConfig","settings")); st=ss.exists()?ss.data():{}; }catch(_){}
+  const st = loaded.data;
   const invNo = invoiceNoOf(s);
   // 金額は一覧と同じ billableIncl（＝税込合計−過入金の充当）を使う。
   // invoice-doc.js の invoiceTotals().payable と同値だが、一覧表示とズレないよう supply.js 側の関数を正とする
@@ -4291,6 +4326,7 @@ async function runImport(){
 //   ・受注の状態は、依頼の時点で「受注確定」(confirmed)、出荷を「発送済にする」で「出荷済」(shipped)（markShipped が書く）
 //   ・同じ受注にひも付く生きた出荷（キャンセル以外）があれば、新しく作らない
 async function shipFromOrder(o){
+  if(settingsBlocked("受注からの出荷")) return;
   const sh=o.shipping||{};
   { const can=canShipFromOrder(o); if(!can.ok){ alert(can.reason); return; } } // キャンセル済み・出荷済の受注は出荷にしない（2026-11-13）
   const items=(o.items||[]).map(it=>{
@@ -4479,9 +4515,11 @@ const DEFAULT_GUIDE_BODY = `{{事業所名}}
 NPO法人タダカヨ 介護情報基盤事務局`;
 let guidingPartner=null;
 async function openGuideMail(p){
+  const loaded = await readSettings(()=>getDoc(doc(db,"appConfig","settings")));
+  if(loaded.error){ alert(settingsBlockMessage("案内メールの作成", loaded.error)); return; }
+  settingsRecovered(loaded.data);
   guidingPartner=p;
-  let st={};
-  try{ const ss=await getDoc(doc(db,"appConfig","settings")); st=ss.exists()?ss.data():{}; }catch(_){}
+  const st = loaded.data;
   const fill=(t)=>String(t||"")
     .split("{{事業所名}}").join(p.partnerName||"")
     .split("{{法人名}}").join(p.corpName||"")
@@ -4547,7 +4585,16 @@ onAuthStateChanged(auth, async (user)=>{
   document.getElementById("userEmail").textContent=user.displayName||user.email;
   document.getElementById("logoutBtn").addEventListener("click",()=>signOut(auth).then(()=>location.href="/index.html"));
   initTabs();
-  try{ const ss=await getDoc(doc(db,"appConfig","settings")); appSettings = ss.exists()?ss.data():{}; }catch(_){}
+  {
+    const loaded = await readSettings(()=>getDoc(doc(db,"appConfig","settings")));
+    appSettings = loaded.data;
+    settingsError = loaded.error;
+    if(settingsError){
+      const band = document.getElementById("settingsBanner");
+      band.textContent = settingsBannerText(settingsError);
+      band.style.display = "block";
+    }
+  }
 
   document.getElementById("newOrderBtn").addEventListener("click",()=>openOrder());
   document.getElementById("closeOrderBtn").addEventListener("click",()=>document.getElementById("orderModal").classList.remove("open"));

@@ -9,11 +9,12 @@
 //       → 閲覧のみ・スタッフは、ほかの画面（ホーム・予定・育成コース・動画・マニュアル）の「読むための操作」も確かめる
 // 終了コード: 全部合格 0 ／ 1件でも不合格 1
 import path from "node:path";
+import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, seedPartnerPricing, BRIEF_PARTNER_PRICING, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
@@ -448,6 +449,9 @@ async function runRole(browser, roleKey) {
     await check(role, "出荷・請求", "出荷の行の「キャンセルにする」が押せない", () =>
       waitDisabled(page.locator("#shipBody button", { hasText: "キャンセルにする" }).first()));
   } else {
+    await check(role, "出荷・請求", "設定を読めたときは、設定の帯（2-3・M6）が出ていない", async () => {
+      assert(!(await page.locator("#settingsBanner").isVisible()), "帯が出ている");
+    });
     await check(role, "出荷・請求", "「新規出荷」が押せる", async () => {
       await page.locator("#newShipBtn").waitFor({ state: "attached", timeout: WAIT });
       assert(await page.locator("#newShipBtn").isEnabled(), "押せない");
@@ -714,6 +718,65 @@ async function runPartnerBrief(browser) {
   await ctx.close();
 }
 
+// 設定を読めなかったとき（2026-12-12 2-3・ズレ一覧 M6・決定29）: 設定の読み込みの部品（settings-load.js）を、
+// いつも「読めなかった」を返すものに差し替えて、出荷・請求／料金・送料設定／請求書の印刷を開く（管理者）。
+// 帯で知らせ、出荷・発注を作る操作は止まり、一覧は見られる。料金・送料設定は保存できない。請求書は出ない
+async function runSettingsFailed(browser) {
+  const role = "admin", S = "設定を読めないとき";
+  const ctx = await browser.newContext({ locale: "ja-JP", timezoneId: "Asia/Tokyo" });
+  const real = fs.readFileSync(path.join(ADMIN, "js", "settings-load.js"), "utf8");
+  const head = "export async function readSettings(read) {";
+  const failing = real.replace(head, `${head} return { data: {}, error: "ui-test-unavailable" };`);
+  await ctx.route("**/js/settings-load.js", (r) => r.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: failing }));
+  const page = await ctx.newPage();
+  const errs = [], dialogs = [];
+  page.on("pageerror", (e) => errs.push(`pageerror: ${e.message}`));
+  page.on("dialog", (d) => { dialogs.push(d.message()); d.accept().catch(() => {}); });
+  let opened = false;
+  await check(role, S, "差し替えの準備ができ、管理者が出荷・請求を開ける", async () => {
+    assert(failing !== real, "settings-load.js の readSettings の書き出しが変わった（テストの差し替えを直す）");
+    await login(ctx, page, USERS.admin);
+    await page.goto(`${BASE}/supply.html?emu=1`);
+    opened = true;
+  });
+  if (!opened) { await ctx.close(); return; }
+  await check(role, S, "出荷・請求: 画面の上に帯が出る（理由と「一覧は見られます」）", () =>
+    waitText(page, "#settingsBanner", ["読み込めませんでした", "一覧は見られます", "ui-test-unavailable"]));
+  await check(role, S, "出荷・請求: 一覧は見られる（出荷1件が出る）", () => waitText(page, "#shipBody", [OFFICES.A.officeName]));
+  await check(role, S, "出荷・請求: 「新規出荷」を押すと止めて知らせ、出荷の入力は開かない", async () => {
+    await page.click('button.tab[data-tab="shipments"]');
+    const n = dialogs.length;
+    await page.click("#newShipBtn", { timeout: WAIT });
+    await page.waitForTimeout(300);
+    assert(dialogs.slice(n).some((m) => m.includes("出荷の作成・直し") && m.includes("止めています")), `知らせ: ${dialogs.slice(n).join(" / ").slice(0, 160)}`);
+    assert(!(await page.locator("#shipModal.open").count()), "出荷の入力が開いた");
+  });
+  await check(role, S, "出荷・請求: 「新規発注」を押すと止めて知らせ、発注の入力は開かない", async () => {
+    await page.click('button.tab[data-tab="orders"]');
+    const n = dialogs.length;
+    await page.click("#newOrderBtn", { timeout: WAIT });
+    await page.waitForTimeout(300);
+    assert(dialogs.slice(n).some((m) => m.includes("発注の作成・編集") && m.includes("止めています")), `知らせ: ${dialogs.slice(n).join(" / ").slice(0, 160)}`);
+    assert(!(await page.locator("#orderModal.open").count()), "発注の入力が開いた");
+  });
+  await check(role, S, "料金・送料設定: 保存と「確定値をセット」が押せず、赤い知らせが出る", async () => {
+    await page.goto(`${BASE}/pricing.html?emu=1`);
+    await waitText(page, "#settingsLoadError", ["読み込めませんでした", "料金・送料の保存", "ui-test-unavailable"]);
+    assert(await page.locator("#saveBtn").isDisabled(), "保存が押せる");
+    assert(await page.locator("#setStdBtn").isDisabled(), "確定値をセットが押せる");
+  });
+  await check(role, S, "請求書の印刷: 書類を出さず、止めたことを知らせる", async () => {
+    await page.goto(`${BASE}/supply-print.html?type=invoice&id=${SHIPMENT.id}&emu=1`);
+    await waitText(page, "#body", ["読み込めませんでした", "請求書の作成", "ui-test-unavailable"]);
+    // 知らせの文そのものに「振込先」が入るので、中身は要素の数と「登録番号」「御中」で見る
+    const t = await textOf(page, "#body");
+    assert(await page.locator("#body > *").count() === 1 && await page.locator('#body > p[role="alert"]').count() === 1, "知らせ以外の要素がある");
+    assert(!t.includes("登録番号") && !t.includes("御中"), "請求書の中身が出ている");
+  });
+  await check(role, S, "ページのエラー（pageerror）が0件", () => assert(errs.length === 0, errs.join(" / ").slice(0, 160)));
+  await ctx.close();
+}
+
 const t0 = Date.now();
 let server, browser;
 try {
@@ -741,6 +804,8 @@ try {
     await runSimulator(browser);
     console.log("== 募集のご案内（管理者）");
     await runPartnerBrief(browser);
+    console.log("== 設定を読めないとき（管理者・2-3）");
+    await runSettingsFailed(browser);
   }
 } catch (e) {
   record("-", "準備", "テストの準備", false, e.message);

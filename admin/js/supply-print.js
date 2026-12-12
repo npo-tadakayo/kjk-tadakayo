@@ -12,6 +12,7 @@ import { renderInvoiceHtml, invoiceNoOf, invoiceTotals, priceIsTaxIncluded, issu
 // 請求書をメールで送ったあとの「請求済にする」（2026-11-10）。出荷の画面の「請求済にする」と同じ規則・同じ書き込み
 import { askInvoicedAfterMail, mailedInvoiceDatesOf, accountingReportDestOf, printInvoiceShipOf, ACCOUNTING_MONTHLY_NOTE } from "/js/supply-rules.js";
 import { markInvoiced } from "/js/invoice-mark.js";
+import { readSettings, settingsBlockMessage } from "/js/settings-load.js"; // 設定の読み込み（読めなければ書類を出さない・2026-12-12 CRM改良 2-3・M6）
 import { canceledOrderInvoiceConfirmText } from "/js/order-ship-rules.js"; // 受注がキャンセル済みのまま発送した出荷の確認（2026-11-15）
 import { invoiceFeeConfirmText, invoiceFeeNoticeText } from "/js/ship-fee-rules.js"; // 事業所向けは送料を請求しない（2026-11-12）
 import { renderSubsidyGuideHtml, SUBSIDY_GUIDE_STYLE, buildSubsidyGuidePdf } from "/js/subsidy-guide.js";
@@ -41,6 +42,16 @@ const params = new URLSearchParams(location.search);
 const type = params.get("type"); // po | ship
 const id = params.get("id");
 
+// 設定を読めなかったとき、書類の代わりに出す知らせ（2026-12-12 CRM改良 2-3・M6）。知らせを印刷させない（印刷ボタン・Ctrl+P）
+let settingsFailed = false;
+function showSettingsFailed(msg){
+  settingsFailed = true;
+  const btn=document.getElementById("printBtn");
+  if(btn) btn.disabled = true;
+  document.title = "設定を読み込めませんでした — タダカヨ CRM";
+  const body=document.getElementById("body");
+  body.innerHTML = `<p role="alert" style="font-size:14px;line-height:1.8;color:#8a1c1c;font-weight:600;white-space:pre-line">${esc(msg)}</p>`;
+}
 function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 // 発行日は必ず日本時間で数える（toISOString はUTCなので、午前9時前に発行すると前日日付になる）
 function todayJst(){ return new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Tokyo"}); }
@@ -913,6 +924,7 @@ onAuthStateChanged(auth, async (user)=>{
   if(!user || !user.email?.endsWith("@tadakayo.jp")){ location.href="/index.html"; return; }
   if(!(await gateRole(db,user))) return;
   const startPrint=()=>{
+    if(settingsFailed) return; // 設定を読めず書類を出していない（2-3）
     if(!confirmContactFilled("この書面")) return;
     if(type==="invoice" && !confirmInvoiceCanceledOrder()) return;
     if(type==="invoice" && !confirmInvoiceShipFee()) return;
@@ -954,7 +966,9 @@ onAuthStateChanged(auth, async (user)=>{
       if(type==="plabel"){
         toObj = { company:d.corpName||"", officeName:d.partnerName||"", postal:d.postal||"", address:d.address||"", phone:d.phone||"" };
       }
-      let settings={}; try{ const ss=await getDoc(doc(db,"appConfig","settings")); settings=ss.exists()?ss.data():{}; }catch(_){}
+      const loaded = await readSettings(()=>getDoc(doc(db,"appConfig","settings")));
+      if(loaded.error){ showSettingsFailed(settingsBlockMessage("宛名の作成", loaded.error)); return; }
+      const settings = loaded.data;
       let senders = Array.isArray(settings.senders)?settings.senders:[];
       if(!senders.length && settings.senderName) senders=[{name:settings.senderName,postal:settings.senderPostal||"",address:settings.senderAddress||"",phone:settings.senderPhone||""}];
       const ctrl=document.getElementById("lpControls"); ctrl.style.display="flex";
@@ -977,7 +991,10 @@ onAuthStateChanged(auth, async (user)=>{
     }
 
     if(type==="po" || type==="invoice" || type==="receipt" || type==="refund"){
-      let settings={}; try{ const ss=await getDoc(doc(db,"appConfig","settings")); settings=ss.exists()?ss.data():{}; }catch(_){}
+      // 振込先・発行者・登録番号・角印は設定から。読めないと「振込先は別途ご案内」「登録番号 未登録」の書類が出るので出さない（2026-12-12 2-3・M6）
+      const loaded = await readSettings(()=>getDoc(doc(db,"appConfig","settings")));
+      if(loaded.error){ showSettingsFailed(settingsBlockMessage(`${(TITLES[type]||"書類").trim()}の作成`, loaded.error)); return; }
+      const settings = loaded.data;
       // 領収証: 発行を記録済みなら保存内容（明細・但し書き・発行日）を復元して同じものを再発行できるようにする
       let savedReceipt=null;
       if(type==="receipt"){
