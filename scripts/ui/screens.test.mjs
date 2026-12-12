@@ -12,7 +12,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
-import { seed, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT } from "./seed.mjs";
+import { createRequire } from "node:module";
+import { seed, seedSimulator, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT } from "./seed.mjs";
+import { yen } from "../../admin/js/money-format.js";
+import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
+const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ADMIN = path.resolve(HERE, "..", "..", "admin");
@@ -610,6 +614,63 @@ async function runStopped(browser) {
   }
 }
 
+// 売上シミュレーター（2026-12-12 2-2c・ズレ一覧 M3・決定24・25）: 管理者だけ。ほかの確認が全部終わってから種を入れる。
+// 定価・上限は料金の正本、仕入は商品マスタの卸値（31台〜）から読み、前に保存した仕入値は使わず、保存すると文書から消える
+async function runSimulator(browser) {
+  const role = "admin", S = "売上シミュレーター";
+  const ctx = await browser.newContext({ locale: "ja-JP", timezoneId: "Asia/Tokyo" });
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on("pageerror", (e) => errs.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error") errs.push(`console.error: ${m.text()}`); });
+  const cost = { costBT: SIM_PRODUCTS["cir415a-01"].wholesale31, costUSB: SIM_PRODUCTS["cir315a-02"].wholesale31, reward: SIM_SAVED.reward };
+  let opened = false;
+  await check(role, S, "管理者がログインして開ける", async () => {
+    await seedSimulator();
+    await login(ctx, page, USERS.admin);
+    await page.goto(`${BASE}/simulator.html?emu=1`);
+    await page.locator("#app").waitFor({ state: "visible", timeout: WAIT });
+    opened = true;
+  });
+  if (!opened) { await ctx.close(); return; }
+  await check(role, S, "仕入値は商品マスタの卸値（31台〜の段）で、前に保存した仕入値は使わない", async () => {
+    const bt = await page.inputValue("#costBT"), usb = await page.inputValue("#costUSB");
+    assert(bt === String(cost.costBT) && usb === String(cost.costUSB), `BT ${bt}・USB ${usb}（期待 ${cost.costBT}・${cost.costUSB}）`);
+    assert(!(await page.locator("#costWarn").isVisible()), "「仕入値を読めませんでした」が出ている");
+  });
+  await check(role, S, "定価・区分の上限・最大台数は料金の正本から（説明文と区分の見出し）", async () => {
+    const note = await textOf(page, "#priceNote");
+    for (const v of [EP.BT_PRICE, EP.USB_PRICE, ...Object.values(EP.PLANS).map((p) => p.limit)]) assert(note.includes(yen(v)), `説明文に ${yen(v)} が無い`);
+    const heads = await page.locator("tr.sim-grp").allInnerTexts();
+    assert(JSON.stringify(heads.map((h) => h.trim())) === JSON.stringify(buildGroups(EP).map((g) => g.label)), `区分の見出し: ${heads.join(" | ").slice(0, 160)}`);
+  });
+  await check(role, S, "保存した件数・寄付額は読み込まれる", async () => {
+    for (const [k, v] of Object.entries(SIM_SAVED.counts)) assert(await page.inputValue(`#cnt_${k}`) === String(v), `${k} の件数`);
+    assert((await textOf(page, "#donSeg .seg.active")).includes(yen(SIM_SAVED.donation)), "寄付額");
+  });
+  await check(role, S, "1件の数字は見積もりと同じ計算（訪問・通所の BT×1・USB×3）", async () => {
+    for (const [i, b, u] of [[1, 1, 0], [4, 0, 3]]) {
+      const tr = page.locator("tr", { has: page.locator(`#cnt_houmon_${i}`) });
+      const f = caseFigures(EP, "houmon", b, u, cost);
+      const got = [await tr.locator(".rCR").innerText(), await tr.locator(".rBan").innerText(), await tr.locator(".rPer").innerText()];
+      const want = [yen(f.crSales), yen(f.banSales), yen(f.perBase + SIM_SAVED.donation)];
+      assert(JSON.stringify(got) === JSON.stringify(want), `houmon_${i}: ${got.join("・")}（期待 ${want.join("・")}）`);
+    }
+  });
+  await check(role, S, "保存すると件数は残り、仕入値（costBT・costUSB）は文書から消える", async () => {
+    await page.fill("#cnt_kyojyu_0", "5");
+    await page.click("#saveBtn", { timeout: WAIT });
+    await waitText(page, "#toast", ["件数を保存しました"]);
+    const r = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${PROJECT}/databases/(default)/documents/appConfig/simulator`, { headers: { Authorization: "Bearer owner" } });
+    const f = (await r.json()).fields || {};
+    assert(!("costBT" in f) && !("costUSB" in f), `仕入値が残っている: ${Object.keys(f).join(",")}`);
+    assert(f.counts?.mapValue?.fields?.kyojyu_0?.integerValue === "5", "件数（kyojyu_0）が保存されていない");
+    assert(f.reward?.integerValue === String(SIM_SAVED.reward), "会員報酬が保存されていない");
+  });
+  await check(role, S, "ページのエラー（pageerror・console.error）が0件", () => assert(errs.length === 0, errs.join(" / ").slice(0, 160)));
+  await ctx.close();
+}
+
 const t0 = Date.now();
 let server, browser;
 try {
@@ -632,6 +693,10 @@ try {
   }
   console.log("== 停止の人（active が false・項目なし）");
   await runStopped(browser);
+  if (roles.includes("admin")) {
+    console.log("== 売上シミュレーター（管理者）");
+    await runSimulator(browser);
+  }
 } catch (e) {
   record("-", "準備", "テストの準備", false, e.message);
 } finally {

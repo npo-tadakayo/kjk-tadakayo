@@ -181,7 +181,7 @@ const USES = {
   "admin/js/po-doc.js": /from "\.\/money-rules\.js"/,
   "admin/js/ship-fee-rules.js": /from "\.\/money-rules\.js"/,
   "admin/js/subsidy-amounts.js": /from "\.\/money-rules\.js"/,
-  "admin/js/simulator.js": /from "\/js\/money-rules\.js"/,
+  "admin/js/simulator-model.js": /from "\.\/money-rules\.js"/, // 2-2c で simulator.js から移した
   "admin/js/supply.js": /from "\/js\/money-rules\.js"/,
 };
 t("M1・M2: 税の計算をしていた6ファイルが money-rules.js を読み込んで使っている", () => {

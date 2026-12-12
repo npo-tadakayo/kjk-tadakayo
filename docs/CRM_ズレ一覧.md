@@ -51,7 +51,7 @@
 | N6 | 受注を確定したあとに事業所の住所を直しても、出荷データ（住所のコピー）に反映されない（11/4 に OP で改修を約束・未着手） | 新 | 出荷の作成時に住所をコピーする処理（shipments） | 約束した改修（#13） | 2-2 |
 | N7 | 出荷を「発送済」で登録すると在庫が必ず引かれる。別の経路で既に出た分（補填の出荷と重なる等）を後から登録すると、現物とずれる。今は登録のあと在庫調整で戻している（12/12 別セッションの作業で判明） | 新 | admin/js/supply.js（取り込み「すでに発送済として登録」） | 要判断（在庫を引かない登録を許すか） | 2-2 |
 | M2 | 発注書が消費税を自前で計算 | 直した（2-2a） | admin/js/po-doc.js（money-rules.js の taxOfExcl。答えは以前の floor(小計×0.1) と同じ） | 計算は1か所 | 2-2 |
-| M3 | 売上シミュレーターに料金の直書き | 残 | admin/js/simulator.js:16-25 | 料金は正本1か所 | 2-2 |
+| M3 | 売上シミュレーターに料金の直書き | 直した（2-2c） | 計算は admin/js/simulator-model.js（純粋関数）。定価・助成金の上限・最大台数は estimate-pricing.js（画面は window.EstimatePricing）、1件の売上は見積もりと同じ computeAmounts（今の料金表では前の式「上限−機器代」と同じ答え）。仕入値は商品マスタの卸値の「31台〜」の段（BT cir415a-01・USB は Type-A cir315a-02。発注と同じ unitPriceFor）を毎回読み、保存しない（前に保存した costBT・costUSB は保存のときに消す）。組み合わせの並びは保存済みの件数のキーのため変えない。会員報酬・寄付は正本が無い前提の数字で入力のまま | 料金は正本1か所（P #24・#25） | 2-2 |
 | M4 | 料金表が3ファイルにコピー（同期チェックはあるが手で動かす） | 変 | js/・admin/js/・functions/ の estimate-pricing.js | 同上 | 第1段（N3） |
 | N3 | `check-pricing-sync.sh` が `test-all.sh` から呼ばれていない | 新 | scripts/test-all.sh | — | 第1段 |
 | M5 | 円の表示関数が約35個（負数・0 の出し方が違う） | 直した（2-2b） | 正本 admin/js/money-format.js（yen・yenOrUnconfirmed・yenOrDash。Functions は写しの functions/money-format.js〔CommonJS・同じ答えをテストで確かめる〕）。自前の定義32＋名前の違う整形6・その場で「¥」を付けていた34行を置き換え。マイナスは −¥1,000（決定22）、空と0円は今の見え方（決定23）、小数は円単位に四捨五入・¥NaN は出さない。見張り: test-money-format.mjs・guard-ledger yen-single。公開ページは N9 | 12/12決定22・23 | 2-2 |
@@ -77,6 +77,7 @@
 | R9 | 出荷の通知の関数が共通の権限判定を使わない | 直した（2-1d） | functions/index.js notifyShipment が requireStaff（allow "editor"）を使う。使われなくなった rejectTrainee は外した。拒否の文言だけ変わる（「出荷指示を投稿する権限がありません」→ requireStaff の文言） | — | 2-1d |
 | N1 | users の個別ルール（本人と管理者だけ）が、全体のルールで実質無効（職員は全員分を読める） | 直した（2-1a） | firestore.rules:61-62 と 293-296 | 要確認（担当の候補に使うので読ませる意図か） | 2-1 |
 | R10 | analytics.js のコメントと実装が違う | 直した（2-1d） | 違っていたのは functions/analytics.js の collectAnalyticsNow のコメント（「登録スタッフのみ」→ 実装は管理者だけ）。admin/js/analytics.js:165 は正しかった。コメントだけの修正 | — | 2-1d |
+| N10 | 認定パートナー向けの説明文書に「カードリーダー卸価格は AB Circle 仕入と同額（パススルー）：USB 約¥3,490／BT 約¥7,520」とある。2026-06-13 の決定（卸はパススルーではない＝仕入＋一定の卸益・数量帯別。pricing.js:15）と食い違う | 新（2-2c で発見） | admin/js/partner-doc.js:111 | 卸はパススルーではない（2026-06-13） | 2-2e（料金の文書） |
 | N9 | 公開ページ（mitsumori.html の3つ・js/order-consent-page.js の1つ）の円の表示が自前。普通のスクリプトで money-format.js を読み込めない。見積もりの価格ロジック estimate-pricing.js（公開ページと同じ中身）も、その場で「¥」を付けている | 新（2-2b で発見） | mitsumori.html:2048・2469・2723／js/order-consent-page.js:42／{functions,js,admin/js}/estimate-pricing.js:145・180・182 | 表示するのは正の金額だけで、見え方は yen と同じ。mitsumori.html の2つは toLocaleString() にロケールを付けていない。公開ページを出す回で、写しを1つにして一致テストで縛る（guard-ledger yen-public・上限4） | 公開ページの回 |
 | N8 | ロール未設定の登録者を、画面と Functions はスタッフ扱い（書ける）、firestore.rules は「読めるが書けない」（isEditor が .role を直接読み、項目が無いと評価エラー） | 新（2-1d で発見） | admin/js/role-rules.js・functions/accept-flow.js ／ firestore.rules:41-43・scripts/test-rules.mjs の LEGACY | 本番の該当は0人（12/12 実測）。ユーザー管理はロールを必ず保存するので、今は起きない。直すならルールの isEditor を get('role','') にする（ルールの出し直しが要る） | 未定 |
 

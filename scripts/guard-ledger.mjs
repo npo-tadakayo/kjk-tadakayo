@@ -277,11 +277,14 @@ bool("status-labels-single", "M9", "report.js が独自のステータス名の�
   return { ok: !own && imp, detail: own ? "独自の表を持っている" : (imp ? "" : "constants.js から import していない"), hits: own ? [{ file: f, line: lineOf(src, own.index) }] : [] };
 });
 
-// 決め事: シミュレータに料金を直書きしない（正本は料金設定）。 ズレID: M3
-// 緑にするには: simulator.js の 14500・6500・上限額（64000・55000・42000）を料金設定（appConfig）から読む。
-count("simulator-no-price-literal", "M3", "simulator.js の料金の直書き（14500・6500・64000・55000・42000）", async () => {
-  const f = "admin/js/simulator.js"; const hits = grepFiles([f], /(?<![\d,.])(14500|6500|64000|55000|42000)(?!\d)/g);
-  return { count: hits.length, hits };
+// 決め事: シミュレーターに料金を直書きしない（定価・上限・最大台数は estimate-pricing.js、仕入は商品マスタの卸値）。 ズレID: M3（2-2c で直した・決定24・25）
+// 崩れたら: simulator.js・simulator-model.js・simulator.html に足した料金の数字を消し、正本から読む（scripts/test-simulator-model.mjs も赤になる）。
+// 対象の数字: 定価 14,500・6,500／上限 64,000・55,000・42,000／仕入の段 BT 7,650・7,520・7,050・USB-A 3,580・3,490・2,950
+//   （USB の 11〜30台 3,000 は寄付の 3,000 と区別できないので見ない）
+const SIM_PRICE_LITERAL = /(?<![\d,.])(14,?500|6,?500|64,?000|55,?000|42,?000|7,?650|7,?520|7,?050|3,?580|3,?490|2,?950)(?!\d)/g;
+bool("simulator-price-single", "M3", "売上シミュレーター（simulator.js・simulator-model.js・simulator.html）に料金の数字を直書きしていない", async () => {
+  const hits = grepFiles(["admin/js/simulator.js", "admin/js/simulator-model.js", "admin/simulator.html"], SIM_PRICE_LITERAL);
+  return { ok: hits.length === 0, detail: hits.length ? `${hits.length}件` : "0件", hits };
 });
 
 // 決め事: HTMLエスケープ関数は1つに集約（共通ファイルに1つ）。 ズレID: M7

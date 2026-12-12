@@ -60,11 +60,13 @@
               <p style="font-size:11px;color:var(--color-ink-muted);margin:6px 0 0">下の結果に「3,000／4,000／5,000円」の3パターン比較も表示します。</p>
             </div>
             <div class="form-row">
-              <div class="form-group"><label class="form-label" for="costBT">カードリーダー仕入 BT（税別）</label><input class="form-control" id="costBT" type="number" value="7520"></div>
-              <div class="form-group"><label class="form-label" for="costUSB">カードリーダー仕入 USB（税別）</label><input class="form-control" id="costUSB" type="number" value="3490"></div>
+              <div class="form-group"><label class="form-label" for="costBT">カードリーダー仕入 BT（税別）</label><input class="form-control" id="costBT" type="number" min="0"></div>
+              <div class="form-group"><label class="form-label" for="costUSB">カードリーダー仕入 USB（税別）</label><input class="form-control" id="costUSB" type="number" min="0"></div>
               <div class="form-group"><label class="form-label" for="reward">会員報酬（1件）</label><input class="form-control" id="reward" type="number" value="10000"></div>
             </div>
-            <p style="font-size:11px;color:var(--color-ink-muted);margin:0">定価：BT ¥14,500／USB ¥6,500（税込）。補助金上限：訪問通所¥64,000／居住入所¥55,000／その他¥42,000。粗利は税別（売上÷1.1）で計算。</p>
+            <p style="font-size:11px;color:var(--color-ink-muted);margin:0 0 4px">仕入は商品マスタの卸値（31台〜の段・USB は Type-A）を読み込みます。数字を変えて試せますが、仕入は保存しません（保存するのは件数・寄付額・会員報酬）。</p>
+            <p id="costWarn" role="alert" style="display:none;font-size:12px;color:#b84a4a;margin:0 0 4px">商品マスタから仕入値を読めませんでした。空欄の仕入を手で入れてください。</p>
+            <p id="priceNote" style="font-size:11px;color:var(--color-ink-muted);margin:0"></p>
           </div>
         </div>
 
@@ -105,6 +107,7 @@
   <script src="/js/sidebar.js"></script>
   <script src="/js/mobilenav.js"></script>
   <script src="/js/firebase-config.js"></script>
+  <script src="/js/estimate-pricing.js"></script><!-- 料金の正本（定価・助成金の上限・最大台数）2026-12-12 CRM改良 2-2c -->
   <script src="/js/simulator.js" type="module"></script>
 </body>
 </html>

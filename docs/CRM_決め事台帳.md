@@ -83,6 +83,7 @@
 | D-MONEY-23 | 見積もりは版（version）で積む。出荷確定までは改版、確定後は供給管理の「出荷の修正」で。見積もり後の内容変更（台数・BT/USB・Type-A/C・機種）はスタッフが CRM でできる | 2026-09-06 | H:1069 | 守れている：functions `reviseQuote` | △ |
 | D-MONEY-24 | 見積書・請求書の宛先は「1行目 法人名（11pt）／2行目 事業所名（15pt・太字・下線）＋御中」。言葉の途中で折り返さない（`word-break:keep-all`）。送る前に画面で必ず見る | 2026-10-20 | M kjk-quote-addressee-layout／H:623 | 守れている：admin/js/quote-doc.js・quote-group-doc.js | △ |
 | D-MONEY-26 | 円の表示は「¥1,234,567」。マイナスは「−¥1,000」（U+2212 を ¥ の前・P #22）。小数は円単位に四捨五入。空と0円は今の見え方（既定 ¥0・会計は未入力〔null〕を「未確認」・報告書は空も0も「—」・P #23） | 2026-12-12 | P #22・#23 | 守れている：admin/js/money-format.js（`yen`・`yenOrUnconfirmed`・`yenOrDash`）、Functions は写しの functions/money-format.js。scripts/test-money-format.mjs と guard-ledger の `yen-single` が見張る（2026-12-12 2-2b）。公開ページは未（ズレ一覧 N9） | ○ |
+| D-MONEY-27 | 売上シミュレーターは料金の数字を持たない。定価・助成金の上限・最大台数は料金の正本（estimate-pricing.js）、1件の売上は見積もりと同じ computeAmounts、仕入値は商品マスタの卸値の「31台〜」の段（USB は Type-A）を毎回読み、保存しない（P #24・#25）。会員報酬・寄付は前提の数字として入力のまま | 2026-12-12 | P #24・#25 | 守れている：admin/js/simulator-model.js。scripts/test-simulator-model.mjs・画面テスト（売上シミュレーター）・guard-ledger の `simulator-price-single` が見張る（2026-12-12 2-2c） | ○ |
 | D-MONEY-25 | 見積もりは必須。見積もりなしで受注にしない（申込には見積書が必要） | 2026-09-14／11-12 | H:347,772 | 守れている：functions `acceptQuote` | ○ |
 
 ## 4. 見積・承諾書・発注
