@@ -34,7 +34,7 @@
           <button class="btn btn-ghost" id="exportCsvBtn" type="button">
             <i class="ti ti-file-spreadsheet" aria-hidden="true"></i>CSV出力
           </button>
-          <button class="btn btn-primary" id="newCaseBtn" type="button">
+          <button class="btn btn-primary" id="newCaseBtn" type="button" data-viewer-lock>
             <i class="ti ti-plus" aria-hidden="true"></i>新規案件
           </button>
         </div>
@@ -63,8 +63,8 @@
         <button class="btn btn-ghost" id="firstContactToggle" type="button" aria-pressed="false" style="white-space:nowrap">超過のみ表示</button>
       </div>
 
-      <!-- フィルタ -->
-      <div class="filter-bar">
+      <!-- フィルタ（読むための欄。閲覧のみでも使える＝data-viewer-ok・role.js） -->
+      <div class="filter-bar" data-viewer-ok>
         <input type="search" id="searchInput" placeholder="事業所名・担当者名で検索..." style="flex:1; min-width:200px;">
         <select id="assigneeFilter" aria-label="担当営業で絞り込み">
           <option value="">担当：全員</option>

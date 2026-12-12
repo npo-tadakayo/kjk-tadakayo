@@ -1574,7 +1574,7 @@ function checkShipFeeTaxIncl(){
       + `送料欄は<strong>税抜</strong>です。税込の実費を打っていないかご確認ください（税込なら税抜は ${yen(excl)}）。`
     : `<strong>税込の金額が入っていませんか？</strong> ${yen(v)} は料金表の<strong>税込</strong>の実費と一致します。`
       + `送料欄は税抜で入力してください（税抜は <strong>${yen(excl)}</strong> です）。`
-      + ` <button type="button" class="btn btn-secondary" id="shipFeeToExclBtn" style="font-size:12px;padding:4px 8px">税抜（${yen(excl)}）に直す</button>`;
+      + ` <button type="button" class="btn btn-secondary" id="shipFeeToExclBtn" data-viewer-lock style="font-size:12px;padding:4px 8px">税抜（${yen(excl)}）に直す</button>`;
   warn.style.display="block";
   const btn=document.getElementById("shipFeeToExclBtn");
   if(btn) btn.onclick=()=>{ document.getElementById("shipFee").value=excl; clear(); };

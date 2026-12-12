@@ -42,8 +42,8 @@
       <!-- 全体アラート -->
       <div class="alert-bar" id="alertBar"></div>
 
-      <!-- フィルタ -->
-      <div class="filter-bar">
+      <!-- フィルタ（読むための欄。閲覧のみでも使える＝data-viewer-ok・role.js） -->
+      <div class="filter-bar" data-viewer-ok>
         <input type="search" id="searchInput" placeholder="事業所名・担当者で検索..." style="flex:1; min-width:200px;">
         <select id="sourceFilter">
           <option value="">すべての流入</option>

@@ -420,13 +420,13 @@ function cardCopy() {
         <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">写すのは「介護情報基盤の当日工程」のチェックとメモ、当日の所感、訪問日です。ケアプラン連携（導入済み欄・導入作業・証憑写真）、実施の記録、伴走支援の記録は写しません。写したあと片方だけ直すと内容がずれるので、直すときは写し元を直してもう一度写してください。</p>
         <p id="sc-copy-reason" role="status" style="display:none;font-size:13px;margin:0 0 10px;color:var(--color-ink-muted)"></p>
         <p id="sc-copy-to" style="display:none;font-size:13px;margin:0 0 10px"></p>
-        <button type="button" class="btn btn-secondary" id="sc-copy-open" data-tip="写し先にする、同じ事業所の他の案件を選ぶ欄を開きます。まだ写しません。" style="min-height:44px;display:none"><i class="ti ti-copy" aria-hidden="true"></i> 同じ事業所の他の案件にも写す</button>
+        <button type="button" class="btn btn-secondary" id="sc-copy-open" data-viewer-lock data-tip="写し先にする、同じ事業所の他の案件を選ぶ欄を開きます。まだ写しません。" style="min-height:44px;display:none"><i class="ti ti-copy" aria-hidden="true"></i> 同じ事業所の他の案件にも写す</button>
         <div id="sc-copy-panel" style="display:none;margin-top:10px">
           <fieldset style="border:0;padding:0;margin:0">
             <legend class="form-label" style="margin-bottom:6px">写し先（同じ事業所の他の案件）</legend>
             <div id="sc-copy-list" style="font-size:13px"></div>
           </fieldset>
-          <button type="button" class="btn btn-primary" id="sc-copy-run" data-tip="選んだ案件の当日の記録（工程のチェック・メモ・所感・訪問日）を、この案件の内容で置き換えます。両方の対応記録に1行残ります。" style="min-height:44px;margin-top:8px"><i class="ti ti-copy" aria-hidden="true"></i> 選んだ案件に写す</button>
+          <button type="button" class="btn btn-primary" id="sc-copy-run" data-viewer-lock data-tip="選んだ案件の当日の記録（工程のチェック・メモ・所感・訪問日）を、この案件の内容で置き換えます。両方の対応記録に1行残ります。" style="min-height:44px;margin-top:8px"><i class="ti ti-copy" aria-hidden="true"></i> 選んだ案件に写す</button>
           <button type="button" class="btn btn-ghost" id="sc-copy-close" data-tip="写し先を選ぶ欄を閉じます。何も写しません。" style="min-height:44px;margin-top:8px">閉じる</button>
         </div>
         <p id="sc-copy-status" role="status" aria-live="polite" style="font-size:13px;margin:10px 0 0;color:var(--color-ink-muted)"></p>
@@ -630,7 +630,7 @@ export function initSupportChecklist(db, caseId, storage, opts = {}) {
           <img src="${escapeHtml(p.url)}" alt="証憑写真${i + 1}" style="width:64px;height:64px;object-fit:cover;border-radius:6px;border:1px solid var(--color-line)">
         </a>
         <span style="flex:1;font-size:12px;color:var(--color-ink-muted);word-break:break-all">${escapeHtml(p.name || "")}</span>
-        <button type="button" class="sc-photo-del btn btn-ghost" data-tip="この証憑の写真を削除します。すぐ保存され、元に戻せません。" data-idx="${i}" aria-label="この写真を削除" style="min-width:44px;min-height:44px">
+        <button type="button" class="sc-photo-del btn btn-ghost" data-viewer-lock data-tip="この証憑の写真を削除します。すぐ保存され、元に戻せません。" data-idx="${i}" aria-label="この写真を削除" style="min-width:44px;min-height:44px">
           <i class="ti ti-trash" aria-hidden="true"></i>
         </button>
       </div>`).join("");
@@ -790,7 +790,7 @@ export function initSupportChecklist(db, caseId, storage, opts = {}) {
       el.innerHTML = `<strong>伴走支援者バッジ：付与済み</strong>（${escapeHtml(holder.grantedDate)}／認定：${escapeHtml(holder.grantedByName)}／${holder.basis === "discretion" ? "特別裁量" : "評価シート"}）${roleNote}`;
     } else if (ev && ev.judgement === "independent") {
       el.innerHTML = isTrainer(actorId(), users(), rosterIds)
-        ? `<button type="button" class="btn btn-secondary" id="sc-badge-grant" data-tip="この受講者に伴走支援者バッジを付与します。押すと確認が出て、付与した記録が残ります。" style="min-height:44px"><i class="ti ti-award" aria-hidden="true"></i> ${escapeHtml(ev.traineeName)}さんにバッジを付与する（認定：あなた）</button> <span id="sc-badge-msg" role="alert" style="font-size:13px;color:var(--color-danger)"></span>`
+        ? `<button type="button" class="btn btn-secondary" id="sc-badge-grant" data-viewer-lock data-tip="この受講者に伴走支援者バッジを付与します。押すと確認が出て、付与した記録が残ります。" style="min-height:44px"><i class="ti ti-award" aria-hidden="true"></i> ${escapeHtml(ev.traineeName)}さんにバッジを付与する（認定：あなた）</button> <span id="sc-badge-msg" role="alert" style="font-size:13px;color:var(--color-danger)"></span>`
         : `<span style="color:var(--color-ink-muted)">この評価は「独り立ち可」です。バッジの付与はトレーナーが行います。</span>`;
     } else {
       el.innerHTML = `<span style="color:var(--color-ink-muted)">バッジ：未付与（総合判定が「独り立ち可」で評価を保存すると、トレーナーが付与できます）</span>`;

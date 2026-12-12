@@ -1064,13 +1064,16 @@ function renderNextStep() {
       })()
     : "";
 
+  // 閲覧のみ（role.js の印）: 行き先が入力欄・書き込みのボタン（「担当営業を選ぶ」「対応記録を追加」）なら止める。
+  // タブへ移るだけ・見積もりを見るだけなら読むための操作として残す（「対応記録を見る」は文言の「記録」で止まらないように）
+  const nextViewerMark = na.focus && na.focus !== "quoteCard" ? "data-viewer-lock" : "data-viewer-ok";
   wrap.style.display = "flex";
   wrap.innerHTML = `
     <div class="next-step-row">
       <i class="ti ti-arrow-big-right-line" aria-hidden="true"></i>
       <span class="next-step-label">次の一手</span>
       <span class="next-step-text">${escHtml(na.text)}</span>
-      <button type="button" class="btn btn-primary" id="nextStepBtn" data-tip="次にやることの場所（タブ・入力欄）へ移ります。押しただけではデータは変わりません。">${escHtml(na.button)}</button>
+      <button type="button" class="btn btn-primary" id="nextStepBtn" ${nextViewerMark} data-tip="次にやることの場所（タブ・入力欄）へ移ります。押しただけではデータは変わりません。">${escHtml(na.button)}</button>
     </div>${moneyHtml}${(() => {
       const n = orderConsentNoticeOf(currentCase);
       return n ? `<div class="next-step-money" role="status" style="color:#8a5a1f"><i class="ti ti-alert-triangle" aria-hidden="true"></i> ${escHtml(n.text)}（対応記録タブの見積もりから）</div>` : "";
@@ -1655,7 +1658,7 @@ function sessionViewHtml(s) {
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap">
           <strong style="font-size:14px"><i class="ti ti-calendar-event" aria-hidden="true"></i> ${escHtml(s.sessionDate || "日付未設定")}</strong>
           <span style="font-size:12px;color:var(--color-ink-muted);margin-left:auto">${escHtml(s.userName || "")} ・ ${formatDateTime(s.createdAt)}</span>
-          <button class="btn btn-secondary sess-edit" data-tip="この伴走支援の記録を直す欄を開きます。「変更を保存」を押すまで保存されません。" data-id="${s._id}" type="button" style="font-size:12px;padding:4px 10px"><i class="ti ti-edit" aria-hidden="true"></i>編集</button>
+          <button class="btn btn-secondary sess-edit" data-viewer-lock data-tip="この伴走支援の記録を直す欄を開きます。「変更を保存」を押すまで保存されません。" data-id="${s._id}" type="button" style="font-size:12px;padding:4px 10px"><i class="ti ti-edit" aria-hidden="true"></i>編集</button>
         </div>
         ${s.summary ? `<div style="font-size:13px;white-space:pre-wrap;margin-bottom:${photos ? "10px" : "0"}">${escHtml(s.summary)}</div>` : ""}
         ${photos ? `<div class="session-photos">${photos}</div>` : ""}
@@ -1668,7 +1671,7 @@ function sessionEditHtml(s) {
   const photos = (s.photoUrls || []).map((u) => `
     <div style="position:relative;display:inline-block">
       <img class="session-photo" src="${u}" alt="支援写真" loading="lazy">
-      <button class="sess-photo-del" data-tip="この写真を外します。「変更を保存」を押したときに写真が削除されます。" data-url="${u.replace(/"/g, "&quot;")}" type="button" aria-label="この写真を外す"
+      <button class="sess-photo-del" data-viewer-lock data-tip="この写真を外します。「変更を保存」を押したときに写真が削除されます。" data-url="${u.replace(/"/g, "&quot;")}" type="button" aria-label="この写真を外す"
         style="position:absolute;top:2px;right:2px;width:24px;height:24px;border-radius:50%;border:none;background:rgba(184,74,74,.92);color:#fff;font-size:14px;line-height:1;cursor:pointer">×</button>
     </div>`).join("");
   return `

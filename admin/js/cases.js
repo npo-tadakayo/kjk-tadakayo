@@ -381,7 +381,7 @@ function openDupModal() {
     <div style="border:1px solid var(--color-line);border-radius:8px;padding:10px 12px;margin-bottom:10px">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
         <span style="font-weight:600;font-size:13px;flex:1">重複候補 ${i + 1}（${g.length}件）</span>
-        <button type="button" class="btn btn-ghost not-dup-btn" data-ids="${g.map((c) => c._id).join(",")}" style="font-size:12px;white-space:nowrap">
+        <button type="button" class="btn btn-ghost not-dup-btn" data-viewer-lock data-ids="${g.map((c) => c._id).join(",")}" style="font-size:12px;white-space:nowrap">
           <i class="ti ti-circle-x" aria-hidden="true"></i>重複ではない
         </button>
       </div>

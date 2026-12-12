@@ -1,17 +1,18 @@
-// CRM の画面テスト（案件一覧・案件詳細・出荷・請求 × admin・staff・trainee・viewer）2026-12-12
+// CRM の画面テスト（案件一覧・案件詳細・カンバン・出荷・請求 × admin・staff・trainee・viewer）2026-12-12
 //
 // 実際のブラウザ（Playwright の Chromium）で画面を開き、決め事どおりに見える・押せるかを確かめる。
 // つなぐのはローカルのエミュレータだけ（admin/js/emu.js: localhost・http・?emu=1 のときだけ demo-kjk に差し替える）。
 // 単体では動かさず scripts/ui/run.sh から呼ぶ（エミュレータの起動・後片付けは run.sh が持つ）。
 //
 // 流れ: ダミーデータを入れる（seed.mjs）→ admin/ を http://localhost:<UI_PORT>/ で配る（serve.mjs）
-//       → ロールごとに新しいブラウザの文脈で、Auth エミュレータのポップアップからログイン → 3画面を確かめる
+//       → ロールごとに新しいブラウザの文脈で、Auth エミュレータのポップアップからログイン → 4画面を確かめる
+//       → 閲覧のみ・スタッフは、ほかの画面（ホーム・予定・育成コース・動画・マニュアル）の「読むための操作」も確かめる
 // 終了コード: 全部合格 0 ／ 1件でも不合格 1
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
-import { seed, USERS, CASES, OFFICES, PARTNER, PROJECT } from "./seed.mjs";
+import { seed, USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT } from "./seed.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ADMIN = path.resolve(HERE, "..", "..", "admin");
@@ -39,7 +40,7 @@ async function check(role, screen, name, fn) {
 }
 function assert(cond, msg) { if (!cond) throw new Error(msg); }
 
-const SCREEN_WORDS = { cases: "案件一覧", detail: "案件詳細", supply: "出荷・請求" };
+const SCREEN_WORDS = { cases: "案件一覧", detail: "案件詳細", kanban: "カンバン", supply: "出荷・請求", others: "ほかの画面" };
 
 // ===== ログイン（Auth エミュレータのポップアップ: Add new account → メール → Sign in） =====
 async function login(ctx, page, user) {
@@ -73,6 +74,64 @@ async function waitDisabled(loc) {
   catch (_) { throw new Error(`押せるまま: ${(await loc.innerText().catch(() => "?")).trim()}`); }
 }
 const VIEWER_BAR = "閲覧のみの権限でログインしています";
+
+// ===== 閲覧のみ（viewer）の止め方を確かめる部品（2026-12-12 2-1c・ズレ一覧 R5） =====
+// 「止まっている」＝ボタン・選択欄・チェックボックス・ファイルは disabled、文字の欄は readOnly（値を選んでコピーできるように）。
+// どれも「対象の要素が1つ以上あること」を先に確かめる（見つからないまま合格にしない＝偽の緑を防ぐ）。
+const isLockedFn = (el) => !!(el.disabled || el.readOnly);
+async function waitAttached(page, sel) {
+  try { await page.locator(sel).first().waitFor({ state: "attached", timeout: WAIT }); }
+  catch (_) { throw new Error(`対象が見つからない（確かめずに通るのを防ぐ）: ${sel}`); }
+}
+/** sel に当たる要素が1つ以上あり、すべて止まっている（止まるまで待つ） */
+async function waitLockedAll(page, sel) {
+  await waitAttached(page, sel);
+  try {
+    await page.waitForFunction((s) => [...document.querySelectorAll(s)].every((el) => el.disabled || el.readOnly), sel, { timeout: WAIT });
+  } catch (_) {
+    const open = await page.evaluate((s) => [...document.querySelectorAll(s)].filter((el) => !el.disabled && !el.readOnly)
+      .map((el) => el.id || el.className || el.tagName), sel);
+    throw new Error(`止まっていない: ${open.join(",").slice(0, 120)}`);
+  }
+}
+/** sel に当たる要素が1つ以上あり、どれも止まっていない */
+async function expectUsableAll(page, sel) {
+  await waitAttached(page, sel);
+  const bad = await page.evaluate((s) => [...document.querySelectorAll(s)].filter((el) => el.disabled || el.readOnly)
+    .map((el) => el.id || el.className || el.tagName), sel);
+  assert(bad.length === 0, `止まっている: ${bad.join(",").slice(0, 120)}`);
+}
+/**
+ * 画面全体の見回り（閲覧のみ）: 読むための欄（data-viewer-ok の中・検索欄）以外の入力欄・選択欄は、ぜんぶ止まっている。
+ * ドラッグできる要素（draggable=true）も残っていない。欄が1つも無い画面では使わない（0件で合格にしない）。
+ */
+async function sweepViewer(page) {
+  const r = await page.evaluate(() => {
+    const SKIP = new Set(["hidden", "submit", "button", "reset", "image", "search"]);
+    const okArea = (el) => { const m = el.closest("[data-viewer-ok],[data-viewer-lock]"); return !!m && !m.hasAttribute("data-viewer-lock"); };
+    const fields = [...document.querySelectorAll("input, select, textarea")]
+      .filter((el) => !(el.tagName === "INPUT" && SKIP.has((el.getAttribute("type") || "").toLowerCase())) && !okArea(el));
+    const open = fields.filter((el) => !el.disabled && !el.readOnly).map((el) => el.id || el.className || el.name || el.tagName);
+    const drag = [...document.querySelectorAll('[draggable="true"]')].filter((el) => !okArea(el)).map((el) => el.className || el.tagName);
+    return { total: fields.length, open, drag };
+  });
+  assert(r.total > 0, "入力欄・選択欄が1つも無い（確かめずに通るのを防ぐ）");
+  assert(r.open.length === 0, `止まっていない欄 ${r.open.length}/${r.total}: ${r.open.join(",").slice(0, 140)}`);
+  assert(r.drag.length === 0, `ドラッグできる要素: ${r.drag.join(",").slice(0, 100)}`);
+}
+/** スタッフ・管理者: 閲覧のみの止め（data-viewer-locked の印）が1つも付いていない */
+async function sweepNotLocked(page) {
+  const n = await page.locator("[data-viewer-locked]").count();
+  assert(n === 0, `閲覧のみの止めが ${n} 個付いている`);
+}
+/** 合成の dragstart を送り、止められたか（defaultPrevented）と、カンバンの「ドラッグ中」の印が付いたかを返す */
+const fireDragStart = (loc) => loc.evaluate((el) => {
+  const ev = new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() });
+  const notCanceled = el.dispatchEvent(ev);
+  const dragging = el.classList.contains("dragging");
+  el.dispatchEvent(new DragEvent("dragend", { bubbles: true })); // 後片付け（カンバンの印を外す）
+  return { prevented: !notCanceled, dragging };
+});
 
 async function runRole(browser, roleKey) {
   const user = USERS[roleKey];
@@ -120,12 +179,33 @@ async function runRole(browser, roleKey) {
       assert(await page.locator("#practiceBanner").count() === 0, "帯が出ている");
     });
   }
+  // 新規案件の入力欄（モーダル）。閲覧のみなら全部止まる・スタッフ・管理者は使える（2026-12-12 2-1c）
+  const NEW_CASE_TEXT = "#corpName, #officeName, #contactName, #contactPhone, #contactEmail, #newCaseMemo";
   if (role === "viewer") {
     await check(role, "案件一覧", "閲覧のみの帯が出る", () => waitText(page, "body", [VIEWER_BAR]));
-    await check(role, "案件一覧", "新規案件の「登録する」が押せない", async () => {
+    await check(role, "案件一覧", "「新規案件」が押せない", () => waitDisabled(page.locator("#newCaseBtn")));
+    // 「新規案件」が押せないので、窓は画面のコードで開いて中を確かめる（念のため・別の道から開いても書けないこと）
+    await check(role, "案件一覧", "新規案件の窓の「登録する」と入力欄・選択欄が止まっている", async () => {
+      await page.evaluate(() => document.getElementById("newCaseModal").classList.add("open"));
+      try {
+        await waitDisabled(page.locator("#saveNewCaseBtn"));
+        await waitLockedAll(page, NEW_CASE_TEXT);
+        await waitLockedAll(page, "#newServiceType");
+      } finally {
+        // 不合格でも窓を閉じる（開いたままだと後の確かめが窓に隠れて、別の理由で落ちる）
+        await page.evaluate(() => document.getElementById("newCaseModal").classList.remove("open"));
+      }
+    });
+  } else if (role !== "trainee") {
+    await check(role, "案件一覧", "閲覧のみの帯は出ない", async () => {
+      assert(!(await page.locator("body").innerText()).includes(VIEWER_BAR), "帯が出ている");
+    });
+    await check(role, "案件一覧", "新規案件の「登録する」が押せる・入力欄・選択欄が使える", async () => {
       await page.click("#newCaseBtn");
       await page.locator("#newCaseModal.open").waitFor({ timeout: WAIT });
-      await waitDisabled(page.locator("#saveNewCaseBtn"));
+      assert(await page.locator("#saveNewCaseBtn").isEnabled(), "押せない");
+      await expectUsableAll(page, NEW_CASE_TEXT);
+      await expectUsableAll(page, "#newServiceType");
       await page.click("#cancelModalBtn");
     });
   } else {
@@ -138,6 +218,32 @@ async function runRole(browser, roleKey) {
       assert(await page.locator("#saveNewCaseBtn").isEnabled(), "押せない");
       await page.click("#cancelModalBtn");
     });
+  }
+  // 読むための操作（検索・絞り込み・並べ替え）は、閲覧のみでもスタッフ・管理者でも同じように使える
+  if (role !== "trainee") {
+    const rows = () => page.locator("#casesBody tr[data-href]").count();
+    const waitRows = (n) => page.waitForFunction((k) => document.querySelectorAll("#casesBody tr[data-href]").length === k, n, { timeout: WAIT });
+    await check(role, "案件一覧", "検索欄に文字を入れると一覧が絞られる", async () => {
+      await page.fill("#searchInput", OFFICES.A.officeName);
+      await waitRows(1).catch(async () => { throw new Error(`絞られない（${await rows()}件）`); });
+      assert((await textOf(page, "#casesBody")).includes(OFFICES.A.officeName), "残った行が違う");
+      await page.fill("#searchInput", "");
+      await waitRows(2);
+    });
+    await check(role, "案件一覧", "絞り込み（ステータス）・並べ替え・「対象外も表示」が使える", async () => {
+      await page.selectOption("#statusFilter", String(CASES.B.status));
+      await waitRows(1).catch(async () => { throw new Error(`絞られない（${await rows()}件）`); });
+      assert((await textOf(page, "#casesBody")).includes(OFFICES.B.officeName), "残った行が違う");
+      await page.selectOption("#statusFilter", "");
+      await waitRows(2);
+      await expectUsableAll(page, "#sortSelect, #sourceFilter, #assigneeFilter, #prefFilter, #showArchived");
+      await page.check("#showArchived"); await page.uncheck("#showArchived");
+    });
+  }
+  if (role === "viewer") {
+    await check(role, "案件一覧", "見回り: 読むための欄（絞り込みの帯）以外の欄はぜんぶ止まっている", () => sweepViewer(page));
+  } else if (role !== "trainee") {
+    await check(role, "案件一覧", "見回り: 閲覧のみの止めは1つも付いていない", () => sweepNotLocked(page));
   }
   await noErrors("cases");
 
@@ -184,6 +290,12 @@ async function runRole(browser, roleKey) {
           if (name === "対応記録を追加") assert(seen > 0, "ボタンが見つからない（確かめずに通るのを防ぐ）");
         });
       }
+      // 「連絡先を直す」は閲覧のみでは画面が隠す（見えない＝上の確かめは素通り）。隠れていても止めの印が付いていることを確かめる
+      await check(role, "案件詳細", "「連絡先を直す」は隠れたうえで止めの印も付いている", async () => {
+        await waitAttached(page, "#editContactBtn");
+        await page.waitForFunction(() => document.getElementById("editContactBtn").getAttribute("data-viewer-locked") === "button",
+          null, { timeout: WAIT });
+      });
     } else {
       await check(role, "案件詳細", "「対応記録を追加」が押せる", async () => {
         await addRecord.first().waitFor({ state: "visible", timeout: WAIT });
@@ -198,8 +310,116 @@ async function runRole(browser, roleKey) {
         assert(!(await del.isVisible()), "出ている");
       }
     });
+
+    // ===== 編集の欄・書き込みのボタン（2026-12-12 2-1c・ズレ一覧 R5） =====
+    // 案件 A は訪問予定日がある＝画面のコードが訪問の時刻・形式の欄を「使える」に戻す（閲覧のみは止め直されること）
+    const DETAIL_SELECTS = "#statusSelect, #assigneeSelect, #visitFormatSelect, #referralSelect, #serviceTypeSelect, #activityType, #bankType, #subsidyStatus";
+    const DETAIL_TEXTS = "#visitDateInput, #visitTimeFromInput, #visitTimeToInput, #activitySubject, #activityBody, #bankName, #accountNumber, #grantAmount, #rejectionReason, #mailTo, #mailBody, #aiQuestion";
+    const DETAIL_CHECKS = "#chk-bankbook, #chk-portal";
+    const pickAssignee = page.getByRole("button", { name: "担当営業を選ぶ", exact: true });
+    const tabBtn = (name) => page.locator('.tabs [role="tab"]', { hasText: name });
+    if (role === "viewer") {
+      await check(role, "案件詳細", "「担当営業を選ぶ」が押せない", () => waitDisabled(pickAssignee));
+      await check(role, "案件詳細", "「見積もりを作る」が押せない", () => waitDisabled(page.locator("#createQuoteBtn")));
+      await check(role, "案件詳細", "AI のボタン（下書き・要約・報告文・質問）と写真の撮影・選択が押せない", async () => {
+        await waitLockedAll(page, ".ai-btn");
+        await waitLockedAll(page, "#cameraBtn, #galleryBtn");
+      });
+      await check(role, "案件詳細", "編集の選択欄（ステータス・担当・訪問の形式・紹介元・事業種別ほか）が止まっている", () => waitLockedAll(page, DETAIL_SELECTS));
+      await check(role, "案件詳細", "編集の入力欄（訪問日・時刻・対応記録・口座・申請・メール・AI の質問）が止まっている", () => waitLockedAll(page, DETAIL_TEXTS));
+      await check(role, "案件詳細", "書類チェックのチェックボックスが止まっている", () => waitLockedAll(page, DETAIL_CHECKS));
+    } else {
+      await check(role, "案件詳細", "「担当営業を選ぶ」「見積もりを作る」・AI のボタンが押せる", async () => {
+        await pickAssignee.waitFor({ state: "visible", timeout: WAIT });
+        assert(await pickAssignee.isEnabled(), "「担当営業を選ぶ」が押せない");
+        await page.locator("#createQuoteBtn").waitFor({ state: "attached", timeout: WAIT });
+        assert(await page.locator("#createQuoteBtn").isEnabled(), "「見積もりを作る」が押せない");
+        await expectUsableAll(page, ".ai-btn");
+        await expectUsableAll(page, "#cameraBtn, #galleryBtn");
+      });
+      await check(role, "案件詳細", "編集の選択欄・入力欄・チェックボックスが使える（訪問日があるので時刻・形式も）", async () => {
+        await page.waitForFunction(() => document.getElementById("visitFormatSelect")?.disabled === false, null, { timeout: WAIT })
+          .catch(() => { throw new Error("訪問の形式が使えるにならない"); });
+        await expectUsableAll(page, DETAIL_SELECTS);
+        await expectUsableAll(page, DETAIL_TEXTS);
+        await expectUsableAll(page, DETAIL_CHECKS);
+      });
+    }
+    // タブの切り替えは読むための操作（閲覧のみでも使える）。「対応記録」へ戻れることも確かめる
+    await check(role, "案件詳細", "タブを切り替えられる（書類チェック → 対応記録）", async () => {
+      await tabBtn("書類チェック").click({ timeout: WAIT });
+      await page.locator("#tab-documents.active").waitFor({ timeout: WAIT });
+      await tabBtn("対応記録").click({ timeout: WAIT });
+      await page.locator("#tab-timeline.active").waitFor({ timeout: WAIT });
+    });
+    if (role === "viewer") {
+      await check(role, "案件詳細", "見回り: 読むための欄以外の欄はぜんぶ止まっている", () => sweepViewer(page));
+    } else {
+      await check(role, "案件詳細", "見回り: 閲覧のみの止めは1つも付いていない", () => sweepNotLocked(page));
+    }
   }
   await noErrors("detail");
+
+  // ===== カンバン（2026-12-12 2-1c）: ドラッグと状態の選択は書き込み。検索・絞り込み・並べ替えは読むための操作 =====
+  screen = "kanban";
+  await page.goto(`${BASE}/kanban.html?emu=1`);
+  const cards = page.locator("#kanbanBoard .kanban-card");
+  if (role === "trainee") {
+    await check(role, "カンバン", "練習モードの帯が出て、本番の案件は出ない", async () => {
+      await page.locator("#practiceBanner").waitFor({ state: "visible", timeout: WAIT });
+      await waitText(page, "#kanbanBoard", ["【練習】あなたの担当 A"]);
+      const t = await textOf(page, "#kanbanBoard");
+      assert(!t.includes(OFFICES.A.officeName) && !t.includes(OFFICES.B.officeName), "本番の案件が見えている");
+    });
+    await check(role, "カンバン", "カードがドラッグできる（練習生は閲覧のみではない）", async () => {
+      const n = await cards.count();
+      assert(n > 0, "カードが無い（確かめずに通るのを防ぐ）");
+      const nd = await page.evaluate(() => [...document.querySelectorAll("#kanbanBoard .kanban-card")].filter((c) => !c.draggable).length);
+      assert(nd === 0, `ドラッグできないカード ${nd}件`);
+    });
+  } else {
+    await check(role, "カンバン", "案件2件（テスト事業所A・B）のカードが出る", async () => {
+      await waitText(page, "#kanbanBoard", [OFFICES.A.officeName, OFFICES.B.officeName]);
+      assert(await cards.count() === 2, `カード ${await cards.count()} 件`);
+    });
+    if (role === "viewer") {
+      await check(role, "カンバン", "閲覧のみの帯が出る", () => waitText(page, "body", [VIEWER_BAR]));
+      await check(role, "カンバン", "カードがドラッグできない（draggable でない・dragstart が止まる）", async () => {
+        await page.waitForFunction(() => {
+          const cs = [...document.querySelectorAll("#kanbanBoard .kanban-card")];
+          return cs.length > 0 && cs.every((c) => !c.draggable);
+        }, null, { timeout: WAIT }).catch(() => { throw new Error("draggable のまま"); });
+        const r = await fireDragStart(cards.first());
+        assert(r.prevented && !r.dragging, `dragstart が止まらない（prevented=${r.prevented}・ドラッグ中の印=${r.dragging}）`);
+      });
+      await check(role, "カンバン", "カードの状態の選択欄が止まっている", () => waitLockedAll(page, "#kanbanBoard select.substatus"));
+    } else {
+      await check(role, "カンバン", "カードがドラッグできる・状態の選択欄が使える", async () => {
+        const nd = await page.evaluate(() => [...document.querySelectorAll("#kanbanBoard .kanban-card")].filter((c) => !c.draggable).length);
+        assert(nd === 0, `ドラッグできないカード ${nd}件`);
+        const r = await fireDragStart(cards.first());
+        assert(!r.prevented && r.dragging, `dragstart が止まっている（prevented=${r.prevented}・ドラッグ中の印=${r.dragging}）`);
+        await expectUsableAll(page, "#kanbanBoard select.substatus");
+      });
+    }
+    await check(role, "カンバン", "検索欄で絞られる・絞り込み・並べ替えが使える", async () => {
+      await page.fill("#searchInput", OFFICES.B.officeName);
+      await page.waitForFunction(() => document.querySelectorAll("#kanbanBoard .kanban-card").length === 1, null, { timeout: WAIT })
+        .catch(async () => { throw new Error(`絞られない（${await cards.count()}件）`); });
+      assert((await textOf(page, "#kanbanBoard")).includes(OFFICES.B.officeName), "残ったカードが違う");
+      await page.fill("#searchInput", "");
+      await page.waitForFunction(() => document.querySelectorAll("#kanbanBoard .kanban-card").length === 2, null, { timeout: WAIT });
+      await page.selectOption("#sortSelect", "office");
+      await page.selectOption("#sortSelect", "default");
+      await expectUsableAll(page, "#sourceFilter, #assigneeFilter");
+    });
+    if (role === "viewer") {
+      await check(role, "カンバン", "見回り: 読むための欄以外の欄はぜんぶ止まっている・ドラッグできる要素が無い", () => sweepViewer(page));
+    } else {
+      await check(role, "カンバン", "見回り: 閲覧のみの止めは1つも付いていない", () => sweepNotLocked(page));
+    }
+  }
+  await noErrors("kanban");
 
   // ===== 出荷・請求（supply.html） =====
   screen = "supply";
@@ -250,7 +470,124 @@ async function runRole(browser, roleKey) {
       assert(wrong.length === 0, `${want ? "出ていない" : "出ている"}: ${wrong.join("・")}`);
     });
   }
+  // ===== 編集の欄（2026-12-12 2-1c・ズレ一覧 R5） =====
+  // 出荷・発注・入金・送付確認・在庫調整・追跡番号の窓の欄（窓は閉じていても欄は画面にある）と、受注の一覧の状態の選択欄
+  const SUPPLY_TEXTS = "#shipOffice, #shipAddress, #shipDesired, #orderDate, #orderShipFee, #payAmount, #payDate, #cfBody, #stockQty";
+  const SUPPLY_OTHERS = "#shipType, #shipOrigin, #shipSubsidyOn, #orderDropship, #refundMethod, #stockLocation, #trackFiles";
+  const poStatus = "#poBody select.po-status";
+  if (role === "viewer") {
+    await check(role, "出荷・請求", "出荷・発注・入金などの窓の入力欄・選択欄・チェックボックス・ファイルが止まっている", async () => {
+      await waitLockedAll(page, SUPPLY_TEXTS);
+      await waitLockedAll(page, SUPPLY_OTHERS);
+    });
+  } else if (role !== "trainee") {
+    await check(role, "出荷・請求", "出荷・発注・入金などの窓の入力欄・選択欄・チェックボックス・ファイルが使える", async () => {
+      await expectUsableAll(page, SUPPLY_TEXTS);
+      await expectUsableAll(page, SUPPLY_OTHERS);
+    });
+  }
+  if (role !== "trainee") {
+    // 読むための操作: 担当の絞り込み・並べ替え・タブの切り替え
+    await check(role, "出荷・請求", "担当の絞り込み・並べ替えが使える（未割当で絞ると出荷が消え、全員で戻る）", async () => {
+      await page.click('button.tab[data-tab="shipments"]');
+      await page.locator("#tab-shipments.active").waitFor({ timeout: WAIT });
+      await waitText(page, "#shipBody", [OFFICES.A.officeName]);
+      await page.selectOption("#shipAssigneeFilter", "__none");
+      await page.waitForFunction((n) => !document.getElementById("shipBody").innerText.includes(n), OFFICES.A.officeName, { timeout: WAIT })
+        .catch(() => { throw new Error("絞られない"); });
+      await page.selectOption("#shipAssigneeFilter", "");
+      await waitText(page, "#shipBody", [OFFICES.A.officeName]);
+      await page.selectOption("#shipSortSelect", "shipDateAsc");
+      await page.selectOption("#shipSortSelect", "createdDesc");
+    });
+    // 「入荷待ち」は文言に「入荷」を含むので、以前は閲覧のみで止まっていた（読むための絞り込みなのに）
+    await check(role, "出荷・請求", "発送の段の絞り込み（すべて・入荷待ち など）が使える", async () => {
+      await expectUsableAll(page, "#shipStepBar .ship-step-chip");
+      await page.click('#shipStepBar .ship-step-chip[data-step="wait"]');
+      await page.locator('#shipStepBar .ship-step-chip[data-step="wait"][aria-pressed="true"]').waitFor({ timeout: WAIT });
+      await page.click('#shipStepBar .ship-step-chip[data-step=""]');
+      await waitText(page, "#shipBody", [OFFICES.A.officeName]);
+    });
+    await check(role, "出荷・請求", "受注のタブに切り替えられる（受注1件が出る）", async () => {
+      await page.click('button.tab[data-tab="partnerorders"]');
+      await page.locator("#tab-partnerorders.active").waitFor({ timeout: WAIT });
+      await waitText(page, "#poBody", [PARTNER_ORDER.soNumber]);
+    });
+    if (role === "viewer") {
+      await check(role, "出荷・請求", "受注の一覧の状態の選択欄が止まっている", () => waitLockedAll(page, poStatus));
+      await check(role, "出荷・請求", "見回り: 読むための欄以外の欄はぜんぶ止まっている", () => sweepViewer(page));
+    } else {
+      await check(role, "出荷・請求", "受注の一覧の状態の選択欄が使える", () => expectUsableAll(page, poStatus));
+      await check(role, "出荷・請求", "見回り: 閲覧のみの止めは1つも付いていない", () => sweepNotLocked(page));
+    }
+  }
   await noErrors("supply");
+
+  // ===== ほかの画面の「読むための操作」（2026-12-12 2-1c）: 閲覧のみでも使える・スタッフと同じ =====
+  // 欄を止めるのが既定になったので、読むための欄（絞り込み・検索・自分の学習の記録）が止まっていないかを画面ごとに確かめる
+  if (role === "viewer" || role === "staff") {
+    screen = "others";
+    const viewerBarOk = async () => { if (role === "viewer") await waitText(page, "body", [VIEWER_BAR]); };
+    await check(role, "ほかの画面", "ホーム: 「誰の分を表示するか」が使える", async () => {
+      await page.goto(`${BASE}/dashboard.html?emu=1`);
+      await viewerBarOk();
+      await expectUsableAll(page, "#assigneeFilter");
+      await page.selectOption("#assigneeFilter", "__me");
+      await page.selectOption("#assigneeFilter", "");
+    });
+    await check(role, "ほかの画面", "予定: 担当・都道府県の絞り込みと、日・週・月の切り替えが使える", async () => {
+      await page.goto(`${BASE}/schedule.html?emu=1`);
+      await viewerBarOk();
+      await expectUsableAll(page, "#assigneeFilter, #prefFilter");
+      await page.selectOption("#assigneeFilter", "__none");
+      await page.selectOption("#assigneeFilter", "");
+      await page.click('[data-view="month"]'); await page.click('[data-view="week"]');
+    });
+    await check(role, "ほかの画面", "育成コース: 自分の伺える地域のチェックボックスと、動画の再生ボタンが使える（自分の記録は書ける）", async () => {
+      await page.goto(`${BASE}/learning.html?emu=1`);
+      await viewerBarOk();
+      await expectUsableAll(page, "#areaChecks input[type=checkbox]");
+      await expectUsableAll(page, "#areaSaveBtn");
+      // 「約束します」など、画面が条件で止めるボタンもあるので、いつでも押せる「再生する」で確かめる
+      await expectUsableAll(page, "#steps button[data-play]");
+    });
+    await check(role, "ほかの画面", "動画: 分類のタブを切り替えられる・目的の選択と動画の一覧が押せる", async () => {
+      await page.goto(`${BASE}/videos.html?emu=1`);
+      await viewerBarOk();
+      await expectUsableAll(page, ".vtab");
+      await page.locator(".vtab").nth(1).click({ timeout: WAIT });
+      // 動画の題名に「記録」「報告」などがあると、以前は閲覧のみで止まっていた（見るだけのページなのに）
+      await expectUsableAll(page, "#pathList .vpath, #videoList .vl-item");
+      for (const tb of await page.locator(".vtab").all()) {
+        await tb.click({ timeout: WAIT });
+        await expectUsableAll(page, "#videoList .vl-item");
+      }
+    });
+    if (role === "viewer") {
+      for (const [file, label] of [["analytics.html", "集計"], ["report.html", "報告"]]) {
+        await check(role, "ほかの画面", `${label}: 閲覧のみで開け、止まっていない欄・ドラッグが無い`, async () => {
+          await page.goto(`${BASE}/${file}?emu=1`);
+          await viewerBarOk();
+          const r = await page.evaluate(() => {
+            const SKIP = new Set(["hidden", "submit", "button", "reset", "image", "search"]);
+            const okArea = (el) => { const m = el.closest("[data-viewer-ok],[data-viewer-lock]"); return !!m && !m.hasAttribute("data-viewer-lock"); };
+            const open = [...document.querySelectorAll("input, select, textarea")]
+              .filter((el) => !(el.tagName === "INPUT" && SKIP.has((el.getAttribute("type") || "").toLowerCase())) && !okArea(el))
+              .filter((el) => !el.disabled && !el.readOnly).map((el) => el.id || el.tagName);
+            const drag = document.querySelectorAll('[draggable="true"]').length;
+            return { open, drag };
+          });
+          assert(r.open.length === 0 && r.drag === 0, `止まっていない欄: ${r.open.join(",")}／ドラッグ ${r.drag}`);
+        });
+      }
+    }
+    await check(role, "ほかの画面", "マニュアル: 検索欄に文字を入れられる", async () => {
+      await page.goto(`${BASE}/manual.html?emu=1`);
+      await viewerBarOk();
+      await page.locator("#doc").waitFor({ state: "visible", timeout: WAIT });
+      await page.fill("#mnSearch", "宛名");
+    });
+  }
 
   const stray = dialogs.filter((d) => !(role === "trainee" && d.screen === "detail" && d.msg.includes("案件が見つかりません")));
   await check(role, "全体", "思わぬ確認・お知らせ（alert/confirm）が出ていない", () =>

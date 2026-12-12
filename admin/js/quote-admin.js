@@ -147,7 +147,7 @@ function pmDiscountBtn(q, isLatest) {
   if (!isLatest || !isAdminNow()) return "";
   if (q.status !== "issued" && q.status !== "accepted") return "";
   const has = Number(q.amounts?.pmDiscount) > 0;
-  return `<button class="btn btn-secondary" data-pm-discount-id="${esc(q._id)}" data-tip="接続サポート等経費（伴走支援費）から値引きします（管理者だけ）。保存すると新しい版になり、前の版は記録として残ります。出荷の下書きも作り直します。">
+  return `<button class="btn btn-secondary" data-pm-discount-id="${esc(q._id)}" data-viewer-lock data-tip="接続サポート等経費（伴走支援費）から値引きします（管理者だけ）。保存すると新しい版になり、前の版は記録として残ります。出荷の下書きも作り直します。">
     <i class="ti ti-discount" aria-hidden="true"></i> ${has ? "値引きを直す" : "値引きを入れる"}
   </button>`;
 }
@@ -169,7 +169,7 @@ function resendBtn(q) {
   }
   const busy = sendingIds.has(q._id);
   const label = q.mailedAt ? "事業所へ再送" : "事業所へ送付";
-  return `<button class="btn btn-secondary" data-resend-id="${esc(q._id)}" data-tip="保存済みの見積書 PDF を、案件のメール宛てに事務局から送ります。送った記録は対応記録に残り、取り消せません。" ${busy ? "disabled" : ""}>
+  return `<button class="btn btn-secondary" data-resend-id="${esc(q._id)}" data-viewer-lock data-tip="保存済みの見積書 PDF を、案件のメール宛てに事務局から送ります。送った記録は対応記録に残り、取り消せません。" ${busy ? "disabled" : ""}>
     <i class="ti ti-send" aria-hidden="true"></i> ${busy ? "送信中..." : label}
   </button>`;
 }
@@ -260,10 +260,10 @@ function rowHtml(q, isLatest) {
 // 「見積もりを作る」ボタン。見積もりが1件も無い案件では主ボタンとして目立たせる
 function createQuoteBtn(prominent) {
   return prominent
-    ? `<button class="btn btn-primary" id="createQuoteBtn" data-tip="台数・機種を選んで、この案件の見積もりを作る画面を開きます。" type="button" style="font-size:13.5px">
+    ? `<button class="btn btn-primary" id="createQuoteBtn" data-viewer-lock data-tip="台数・機種を選んで、この案件の見積もりを作る画面を開きます。" type="button" style="font-size:13.5px">
         <i class="ti ti-file-plus" aria-hidden="true"></i> 見積もりを作る
       </button>`
-    : `<button class="btn btn-secondary" id="createQuoteBtn" data-tip="台数・機種を選んで、この案件の見積もりを作る画面を開きます。" type="button">
+    : `<button class="btn btn-secondary" id="createQuoteBtn" data-viewer-lock data-tip="台数・機種を選んで、この案件の見積もりを作る画面を開きます。" type="button">
         <i class="ti ti-file-plus" aria-hidden="true"></i> 見積もりを作る
       </button>`;
 }
@@ -802,9 +802,9 @@ function openPmDiscount(quoteId) {
           <p id="pmError" role="alert" style="display:none;color:var(--color-primary);font-size:12.5px;margin:0;line-height:1.7;white-space:pre-wrap"></p>
         </div>
         <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
-          ${cur ? `<button class="btn btn-secondary" id="pmRemove" data-tip="値引きを外した新しい版を作ります（理由が要ります）。" style="margin-right:auto">値引きを外す</button>` : ""}
+          ${cur ? `<button class="btn btn-secondary" id="pmRemove" data-viewer-lock data-tip="値引きを外した新しい版を作ります（理由が要ります）。" style="margin-right:auto">値引きを外す</button>` : ""}
           <button class="btn btn-secondary" id="pmCancel" data-tip="やめて閉じます。見積もりは変わりません。">やめる</button>
-          <button class="btn btn-primary" id="pmSubmit" data-tip="値引きを入れた新しい版の見積もりを作ります。前の版は旧版として残ります。">この額で値引きする</button>
+          <button class="btn btn-primary" id="pmSubmit" data-viewer-lock data-tip="値引きを入れた新しい版の見積もりを作ります。前の版は旧版として残ります。">この額で値引きする</button>
         </div>
       </div>
     </div>`;
@@ -938,7 +938,7 @@ function openCreate() {
         </div>
         <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
           <button class="btn btn-secondary" id="createCancel" data-tip="やめて閉じます。見積もりは作りません。">やめる</button>
-          <button class="btn btn-primary" id="createSubmit" data-tip="見積もりを作り、対応記録に残します。チェックを入れていれば、内容を事業所へメールで知らせます（PDF はまだ作りません）。">この内容で見積もりを作る</button>
+          <button class="btn btn-primary" id="createSubmit" data-viewer-lock data-tip="見積もりを作り、対応記録に残します。チェックを入れていれば、内容を事業所へメールで知らせます（PDF はまだ作りません）。">この内容で見積もりを作る</button>
         </div>
       </div>
     </div>`;

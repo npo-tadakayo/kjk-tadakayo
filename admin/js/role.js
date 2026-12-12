@@ -63,37 +63,152 @@ export async function gateRole(db, user, opts){
 }
 
 // ===== 閲覧のみ（viewer）の画面制御 =====
-// Firestore ルール側で書き込みは止めてある（isEditor）。ここは「押しても保存できない
-// ボタンを押させない」ための画面側の手当て。押してからエラーで気づく体験を避ける。
+// Firestore ルール側で書き込みは止めてある（isEditor）。ここは「押しても・変えても保存できない」ものを
+// 画面で先に止めるための手当て。押してからエラーで気づく体験を避ける。各画面は applyViewerMode(role) を呼ぶだけで、
+// 画面ごとに「閲覧のみなら」の分岐は書かない（見分け方はここに集める・2026-12-12 2-1c・ズレ一覧 R5）。
 //
-// 書き込み系のボタンは、文言で見分ける。data 属性を全ページに付けて回るより取りこぼしが
-// 少なく、誤って無効化しても「閲覧のみの人が押せない」だけで実害がないため。
-// 逆に、検索・絞り込み・印刷・閉じるなど読むための操作は無効化しない。
+// ■ 印（属性）は2つ。要素自身か祖先に付ける。近い方の印が勝つ（同じ要素に両方あれば lock）
+//    data-viewer-ok   … 読むための操作（検索・絞り込み・並べ替え・タブ・自分の学習の記録など）。閲覧のみでもそのまま使える
+//    data-viewer-lock … 書き込みの操作で、文言では見分けられないもの（「新規案件」「見積もりを作る」「担当営業を選ぶ」など）
+// ■ 何を止めるか
+//    ・ボタン（button・a.btn・input[type=submit|button|reset]）: 印が無ければ、これまでどおり文言で見分ける
+//      （WRITE_WORDS に当たり、KEEP_WORDS に当たらないものを止める）
+//    ・入力欄・選択欄・チェックボックス・ファイル（input・select・textarea・contenteditable）: 印が無ければ止める。
+//      検索欄（type=search）だけは印が無くても読むための欄として残す。
+//      文字の欄は読み取り専用（readOnly。値を選んでコピーできる）、選択欄・チェックボックス・ファイルは無効（disabled）
+//    ・ドラッグ（draggable=true の要素。カンバンのカード）: draggable を外し、dragstart・drop も止める
+//    ・あとから描かれる一覧・モーダルも止める。画面のコードが disabled・readOnly・draggable を戻しても止め直す
+// ■ 欄は「止めるのが既定」、ボタンは「文言で見分ける」にした理由（取りこぼしたときの害で決めた）
+//    ・欄: 書き込みの欄が大半（モーダル・案件詳細の編集・チェックリスト・見積もり。8つほどの部品が JS で描く）で、
+//      読むための欄は少ない（各画面の上の絞り込みの帯・タブ・育成コースの自分の記録）。少ない方に印を付ける方が取りこぼしにくい。
+//      取りこぼしたときの害を比べると、書き込みの欄が動く方は「変えてから保存の失敗で気づく」うえに、気づくまで誰にも見えない。
+//      読むための欄が止まる方は、閲覧のみの人の仕事が止まる（害は大きい）が、灰色になるのでその場で気づき、印を1つ足せば直る。
+//      そこで読むための欄は、画面テスト（scripts/ui）で画面ごとに「閲覧のみでも使える」を確かめて取りこぼしを防ぐ。
+//    ・ボタン: 読むための操作（タブ・詳細を開く・閉じる・印刷・ページ送り・CSV）が多く、止めるのを既定にすると
+//      取りこぼしの害（仕事が止まる）の方が大きい。これまでの文言の見分けを残し、文言で拾えないものにだけ data-viewer-lock を付ける。
+//    どちらの場合も、データはルール（isEditor）で守られている。
+// ■ 練習モードでも同じように止める（これまでどおり）。管理者・スタッフ・練習生には何もしない（印の属性は読まれないだけ）。
 const WRITE_WORDS = /保存|登録|追加|削除|変更|記録|送信|確定|取り込|統合|調整|入荷|発行|報告|充当|返金|案内|作成|更新|戻す|停止|再開|対象外|修正/;
 const KEEP_WORDS = /検索|絞|閉じる|キャンセル|印刷|PDF|開く|戻る|ログアウト|コピー|表示/;
 
+const VIEWER_TITLE = "閲覧のみの権限では操作できません";
+const BUTTON_SEL = "button, a.btn, input[type=submit], input[type=button], input[type=reset]";
+const FIELD_SEL = "input, select, textarea, [contenteditable]";
+// 欄として扱わない input（ボタン扱い・見えない）と、印が無くても残す読むための input
+const NOT_FIELD_TYPES = new Set(["submit", "button", "reset", "image", "hidden"]);
+const READ_TYPES = new Set(["search"]);
+// 読み取り専用（readOnly）で止める input の種類。これ以外（チェックボックス・ラジオ・ファイル・色・範囲など）と select は disabled
+const TEXT_TYPES = new Set(["", "text", "email", "tel", "url", "number", "password", "date", "time", "datetime-local", "month", "week"]);
+
 export function isViewer(role){ return !!role && role.role === "viewer"; }
 
-/** 閲覧のみなら、書き込み系のボタンを無効化して画面上部に帯を出す。 */
+/** 要素の印。近い方の印を返す: "ok"（読むための操作）／"lock"（書き込み）／""（印なし） */
+export function viewerMarkOf(el){
+  const m = el && el.closest ? el.closest("[data-viewer-ok],[data-viewer-lock]") : null;
+  if(!m) return "";
+  return m.hasAttribute("data-viewer-lock") ? "lock" : "ok";
+}
+
+const inputType = (el) => (el.getAttribute("type") || "").toLowerCase();
+
+/** 閲覧のみで止めるボタンか（印 → 文言の順に見る） */
+function buttonBlocked(b){
+  const mark = viewerMarkOf(b);
+  if(mark) return mark === "lock";
+  const t = (b.textContent || b.value || "").trim();
+  return !!t && !KEEP_WORDS.test(t) && WRITE_WORDS.test(t);
+}
+
+/** 閲覧のみで止める欄か（印が無ければ止める。検索欄は残す） */
+function fieldBlocked(el){
+  if(el.tagName === "INPUT"){
+    const ty = inputType(el);
+    if(NOT_FIELD_TYPES.has(ty)) return false;
+    const mark = viewerMarkOf(el);
+    if(mark) return mark === "lock";
+    return !READ_TYPES.has(ty);
+  }
+  if(el.tagName !== "SELECT" && el.tagName !== "TEXTAREA"){
+    // contenteditable は「編集できる」ものだけ（"false" は対象外）
+    const ce = (el.getAttribute("contenteditable") || "").toLowerCase();
+    if(ce === "false") return false;
+  }
+  return viewerMarkOf(el) !== "ok";
+}
+
+function lockButton(b){
+  if(b.getAttribute("data-viewer-locked") !== "button") b.setAttribute("data-viewer-locked", "button");
+  if(b.tagName !== "A" && !b.disabled) b.disabled = true;
+  if(b.getAttribute("aria-disabled") !== "true") b.setAttribute("aria-disabled", "true");
+  if(b.title !== VIEWER_TITLE) b.title = VIEWER_TITLE;
+  if(b.style.opacity !== "0.45") b.style.opacity = "0.45";
+  if(b.style.pointerEvents !== "none") b.style.pointerEvents = "none";
+}
+
+function lockField(el){
+  if(el.getAttribute("data-viewer-locked") !== "field") el.setAttribute("data-viewer-locked", "field");
+  const tag = el.tagName;
+  if(tag === "TEXTAREA" || (tag === "INPUT" && TEXT_TYPES.has(inputType(el)))){
+    if(!el.readOnly) el.readOnly = true;
+    if(el.getAttribute("aria-readonly") !== "true") el.setAttribute("aria-readonly", "true");
+  }else if(tag === "INPUT" || tag === "SELECT"){
+    if(!el.disabled) el.disabled = true;
+  }else{
+    el.setAttribute("contenteditable", "false"); // 編集できる領域（今は使っていない。将来の備え）
+  }
+  if(el.title !== VIEWER_TITLE) el.title = VIEWER_TITLE;
+}
+
+function lockDrag(el){
+  if(el.getAttribute("data-viewer-locked") !== "drag") el.setAttribute("data-viewer-locked", "drag");
+  if(el.getAttribute("draggable") !== "false") el.setAttribute("draggable", "false");
+}
+
+/** 画面全体を見て、閲覧のみで止めるものを止める（何度呼んでも同じ結果になる） */
+// 限界（2026-12-12 独立レビュー）: 止めるだけで、戻しはしない。止めたボタンの文言があとで読む操作（「閉じる」など）に
+//   変わっても止まったまま（画面のコードが自分で止めたボタンと見分けがつかないので、勝手に戻さない）。そういうボタンには data-viewer-ok を付ける。
+//   変化のたびに画面全体を見直す。閲覧のみの人だけに効くので、重くなったら「足された要素だけ」を見る形にする。
+function lockViewerControls(root){
+  root.querySelectorAll(BUTTON_SEL).forEach((b) => { if(buttonBlocked(b)) lockButton(b); });
+  root.querySelectorAll(FIELD_SEL).forEach((el) => { if(fieldBlocked(el)) lockField(el); });
+  root.querySelectorAll('[draggable="true"]').forEach((el) => { if(viewerMarkOf(el) !== "ok") lockDrag(el); });
+}
+
+const elementOf = (t) => (t && t.nodeType === 1 ? t : t && t.parentElement) || null;
+let viewerModeOn = false;
+
+/** 閲覧のみなら、書き込みのボタン・欄・ドラッグを止めて、画面上部に帯を出す。止めたら true。 */
 export function applyViewerMode(role){
   if(!isViewer(role)) return false;
+  if(viewerModeOn) return true; // 2回呼ばれても見張りを重ねない
+  viewerModeOn = true;
 
-  const disable = (root) => {
-    root.querySelectorAll("button, a.btn, input[type=submit]").forEach((b) => {
-      if(b.hasAttribute("data-viewer-ok")) return; // 書き込みをしない外部リンク等（例: Googleカレンダーに追加）
-      const t = (b.textContent || b.value || "").trim();
-      if(!t || KEEP_WORDS.test(t) || !WRITE_WORDS.test(t)) return;
-      b.disabled = true;
-      b.setAttribute("aria-disabled", "true");
-      b.title = "閲覧のみの権限では操作できません";
-      b.style.opacity = "0.45";
-      b.style.pointerEvents = "none";
-    });
-  };
-  disable(document);
-  // あとから描かれる一覧・モーダルにも効かせる
-  new MutationObserver(() => disable(document))
-    .observe(document.body, { childList: true, subtree: true });
+  // 文字の欄は readOnly なので見た目が変わらない。止まっていることが分かるよう地の色を変える
+  const st = document.createElement("style");
+  st.textContent = '[data-viewer-locked="field"]{background-color:#F3F1EC !important;cursor:not-allowed}';
+  document.head.appendChild(st);
+
+  lockViewerControls(document);
+  // あとから描かれる一覧・モーダルにも効かせる。画面のコードが disabled 等を戻したときも止め直す
+  new MutationObserver(() => lockViewerControls(document))
+    .observe(document.body, { childList: true, subtree: true, attributes: true,
+      attributeFilter: ["disabled", "readonly", "draggable", "contenteditable"] });
+
+  // 念のための見張り（止める前の一瞬・キーボードでの操作）。止めた要素から始まる操作だけを止める
+  document.addEventListener("dragstart", (e) => {
+    const el = elementOf(e.target);
+    if(el && el.closest('[data-viewer-locked="drag"]')){ e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  document.addEventListener("drop", (e) => {
+    const el = elementOf(e.target);
+    if(el && (viewerMarkOf(el) === "ok" || (el.tagName === "INPUT" && READ_TYPES.has(inputType(el))))) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
+  // a.btn は disabled が効かない（pointer-events で止めているが、キーボードの Enter では押せる）
+  document.addEventListener("click", (e) => {
+    const el = elementOf(e.target);
+    if(el && el.closest('[data-viewer-locked="button"]')){ e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
 
   const bar = document.createElement("div");
   bar.setAttribute("role", "status");
