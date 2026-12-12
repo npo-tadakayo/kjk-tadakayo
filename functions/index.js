@@ -164,20 +164,11 @@ const STATUS = {
   COMPLETED: 13,   // 案件完了
 };
 
-// 練習生（users.role == "trainee"）は本番の Callable を使えない（2026-10-20 テストモード）。
-// 画面は練習中に Functions を呼ばない（admin/js/fn.js）が、SDK から直接呼べば届いてしまうので、ここでも止める。
+// 練習生（users.role == "trainee"）は本番の Callable を使えない（2026-10-20 テストモード）。止めるのは下の requireStaff。
+// 画面は練習中に Functions を呼ばない（admin/js/fn.js）が、SDK から直接呼べば届いてしまうので、サーバーでも止める。
 // Admin SDK は Firestore ルールを迂回するため、ルールの拒否だけでは足りない（Codex レビュー指摘）。
-// 未登録の人の扱いは各関数の従来どおり（ここでは練習生だけを止める）。
-// 2026-10-21 統合: requireStaff（下）が練習生も拒否するので、requireStaff を使う Callable はそちらだけを呼ぶ。
-// rejectTrainee は独自の権限確認を持つ notifyShipment だけが使う。
-async function rejectTrainee(request) {
-  const email = request.auth?.token?.email || "";
-  if (!email) return;
-  const u = await db.collection("users").doc(email).get();
-  if (u.exists && u.data().role === "trainee") {
-    throw new HttpsError("permission-denied", "練習生のアカウントでは本番の操作はできません（練習モードで操作してください）");
-  }
-}
+// 2026-12-12 CRM改良 2-1d（ズレ一覧 R9）: 最後まで独自の判定（rejectTrainee＋直書き）を持っていた notifyShipment も
+// requireStaff に寄せたので、rejectTrainee は外した。
 
 // 案件番号の自動採番
 async function getNextCaseNumber() {
@@ -3853,21 +3844,14 @@ async function regionOfShipment(s) {
   return r.prefecture ? formatRegion(r.prefecture, r.city) : "";
 }
 
+// 投稿できるのは、発送済にできる人（firestore.rules の isEditor 相当＝登録済み・有効・閲覧のみでない）だけ。
+// 練習生・倉庫の人（倉庫の操作は warehouse* の Callable だけ・2026-10-24 設計 §9.1）・未登録・無効も止める。
+// 2026-12-12 2-1d（ズレ一覧 R9）: 独自の判定をやめ、ほかの Callable と同じ requireStaff を使う（判定は accept-flow.js の roleAllows）
 exports.notifyShipment = onCall(
   { region: "asia-northeast1", timeoutSeconds: 60, serviceAccount: SA_BATCH },
   async (request) => {
-    await rejectTrainee(request); // 練習生は本番の Functions を使えない（2026-10-20 テストモード）
-    const email = request.auth?.token?.email || "";
-    if (!email.endsWith("@tadakayo.jp")) {
-      throw new HttpsError("permission-denied", "このアプリの利用権限がありません");
-    }
-    // 発送済にできる人（firestore.rules の isEditor 相当＝登録済み・有効・閲覧のみでない）だけが投稿できる
-    const u = await db.collection("users").doc(email).get();
-    const ud = u.exists ? u.data() : null;
-    // 倉庫の人（role "warehouse"）も投稿しない（倉庫の操作は warehouse* の Callable だけ・2026-10-24 設計 §9.1）
-    if (!ud || ud.active !== true || ud.role === "viewer" || ud.role === "warehouse") {
-      throw new HttpsError("permission-denied", "出荷指示を投稿する権限がありません");
-    }
+    const me = await requireStaff(request, { allow: "editor" });
+    const email = me.email;
     const { shipmentId, resend } = request.data || {};
     if (!shipmentId || typeof shipmentId !== "string") throw new HttpsError("invalid-argument", "出荷IDは必須です");
     const ref = db.collection("shipments").doc(shipmentId);

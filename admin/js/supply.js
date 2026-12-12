@@ -1,6 +1,6 @@
 import { normalizeEmail, normalizePhone } from "/js/normalize.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { gateRole, applyViewerMode } from "/js/role.js";
+import { gateRole, applyViewerMode, isAdmin } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, getProdFirestore, collection, doc, getDoc, getDocs, query, where, orderBy, onSnapshot,
@@ -76,7 +76,7 @@ let shipments = [];          // 出荷一覧（受注タブの入金状況表示
 let partnerOrdersCache = []; // 受注一覧（出荷の更新時に再描画するため保持）
 // 出荷にひも付く受注（いまの状態・画面が持っている受注一覧から）。無ければ null
 const orderOfShip = (s)=> s && s.partnerOrderId ? (partnerOrdersCache.find(o=>o._id===s.partnerOrderId)||null) : null;
-let isAdminUser = false;     // 管理者（myRole.role==="admin"）。伴走支援費の値引き・標準額より下げる任意の金額に使う（2026-11-13）
+let isAdminUser = false;     // 管理者（role-rules.js の isAdmin）。伴走支援費の値引き・標準額より下げる任意の金額に使う（2026-11-13）
 let viewerMode = false;      // 閲覧のみ（viewer）。applyViewerMode が文言で拾えないボタンを自前で止めるため
 let shipDeepLinkTried = false; // ?so= の該当行スクロールは最初の描画で1回だけ試す（onSnapshotで何度も再描画されるため）
 function ordererList(){
@@ -4541,7 +4541,7 @@ onAuthStateChanged(auth, async (user)=>{
   const myRole = await gateRole(db,user);
   if(!myRole) return;
   viewerMode = applyViewerMode(myRole);
-  isAdminUser = myRole.role==="admin";
+  isAdminUser = isAdmin(myRole);
   if(viewerMode) lockViewerButtons();
   currentUser=user;
   document.getElementById("userEmail").textContent=user.displayName||user.email;

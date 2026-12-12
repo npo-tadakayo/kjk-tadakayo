@@ -1,6 +1,6 @@
 import { normalizeEmail } from "/js/normalize.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { gateRole, applyViewerMode, isViewer } from "/js/role.js";
+import { gateRole, applyViewerMode, isViewer, isAdmin as isAdminRole, canEdit } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, isPracticeMode, doc, getDoc, getDocs, setDoc, updateDoc, addDoc, deleteDoc,
@@ -2106,8 +2106,8 @@ onAuthStateChanged(auth, async (user) => {
   const myRole = await gateRole(db, user);
   applyViewerMode(myRole);
   if (!myRole) return;
-  isAdmin = myRole.role === "admin";
-  canMerge = myRole.role === "admin" || myRole.role === "staff";
+  isAdmin = isAdminRole(myRole);
+  canMerge = canEdit(myRole); // 閲覧のみでない人（以前の「管理者かスタッフ」と同じ。ルールの isEditor とそろえた・2026-12-12 2-1d）
   canCopy = !isViewer(myRole);
   currentUser = user;
 

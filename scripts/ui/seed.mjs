@@ -32,6 +32,12 @@ export const USERS = {
   viewer:  { email: "uitest-viewer@tadakayo.jp",  name: "テスト閲覧者",   role: "viewer" },
 };
 
+// 停止の人（2026-12-12 2-1d・ズレ一覧 R6）: active が false の人と、active の項目そのものが無い人。どちらも画面に入れない
+export const STOPPED_USERS = {
+  inactive: { email: "uitest-inactive@tadakayo.jp", name: "テスト停止",     role: "staff", active: false },
+  noactive: { email: "uitest-noactive@tadakayo.jp", name: "テスト有効なし", role: "staff" },
+};
+
 export const OFFICES = {
   A: { id: "ui-office-a", corpName: "テスト法人A", officeName: "テスト事業所A", address: "東京都テスト区1-1-1" },
   B: { id: "ui-office-b", corpName: "テスト法人B", officeName: "テスト事業所B", address: "大阪府テスト市2-2-2" },
@@ -127,6 +133,9 @@ export async function seed() {
 
   for (const u of Object.values(USERS)) {
     put(`users/${u.email}`, { role: u.role, active: true, name: u.name });
+  }
+  for (const u of Object.values(STOPPED_USERS)) {
+    put(`users/${u.email}`, "active" in u ? { role: u.role, active: u.active, name: u.name } : { role: u.role, name: u.name });
   }
   for (const o of Object.values(OFFICES)) {
     put(`offices/${o.id}`, {

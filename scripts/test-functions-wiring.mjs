@@ -474,7 +474,8 @@ console.log(`OK: test-functions-wiring ${n} 件`);
   if (!/ShipSteps\.requestChatText\(/.test(nb)) throw new Error("notifyShipment: 短い文面（requestChatText）を使っていない");
   if (!/ssRules\.requestMissing\(d\)/.test(nb)) throw new Error("notifyShipment: 依頼の必須項目を確かめていない");
   if (!/if \(!resend && d\.status === "requested" && !d\.shipNotifiedAt && ssRules\.isNewFlow\(d\)\)/.test(nb)) throw new Error("notifyShipment: 必須項目の確認が依頼したばかりの出荷に限られていない");
-  if (!/ud\.role === "warehouse"/.test(nb)) throw new Error("notifyShipment: 倉庫の人を止めていない");
+  // 2026-12-12 2-1d（R9）: 倉庫の人・閲覧のみ・練習生は requireStaff(editor)＝roleAllows で止める（上の表で倉庫×editor は false）
+  if (!/await requireStaff\(request, \{ allow: "editor" \}\)/.test(nb)) throw new Error("notifyShipment: 倉庫の人を止めていない（requireStaff の editor を使っていない）");
   if (!/chatMentionFor\(s\.pickupByEmail, s\.pickupByName\)/.test(nb)) throw new Error("notifyShipment: 持ち出す人へメンションしていない");
   console.log("OK test-functions-wiring 追加: 倉庫（roleAllows の表・5つの Callable・出荷指示の文面）");
 }

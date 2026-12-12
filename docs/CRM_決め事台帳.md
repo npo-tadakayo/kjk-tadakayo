@@ -146,7 +146,7 @@
 
 | 番号 | 決め事 | 決めた日 | 出どころ | コードで守る場所 | 機械 |
 |---|---|---|---|---|---|
-| D-AUTH-01 | ロールは管理者（admin）／担当者（staff）／閲覧（viewer）／練習生（trainee）／倉庫（warehouse）。閲覧は見るだけで、画面の見た目だけでなくサーバー側でも書込を断る | 2026-09-01 | MANUAL.md:51-58 | 守れている：firestore.rules／functions `requireStaff` | ○ |
+| D-AUTH-01 | ロールは管理者（admin）／担当者（staff）／閲覧（viewer）／練習生（trainee）／倉庫（warehouse）。閲覧は見るだけで、画面の見た目だけでなくサーバー側でも書込を断る | 2026-09-01 | MANUAL.md:51-58 | 守れている：firestore.rules／functions `requireStaff`（`accept-flow.js` の `roleAllows`）／画面は `admin/js/role-rules.js`（2-1d で集約。有効は active が true のときだけ＝ルールと同じ）。見張り：`scripts/test-role-rules.mjs`（画面と Functions が全組み合わせで同じ答え）・guard-ledger `role-literal-count` | ○ |
 | D-AUTH-02 | 管理者だけの3操作: 案件の完全削除・承諾書での受注・標準額より安い出荷金額を、データ側（rules か Functions）でも止める（今は画面で隠しているだけ） | 2026-12-11 | P #3 | 未実装（削除はルール／残り2つは Functions を通す） | ○ |
 | D-AUTH-03 | PM＝管理者。任意の金額行を標準額より下げるのも管理者のみ・理由必須 | 2026-11-13 | H:174 | 守れている：functions `setQuoteDiscount`（`requireStaff allow:"admin"`） | ○ |
 | D-AUTH-04 | `appConfig` の書き込みは管理者だけ。`users`・`leadTokens`・`supportBadges`・`supportEvaluations` は catch-all の書込から除外（本人・スタッフは書けない）。練習生は `appConfig` を rules で読めない（Callable 経由） | 2026-10-20／11-22 | H:648／E §C21 | 守れている：firestore.rules 末尾 catch-all／scripts/test-rules-catchall.mjs | ○ |

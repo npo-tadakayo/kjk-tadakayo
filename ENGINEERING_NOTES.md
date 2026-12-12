@@ -965,6 +965,15 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - `_belowStandardLog` は Functions だけが書き、管理者だけが読む（`firestore.rules`）。`_notifyLog` と違い自動削除（`data-purge.js`）の対象にしない（値引きの判断の記録のため）
 - テスト: `scripts/test-below-standard-emu.mjs`（エミュレータ・47件）／ルールは `test-rules-catchall.mjs`
 
+**2026-12-12 役割（ロール）の判定を1か所に（CRM改良 2-1d・ズレ一覧 M10・R6・R9・R10）**
+- 画面の判定の正本は `admin/js/role-rules.js`（純粋関数・import なし）。`ROLE`（5つのロールの名前）・`roleOf`・`hasRole`（人の種類を見る。有効かは見ない）・`isActiveUser`・`roleAllows(user, allow)`（"viewer"／"editor"／"admin"／"warehouse"）・別名 `isAdmin`・`canEdit`・`canUseWarehouse`・`roleInfoOf`（`getMyRole` が使う）。`role.js` はこれを取り込み、画面向けに同じ名前で出し直す。画面のコードではロールの文字列を直接比べない
+- Functions は CommonJS で画面の ESM を読めないため、同じ判定を `functions/accept-flow.js` の `roleAllows` にも持つ（判定が2か所にある。ずれないことはテストで確かめる）。`scripts/test-role-rules.mjs` が、画面とサーバーの `roleAllows`、倉庫の `canUseLocation` のロールの部分が全組み合わせ（ロール12通り×active 6通り×指定6通り）で同じ答えになることを確かめる。ルールとは `test-rules.mjs`（エミュレータ）で代表の組み合わせを見る
+- R6: 画面の有効は `active === true` のときだけ（以前は項目が無ければ有効＝ルールと食い違い）。無効の人には「このアカウントは停止されています」を出す。本番の users は77人全員に active がある（12/12 実測）
+- R9: `notifyShipment` は独自の判定をやめ `requireStaff(request, { allow: "editor" })`。`rejectTrainee` は使う所が無くなったので外した。R10: `functions/analytics.js` の `collectAnalyticsNow` のコメントを実装（管理者だけ）に合わせた（コードは変えていない）
+- `case-detail.js` の「統合」ボタン（`canMerge`）は「管理者かスタッフ」→ `canEdit`（閲覧のみでない人）。本番のロールでは同じ答え（ロールが5つ以外の人だけ、ルールの isEditor に合わせて通るようになる）
+- 残り: 人を選ぶ候補の絞り込み7件（`badges.js`・`learning-core.js`・`learning.js`・`supply.js`・`support-checklist.js`・`trainer-rules.js` 2件）は 2-4 で人を選ぶ部品にまとめるときに直す。`sidebar.js` の3件は module でない古い形式で import できない（メニューの出し分けだけ。画面に入れるかは `gateRole`）。どちらも guard-ledger `role-literal-count`（上限10。比較・配列・`.includes` を行で数える）で見張る。ロール未設定の人の扱いが rules だけ違う件は ズレ一覧 N8（本番0人）
+- 出すもの: Hosting admin（`js/role-rules.js` 新規＋置き換えた画面）＋ Functions `notifyShipment`（名指し）。rules は変えていない
+
 
 ## §C16 マニュアルに「よくある質問（伴走支援）」の節（2026-11-15・ブランチ `feat/support-faq`）
 

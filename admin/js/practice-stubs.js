@@ -26,6 +26,7 @@ import * as PM from "/js/pm-discount.js";
 import { supportFeeItemName, SUPPORT_FEE_LABEL } from "/js/support-fee-names.js"; // 伴走支援費の行の品名（本番と同じ・2026-11-15）
 import { orderOnWarehouseDone } from "/js/order-ship-rules.js"; // 倉庫の発送完了での受注の扱い（本物の warehouseComplete と同じ・2026-11-15）
 import { getProdFirestore } from "/js/fs.js";
+import { isAdmin as isAdminRole } from "/js/role-rules.js"; // ロールの判定の正本（2026-12-12 2-1d）
 import { accountingReportDestOf, ACCOUNTING_MONTHLY_NOTE } from "/js/supply-rules.js"; // 経理への報告先の判定（出荷の画面と同じ・2026-11-30）
 
 function db() { return getFirestore(getApp()); } // 練習モード中なので練習DB
@@ -88,7 +89,7 @@ async function practiceAdmin() {
   let user = null;
   try { const snap = await getDoc(doc(getProdFirestore(getApp()), "users", u.email)); user = snap.exists() ? snap.data() : null; }
   catch (_) { user = null; }
-  if (!user || user.active !== true || user.role !== "admin") {
+  if (!isAdminRole(user)) {
     const e = new Error("この操作は管理者だけができます"); e.code = "permission-denied"; throw e;
   }
   return { ...u, name: user.name || u.name };

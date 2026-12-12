@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
-import { seed, USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT } from "./seed.mjs";
+import { seed, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT } from "./seed.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ADMIN = path.resolve(HERE, "..", "..", "admin");
@@ -595,6 +595,21 @@ async function runRole(browser, roleKey) {
   await ctx.close();
 }
 
+// 停止の人（2026-12-12 2-1d・ズレ一覧 R6）: active が false の人と、active の項目が無い人は、
+// ログインしても案件一覧に入れず「このアカウントは停止されています」を見る（以前は項目が無い人は画面に入れ、データだけ読めなかった）
+async function runStopped(browser) {
+  for (const [key, user] of Object.entries(STOPPED_USERS)) {
+    const ctx = await browser.newContext({ locale: "ja-JP", timezoneId: "Asia/Tokyo" });
+    const page = await ctx.newPage();
+    await check(key, "案件一覧", "「このアカウントは停止されています」が出て、一覧もメニューも出ない", async () => {
+      await login(ctx, page, user);
+      await waitText(page, "body", ["このアカウントは停止されています", user.email]);
+      assert(await page.locator("table, #nav .nav-item").count() === 0, "一覧の表かメニューが出ている");
+    });
+    await ctx.close();
+  }
+}
+
 const t0 = Date.now();
 let server, browser;
 try {
@@ -615,6 +630,8 @@ try {
     console.log(`== ${role}（${USERS[role].email}）`);
     await runRole(browser, role);
   }
+  console.log("== 停止の人（active が false・項目なし）");
+  await runStopped(browser);
 } catch (e) {
   record("-", "準備", "テストの準備", false, e.message);
 } finally {

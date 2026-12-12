@@ -180,7 +180,8 @@ t(() => {
   // 画面がこの判定を使っている
   const js = readFileSync(new URL("../admin/js/supply.js", import.meta.url), "utf8");
   assert.match(js, /const b = belowStandardCheck\(\{ \.\.\.f, isAdmin: isAdminUser, memo: document\.getElementById\("shipManualMemo"\)\.value, unchanged \}\);/);
-  assert.match(js, /isAdminUser = myRole\.role==="admin";/);
+  assert.match(js, /isAdminUser = isAdmin\(myRole\);/); // 2026-12-12 2-1d: 判定の正本は role-rules.js（role.js 経由）
+  assert.match(js, /import \{ gateRole, applyViewerMode, isAdmin \} from "\/js\/role\.js";/);
 });
 
 // ===== 結線: 画面（supply.js・supply.html）とつながっていること =====

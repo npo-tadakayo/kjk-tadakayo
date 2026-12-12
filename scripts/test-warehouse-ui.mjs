@@ -28,7 +28,7 @@ assert.deepEqual(called, ["warehouseAccept", "warehouseConfirm", "warehouseFixTr
 ok(!/getDocs?\(|collection\(|onSnapshot/.test(js), "倉庫の画面が Firestore を直接読んでいる");
 
 // 権限・共有ロジック
-ok(/ALLOWED_ROLES = \["warehouse", "admin", "staff"\]/.test(js), "許可ロールが違う");
+ok(/if \(!canUseWarehouse\(role\)\)/.test(js) && !/ALLOWED_ROLES/.test(js), "許可ロールの判定が role-rules.js の canUseWarehouse でない（2026-12-12 2-1d。中身は test-role-rules.mjs）");
 ok(/showAccessDenied/.test(js), "拒否画面が無い");
 ok(!/location\.href\s*=\s*["']\/(?!index)/.test(js), "index 以外へ移している");
 ok(/from "\/js\/warehouse-rules\.js"/.test(js), "warehouse-rules を使っていない");
@@ -64,7 +64,7 @@ ok(/sessionStorage\.getItem\(JOB_KEY\)/.test(pj) && /warehouse\.printJob/.test(p
 ok(!/getDocs?\(|collection\(|getDoc\(|doc\(/.test(pj), "印刷ページが Firestore を直接読んでいる");
 ok(/差出人が設定されていません（管理者に連絡してください）/.test(pj) && /差出人が設定されていません（管理者に連絡してください）/.test(js), "差出人なしの案内が無い");
 ok(/window\.print\(\)/.test(pj) && /warehouse-print\.js/.test(ph), "印刷ページの結線が無い");
-ok(/ALLOWED_ROLES = \["warehouse", "admin", "staff"\]/.test(pj), "印刷ページの許可ロールが違う");
+ok(/if \(!canUseWarehouse\(role\)\)/.test(pj) && !/ALLOWED_ROLES/.test(pj), "印刷ページの許可ロールの判定が canUseWarehouse でない（2026-12-12 2-1d）");
 {
   const m = roleSrc.match(/export function isWarehousePath\(path\)\{ return (\/.+\/)\.test\(/);
   ok(m, "isWarehousePath が見つからない");

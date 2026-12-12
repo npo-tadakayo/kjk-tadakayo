@@ -361,10 +361,10 @@ await t("持ち出し: 依頼・受け渡し・差し戻し表示が supply.js /
 await t("倉庫ロール: role.js のゲート・サイドバー・練習モード・ユーザー管理", () => {
   const rd = (f) => readFileSync(fileURLToPath(new URL(`../admin/${f}`, import.meta.url)), "utf8");
   const role = rd("js/role.js"), side = rd("js/sidebar.js"), mode = rd("js/mode.js"), users = rd("js/users.js"), uh = rd("users.html");
-  assert.match(role, /r\.role === "warehouse"/);
+  assert.match(role, /hasRole\(r, ROLE\.WAREHOUSE\)/); // 2026-12-12 2-1d: 判定の正本は role-rules.js
   assert.match(role, /location\.replace\("\/warehouse"\)/);
   // 倉庫のゲートは adminOnly の判定より前（倉庫の人が管理者専用画面で「権限なし」を見ないように）
-  assert.ok(role.indexOf('r.role === "warehouse"') < role.indexOf("opts.adminOnly && r.role"));
+  assert.ok(role.indexOf("hasRole(r, ROLE.WAREHOUSE)") > 0 && role.indexOf("hasRole(r, ROLE.WAREHOUSE)") < role.indexOf("opts.adminOnly && !isAdmin(r)"));
   assert.match(mode, /!isTrainee && !isWarehouse/);
   assert.match(side, /WAREHOUSE_GROUPS/);
   assert.match(side, /\["\/warehouse\.html", "ti-package", "倉庫"\]/);
