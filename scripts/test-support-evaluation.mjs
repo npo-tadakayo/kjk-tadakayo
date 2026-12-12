@@ -34,7 +34,7 @@ assert.match(buildEvaluation(input(), { ...perf, mode: "observe" }, ctx).error, 
 assert.match(buildEvaluation(input(), { ...perf, trainerId: null }, ctx).error, /対象外/);
 
 // --- トレーナー名簿 ---
-const users = [{ _id: "t@x", name: "次田 芳尚" }, { _id: "h@x", name: "蜂須賀　大策" }, { _id: "a@x", name: "山田" }];
+const users = [{ _id: "t@x", name: "次田 芳尚" }, { _id: "h@x", name: "蜂須賀　大策" }, { _id: "a@x", name: "山田", role: "trainee", active: true }];
 assert.deepEqual(trainerIds(users, null).sort(), ["h@x", "t@x"]);
 assert.equal(isTrainer("a@x", users, null), false);
 assert.deepEqual(trainerIds(users, ["a@x"]), ["a@x"]); // 名簿ドキュメント優先

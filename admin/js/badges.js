@@ -1,12 +1,16 @@
 // 伴走支援者バッジ台帳（supportBadges）。付与履歴の一覧・特別裁量での付与・CSV 出力。
 // 判定・検証・CSV は support-evaluation.js（scripts/test-support-evaluation.mjs）。
 // 付与できるのはトレーナーのみ（画面側の制限。firestore.rules は登録スタッフの作成可・訂正削除は管理者のみ）。
+// 付けられる相手は有効な練習生だけ（2026-12-13 決定31・ズレ一覧 P3）。付けたらサーバーがロールをスタッフに変える（決定30・functions/badge-role-watch.js）。
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, getProdFirestore, collection, doc, getDoc, onSnapshot, addDoc, serverTimestamp }
+import { getFirestore, getProdFirestore, collection, doc, getDoc, onSnapshot, addDoc, serverTimestamp, isPracticeMode }
   from "/js/fs.js";
 import { gateRole } from "/js/role.js";
-import { buildGrant, badgeHolders, badgesToCsv, trainerIds, isTrainer } from "/js/support-evaluation.js";
+import { buildGrant, badgeHolders, badgesToCsv, trainerIds, isTrainer, confirmGrantText, roleAfterGrantText, grantErrorText }
+  from "/js/support-evaluation.js";
+import { PURPOSE, peopleChoices } from "/js/people-pick.js";
+import { roleLabel, isActiveUser } from "/js/role-rules.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -29,20 +33,21 @@ function render() {
     <tr>
       <td>${esc(g.grantedDate)}</td>
       <td><strong>${esc(g.userName)}</strong><div style="font-size:12px;color:var(--color-ink-muted)">${esc(g.userId)}</div></td>
+      <td>${esc(roleCell(g.userId))}</td>
       <td>${esc(g.grantedByName)}</td>
       <td>${g.basis === "discretion" ? '<span class="badge badge-4">特別裁量</span>' : '<span class="badge badge-3">評価シート</span>'}</td>
       <td style="font-size:12px">${esc(g.reason)}${g.caseId ? ` <a href="/case-detail.html?id=${encodeURIComponent(g.caseId)}">案件</a>` : ""}</td>
     </tr>`).join("");
 
-  // 付与フォーム: トレーナーだけ。対象は有効ユーザーで未付与の人
+  // 付与フォーム: トレーナーだけ。対象は有効な練習生で未付与の人（決定31。並びは人を選ぶ部品 people-pick.js の BADGE）
+  // 職員の名簿は練習モード中も本番の users なので、ロールで絞れる（練習モードの名簿〔ロールなし〕は評価シートの側）
   const canGrant = isTrainer(me.email, users, rosterIds);
   $("grantBtn").disabled = !canGrant;
   $("grantBtn").title = canGrant ? "" : "付与できるのはトレーナーのみです";
-  const holders = badgeHolders(grants);
-  const cand = users.filter((u) => u.active !== false && !holders.has(u._id))
-    .sort((a, b) => String(a.name || a._id).localeCompare(String(b.name || b._id), "ja"));
+  const cand = peopleChoices(users, PURPOSE.BADGE, { excludeIds: [...badgeHolders(grants)], myId: me.email });
   const keep = $("gUser").value;
-  $("gUser").innerHTML = `<option value="">選んでください</option>` + cand.map((u) => `<option value="${esc(u._id)}">${esc(u.name || u._id)}</option>`).join("");
+  $("gUser").innerHTML = `<option value="">${cand.length ? "選んでください" : "（付けられる練習生はいません）"}</option>`
+    + cand.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
   $("gUser").value = keep;
   refreshBasis();
 }
@@ -64,29 +69,39 @@ async function grant() {
     userId: $("gUser").value, date: $("gDate").value,
     basis: b.startsWith("ev:") ? "evaluation" : b, evaluationId: b.startsWith("ev:") ? b.slice(3) : null,
     reason: $("gReason").value,
-  }, { users, rosterIds, grants, evaluations: evals, actorId: me.email, actor: me.name, now: Date.now() });
+  }, { users, rosterIds, grants, evaluations: evals, actorId: me.email, actor: me.name, now: Date.now(), practice: isPracticeMode() });
   if (r.error) { err.textContent = r.error; err.style.display = "inline"; return; }
-  if (!confirm(`${r.grant.userName}さんに伴走支援者バッジを付与します（認定：${r.grant.grantedByName}／${r.grant.basis === "discretion" ? "特別裁量" : "評価シート"}）。よろしいですか？`)) return;
+  if (!confirm(confirmGrantText(r.grant, { practice: isPracticeMode() }))) return;
   try {
     await addDoc(collection(db, "supportBadges"), { ...r.grant, createdAt: serverTimestamp() });
     $("gReason").value = ""; $("gUser").value = "";
     toast("付与しました");
     showRoleNote(r.grant);
   } catch (e) {
-    err.textContent = "付与に失敗しました（時間をおいて再試行）"; err.style.display = "inline";
+    err.textContent = grantErrorText(e); err.style.display = "inline"; // 理由を出す（ズレ一覧 R7）
     console.error("[badges] grant failed", e);
   }
 }
 
-// 付与した人が練習生ロールのままなら、ロールの変更を案内する（自動では変えない。ロールの変更は管理者の操作のまま・2026-10-24 育成コース）
-// 練習生は本番を見られないので、スタッフにしないと独り立ちしても案件を担当できない。
+// 付与した人が練習生なら、ロールがスタッフに変わることを知らせる（変えるのはサーバー・決定30。練習モードでは変わらない）
 function showRoleNote(g) {
   const el = $("gRoleNote");
-  const u = users.find((x) => x._id === g.userId);
-  if (!u || u.role !== "trainee") { el.style.display = "none"; return; }
-  el.innerHTML = `<i class="ti ti-alert-triangle" aria-hidden="true"></i> ${esc(g.userName)}さんは、ロールが「練習生」のままです。ユーザー管理でロールを「スタッフ」に変えてください（練習生のままでは本番の案件を見られません）。<a href="/users.html">ユーザー管理を開く</a>`;
+  const text = roleAfterGrantText(findUser(g.userId), { practice: isPracticeMode() });
+  if (!text) { el.style.display = "none"; return; }
+  el.innerHTML = `<i class="ti ti-info-circle" aria-hidden="true"></i> ${esc(text)}`;
   el.style.display = "block";
-  toast(`${g.userName}さんのロールは「練習生」のままです。ユーザー管理でロールを「スタッフ」に変えてください。`);
+  toast(text);
+}
+
+// 台帳の「ロール」の列（いまのロール。サーバーが変えたあとはスタッフと出る）
+function findUser(id) {
+  const low = String(id || "").toLowerCase();
+  return users.find((u) => u._id === id) || users.find((u) => String(u._id).toLowerCase() === low) || null;
+}
+function roleCell(id) {
+  const u = findUser(id);
+  if (!u) return "（ユーザー管理にいない）";
+  return isActiveUser(u) ? roleLabel(u) : `${roleLabel(u)}（停止）`;
 }
 
 function downloadCsv() {

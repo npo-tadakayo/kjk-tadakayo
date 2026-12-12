@@ -205,7 +205,7 @@ t("users.js / users.html: 一覧に表示・モーダルで編集・変えたと
   assert.match(js, /SA\.readCheckedAreas\(\$\("uAreas"\),"u-area"\)/);
   assert.match(js, /if\(changed\) Object\.assign\(data, SA\.areasPatch\(areas, serverTimestamp\)\)/);
   assert.match(js, /getProdFirestore\(app\)/); // 練習中でも本番の users
-  assert.match(html, /<th>ロール<\/th><th>伺える地域<\/th>/);
+  assert.match(html, /<th>ロール<\/th><th>独り立ち<\/th><th>伺える地域<\/th>/);
   assert.match(html, /id="uAreas"/);
   // 表の見出しの数と行のセルの数が合っている
   const th = (html.match(/<thead><tr>(.*?)<\/tr><\/thead>/)[1].match(/<th>/g) || []).length;

@@ -22,7 +22,7 @@ import { ref as storageRef, uploadBytes, getDownloadURL, deleteObject }
 import { MODES, buildPerformance, summaryLine, fillPeopleSelect } from "./support-performance.js";
 import { PURPOSE } from "./people-pick.js"; // 人を選ぶ候補の決まり（2026-12-13 2-4a）
 import { ITEMS, GRADES, JUDGEMENTS, judgementLabel, suggestJudgement, buildEvaluation, evaluationId, evaluationEligible,
-  buildGrant, badgeHolders, soloWarning, isTrainer, trainerIds } from "./support-evaluation.js";
+  buildGrant, badgeHolders, soloWarning, isTrainer, trainerIds, confirmGrantText, roleAfterGrantText, grantErrorText } from "./support-evaluation.js";
 import { evaluationLine } from "./learning-core.js";
 import { QUIZZES } from "./learning-quiz.js";
 import { AUTO_SAVE_NOTE, manualSaveNote, saveModeNoteHtml, unsavedSpanHtml, trackUnsaved, shouldRefillForm } from "./save-mode.js";
@@ -795,10 +795,10 @@ export function initSupportChecklist(db, caseId, storage, opts = {}) {
     const holder = grants.find((g) => g.userId === perf.performerId);
     const ev = caseEvals.find((e) => e._id === myEvalId());
     if (holder) {
-      // 練習生ロールのままなら、ロールの変更を案内する（自動では変えない・2026-10-24 育成コース）
+      // 練習生なら、ロールがスタッフに変わることを知らせる（変えるのはサーバー・2026-12-13 決定30。練習モードでは変わらない）
       const u = users().find((x) => x._id === holder.userId);
-      const roleNote = u && u.role === "trainee"
-        ? `<div style="margin-top:6px;color:var(--color-danger)">${escapeHtml(holder.userName)}さんのロールは「練習生」のままです。ユーザー管理でロールを「スタッフ」に変えてください。</div>` : "";
+      const noteText = roleAfterGrantText(u, { practice: isPracticeMode() });
+      const roleNote = noteText ? `<div style="margin-top:6px;color:var(--color-ink-muted)">${escapeHtml(noteText)}</div>` : "";
       el.innerHTML = `<strong>伴走支援者バッジ：付与済み</strong>（${escapeHtml(holder.grantedDate)}／認定：${escapeHtml(holder.grantedByName)}／${holder.basis === "discretion" ? "特別裁量" : "評価シート"}）${roleNote}`;
     } else if (ev && ev.judgement === "independent") {
       el.innerHTML = isTrainer(actorId(), users(), rosterIds)
@@ -895,13 +895,14 @@ export function initSupportChecklist(db, caseId, storage, opts = {}) {
     const msg = $("sc-badge-msg");
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); // JST の今日
     const r = buildGrant({ userId: perf.performerId, date: today, basis: "evaluation", evaluationId: myEvalId() },
-      { users: users(), rosterIds, grants, evaluations: caseEvals, actorId: actorId(), actor: opts.getActor ? opts.getActor() : "", now: Date.now() });
+      { users: users(), rosterIds, grants, evaluations: caseEvals, actorId: actorId(), actor: opts.getActor ? opts.getActor() : "", now: Date.now(),
+        practice: isPracticeMode() }); // 練習モードの名簿はロールを持たないので、練習生かどうかは見ない（決定31）
     if (r.error) { if (msg) msg.textContent = r.error; return; }
-    if (!confirm(`${r.grant.userName}さんに伴走支援者バッジを付与します（認定：${r.grant.grantedByName}）。よろしいですか？`)) return;
+    if (!confirm(confirmGrantText(r.grant, { practice: isPracticeMode() }))) return;
     try {
       await addDoc(collection(db, "supportBadges"), { ...r.grant, createdAt: serverTimestamp() });
     } catch (e) {
-      if (msg) msg.textContent = "付与に失敗しました（時間をおいて再試行）";
+      if (msg) msg.textContent = grantErrorText(e); // 理由を出す（ズレ一覧 R7）
       console.error("[supportChecklist] badge grant failed", e);
     }
   }

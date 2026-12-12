@@ -778,6 +778,64 @@ async function runPartnerBrief(browser) {
   await ctx.close();
 }
 
+// 独り立ちバッジ（2026-12-13 2-4b・決定30・31・ズレ一覧 P3・P5・P6・R7）: 管理者（トレーナー名簿にいる）がバッジ台帳を開く。
+// 付ける相手の候補は有効な練習生だけ。台帳にロールの列。付けるときの確認と、付けたあとの文言に「スタッフに変わる」が出る。
+// ユーザー管理: 新しく作る人の既定は練習生、いまの人はいまのロール。一覧に「独り立ち」の列があり、付けた人は「済」。
+// （UI テストのエミュレータでは Functions は動かないので、ロールが実際に変わることは scripts/test-badge-role-emu.mjs で見る）
+async function runBadgeFlow(browser) {
+  const role = "admin", S = "独り立ちバッジ";
+  const ctx = await browser.newContext({ locale: "ja-JP", timezoneId: "Asia/Tokyo" });
+  const page = await ctx.newPage();
+  const errs = [], dialogs = [];
+  page.on("pageerror", (e) => errs.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error") errs.push(`console.error: ${m.text()}`); });
+  page.on("dialog", (d) => { dialogs.push(d.message()); d.accept().catch(() => {}); });
+  let opened = false;
+  await check(role, S, "管理者がログインしてバッジ台帳を開ける", async () => {
+    await login(ctx, page, USERS.admin);
+    await page.goto(`${BASE}/badges.html?emu=1`);
+    await page.locator(`#gUser option[value="${USERS.trainee.email}"]`).waitFor({ state: "attached", timeout: WAIT });
+    opened = true;
+  });
+  if (!opened) { await ctx.close(); return; }
+  await check(role, S, "付ける相手の候補は有効な練習生だけ（スタッフ・管理者・閲覧のみ・停止中は出ない）", async () => {
+    const vals = await page.$$eval("#gUser option", (os) => os.map((o) => o.value).filter(Boolean));
+    assert(vals.length === 1 && vals[0] === USERS.trainee.email, `候補: ${vals.join(",")}`);
+  });
+  await check(role, S, "台帳の表に「ロール」の列がある", async () => {
+    const th = await page.$$eval("#main table thead th", (a) => a.map((x) => x.textContent.trim()));
+    assert(th.includes("ロール"), `見出し: ${th.join(",")}`);
+  });
+  await check(role, S, "付けるときの確認と付けたあとの文言に「スタッフに変わる」が出る", async () => {
+    await page.selectOption("#gUser", USERS.trainee.email);
+    await page.selectOption("#gBasis", "discretion");
+    await page.fill("#gReason", "UIテスト");
+    await page.click("#grantBtn");
+    await page.locator("#gRoleNote").waitFor({ state: "visible", timeout: WAIT });
+    assert(dialogs.some((m) => m.includes(USERS.trainee.name) && m.includes("スタッフに変わります")), `確認: ${dialogs.join(" / ").slice(0, 160)}`);
+    const note = await textOf(page, "#gRoleNote");
+    assert(note.includes("スタッフ"), `付けたあと: ${note.slice(0, 120)}`);
+    await page.waitForFunction((em) => [...document.querySelectorAll("#badgeBody tr")].some((tr) => tr.textContent.includes(em) && tr.textContent.includes("練習生")),
+      USERS.trainee.email, { timeout: WAIT });
+  });
+  await check(role, S, "ユーザー管理: 新しく作る人の既定は練習生・いまの人はいまのロール・「独り立ち」の列に済", async () => {
+    await page.goto(`${BASE}/users.html?emu=1`);
+    await page.locator("#newUserBtn").waitFor({ state: "visible", timeout: WAIT });
+    const th = await page.$$eval("#main table thead th", (a) => a.map((x) => x.textContent.trim()));
+    assert(th.includes("独り立ち"), `見出し: ${th.join(",")}`);
+    await page.click("#newUserBtn");
+    assert((await page.inputValue("#uRole")) === "trainee", `新規の既定: ${await page.inputValue("#uRole")}`);
+    await page.click("#cancelUserBtn");
+    await page.locator(`.edit-u[data-email="${USERS.staff.email}"]`).click({ timeout: WAIT });
+    assert((await page.inputValue("#uRole")) === "staff", `スタッフの編集: ${await page.inputValue("#uRole")}`);
+    await page.click("#cancelUserBtn");
+    await page.waitForFunction((em) => [...document.querySelectorAll("#usersBody tr")].some((tr) => tr.textContent.includes(em) && tr.textContent.includes("済")),
+      USERS.trainee.email, { timeout: WAIT });
+  });
+  await check(role, S, "ページのエラー（pageerror・console.error）が0件", () => assert(errs.length === 0, errs.join(" / ").slice(0, 160)));
+  await ctx.close();
+}
+
 // 設定を読めなかったとき（2026-12-12 2-3・ズレ一覧 M6・決定29）: 設定の読み込みの部品（settings-load.js）を、
 // いつも「読めなかった」を返すものに差し替えて、出荷・請求／料金・送料設定／請求書の印刷を開く（管理者）。
 // 帯で知らせ、出荷・発注を作る操作は止まり、一覧は見られる。料金・送料設定は保存できない。請求書は出ない
@@ -866,6 +924,8 @@ try {
     await runPartnerBrief(browser);
     console.log("== 設定を読めないとき（管理者・2-3）");
     await runSettingsFailed(browser);
+    console.log("== 独り立ちバッジ（管理者・2-4b）"); // バッジを1件書くので最後に回す
+    await runBadgeFlow(browser);
   }
 } catch (e) {
   record("-", "準備", "テストの準備", false, e.message);
