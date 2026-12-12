@@ -9,7 +9,7 @@
 #      まだ直していないズレは scripts/ledger-known-gaps.json に載せてあり、それ以外が崩れたら赤になる。
 #      ズレを直したら、同じ PR で known-gaps から外す（外し忘れも赤になる）。
 #
-# 2つ目のジョブ emulator で、エミュレータが要るテスト（17本・Java が要る）を動かす。
+# 2つ目のジョブ emulator で、エミュレータが要るテスト（18本〔2026-12-12 test-below-standard-emu を追加〕・Java が要る）を動かす。
 #   部品の版はすべて固定（firebase-tools・scripts/emu-run/package-lock.json・functions/package-lock.json）。
 # 3つ目のジョブ ui で、主要3画面（案件一覧・案件詳細・出荷/請求）を4ロールで実際のブラウザで操作する（scripts/ui/README.md）。
 #   プロジェクトIDは demo- で始まるものだけ（test-all.sh が使う demo-kjk など）。本番には繋がない。
@@ -76,7 +76,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/kjk-emu-run"
           cp scripts/emu-run/package.json scripts/emu-run/package-lock.json "$RUNNER_TEMP/kjk-emu-run/"
           (cd "$RUNNER_TEMP/kjk-emu-run" && npm ci --no-audit --no-fund)
-      - name: エミュレータの要るテスト（17本）
+      - name: エミュレータの要るテスト（scripts/test-all.sh の EMU_TESTS）
         env:
           EMU_RUN_DIR: ${{ runner.temp }}/kjk-emu-run
         run: bash scripts/test-all.sh --emu-only

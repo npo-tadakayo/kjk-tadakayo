@@ -958,6 +958,13 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - 倉庫の発送完了（`warehouseComplete`・練習の `whMarkShipped`）は `orderOnWarehouseDone`（`admin/js/order-ship-rules.js`＝正本、`functions/order-ship-rules.mjs`＝同一コピー）で受注を見る。受付済・受注確定だけ「出荷済」に。キャンセル済みは受注を書き換えず、発送の完了は止めず、出荷に `partnerOrderNote`「受注がキャンセル済みのため受注の状態は変えていません」を残す（Functions はログにも）
 - 独立レビューの直し（同じブランチの2本目）: 中-1 出荷一覧の行・受注一覧の行に「⚠ 受注がキャンセル済みのまま発送されました。受注の状態を確認してください」（`canceledOrderShipWarn`。出荷の印は残し、警告は受注が**いま** canceled のときだけ）。請求済にする（受注を読み直す）・請求書の印刷とメール（`confirmInvoiceCanceledOrder`）で確認を1つ ／ 低-4 直す前の承諾書の出力は `scripts/fixtures/order-consent-quotes-before-pm.json` に固定（git の履歴に頼らない）／ 低-5 読み込みの版は `?v=20261115b`
 
+**2026-12-12 標準額より安い任意の伴走支援費の見張り（決定19・ズレ一覧 R3・CRM改良 2-1b）** — 上の「限界」のうち「安い任意の行を直接書く」を、止めずに見張る
+- Functions `onShipmentBelowStandard`（`onDocumentWrittenWithAuthContext`・`shipments/{shipId}`・(default) だけ・`fn-batch-sa`）。本体は `functions/below-standard-watch.js`。判定は画面と同じ `belowStandardCheck`（`functions/manual-support-fee.mjs`＝正本 `admin/js/manual-support-fee.js` のバイト単位のコピー・`check-shared-sync.sh`。そのため正本は `support-fee-names.js` を import せず品名を写す）
+- 管理者以外（Auth の uid → メール → `users.role`）が任意の行を標準額より安く保存したら、`_belowStandardLog/<出荷ID>_<金額>` を create（いつ・だれ・出荷のID/番号・案件番号・入力額・標準額・先方購入費・カードリーダー代・区分・メモ・通知の結果）し、作れたときだけ PM（空・停止なら CRM 通知）へ Chat。同じ出荷・同じ金額は1回。Functions（service_account）・system・管理者・前から同じ額（unchanged）・標準額以上・区分なしは何もしない。止めない・状態も足さない
+- 標準額の材料は出荷の文書から: 区分＝`subsidyCategory`（無ければ案件の `subsidyCategory`＝画面の助成区分の初期値と同じ）・上限と品番＝`estimate-pricing.js`・カードリーダー代＝その行以外の明細（`readerCostOf`）・先方購入費＝行の `priorBuyerReaderCost`。appConfig は使わない
+- `_belowStandardLog` は Functions だけが書き、管理者だけが読む（`firestore.rules`）。`_notifyLog` と違い自動削除（`data-purge.js`）の対象にしない（値引きの判断の記録のため）
+- テスト: `scripts/test-below-standard-emu.mjs`（エミュレータ・47件）／ルールは `test-rules-catchall.mjs`
+
 
 ## §C16 マニュアルに「よくある質問（伴走支援）」の節（2026-11-15・ブランチ `feat/support-faq`）
 

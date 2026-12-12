@@ -4988,3 +4988,21 @@ exports.purgeExpiredData = onSchedule(
     if (out.results.some((r) => r.error)) console.error("purgeExpiredData: 一部のコレクションで失敗しました", JSON.stringify(out.results.filter((r) => r.error)));
   }
 );
+
+// ===== 標準額より安い伴走支援費の出荷の見張り（2026-12-12 決定19・ズレ一覧 R3・CRM改良 2-1b）=====
+// 止めない（画面の belowStandardCheck が今まで通り止める）。「確認待ち」の状態も足さない。
+// 管理者以外の職員が任意の伴走支援費の行を標準額より安くして保存したら、_belowStandardLog に記録し、管理者に Chat で知らせる
+// （PM の投稿先。空・停止なら CRM 通知の投稿先＝dailyAuthDomainCheck と同じ。同じ出荷・同じ金額なら1回）。
+// 本体と判定は functions/below-standard-watch.js（判定は manual-support-fee.mjs＝正本 admin/js/manual-support-fee.js のコピー）。
+// 書いた人が分かる onDocumentWrittenWithAuthContext。Functions（Admin SDK）自身・管理者の書き込みは見ない。
+// 書いた人のメールは Auth の uid から引く（fn-batch-sa に roles/firebaseauth.viewer が要る＝dailyAuthDomainCheck と同じ権限）。
+// 本番の (default) データベースだけ（練習DB の出荷では動かない）。⚠️ region は onCaseAssigned の注記と同じく Firestore のロケーションに合わせる。
+const { onDocumentWrittenWithAuthContext } = require("firebase-functions/v2/firestore");
+const BelowStandardWatch = require("./below-standard-watch")({
+  db, admin, getWebhook, postChatText, fmtNum, maskUrl,
+  authEmailOf: async (uid) => (await admin.auth().getUser(uid)).email || "",
+});
+exports.onShipmentBelowStandard = onDocumentWrittenWithAuthContext(
+  { document: "shipments/{shipId}", database: "(default)", region: "asia-northeast1", secrets: [CHAT_WEBHOOK_URL], serviceAccount: SA_BATCH },
+  (event) => BelowStandardWatch.handleShipmentWrite(event)
+);

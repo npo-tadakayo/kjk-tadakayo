@@ -10,6 +10,8 @@
 //   ・閲覧のみ（viewer）・未登録は従来どおり
 //   ・2026-12-12 2-1a: 案件の削除は管理者だけ（決定3）／商品・認定パートナーの書き込みは管理者だけ。
 //     スタッフは商品の在庫の数・認定パートナーの発注案内の記録だけ（決定15）／商品を読めるのは登録職員と有効な認定パートナーだけ（決定16）
+//   ・2026-12-12 2-1b: 承諾書のスイッチがオンのとき、受注前の案件を受注確定より先へ進める状態の変更は管理者だけ（決定3・R2）／
+//     標準額より安い出荷の記録 _belowStandardLog は Functions だけが書き、管理者だけが読む（決定19・R3）
 //
 // 実行手順（依存はリポジトリに入れない。本番に繋がらない demo- プロジェクトIDで動かす）
 //   mkdir -p <作業用>/rules-test && cd <作業用>/rules-test && npm init -y && npm i @firebase/rules-unit-testing firebase
@@ -243,6 +245,112 @@ await t("admin は登録・編集・停止・削除ができる", async () => {
 });
 await t("staff は認定パートナーを読める（今まで通り）", () => yes(getDocs(collection(as(STAFF), "partners"))));
 await t("認定パートナーは自分の登録を読める（今まで通り）", () => yes(getDoc(doc(as(PARTNER), "partners", PARTNER))));
+
+// =====================================================================
+// 2026-12-12 CRM改良 2-1b: 承諾書での受注の状態変更をデータ側のルールでも止める（決定3・ズレ一覧 R2）
+//   スイッチ appConfig/settings.orderByConsent がオンのとき、受注前（1・2、または有効な受注の無い 4・13）の案件の status を
+//   3,5〜12 へ変える update は管理者だけ。判定は admin/js/order-consent.js（statusChangeGuard）と同じ
+// 2026-12-12 決定19・ズレ一覧 R3: 標準額より安い出荷の記録 _belowStandardLog は Functions だけが書く・管理者だけが読む
+// =====================================================================
+const g = {
+  s1: { status: 1 }, s2: { status: 2 }, s4: { status: 4 }, s13: { status: 13 },
+  s4o: { status: 4, orderedAt: new Date("2026-11-01T00:00:00Z") },          // 有効な受注あり（受注日）
+  s4t: { status: 4, orderConsentToken: "tok-consent-1" },                      // 有効な受注あり（発注の承諾書）
+  s4r: { status: 4, orderConsentToken: "tok-consent-2", shipCancelRevert: { soNumber: "SH-1" } }, // 出荷キャンセルで戻した＝無効
+  s13o: { status: 13, orderedAt: new Date("2026-11-01T00:00:00Z") },
+  s3: { status: 3 }, s7: { status: 7 }, sNone: { officeName: "状態なし" },     // 状態の無い案件は 1 と読む（画面の Number(from) || 1）
+};
+const resetGate = async () => env.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  for (const [id, d] of Object.entries(g)) await setDoc(doc(db, "cases", `og-${id}`), d);
+});
+const setOrderSwitch = (on) => env.withSecurityRulesDisabled((ctx) =>
+  (on === null ? deleteDoc(doc(ctx.firestore(), "appConfig", "settings")) : setDoc(doc(ctx.firestore(), "appConfig", "settings"), { orderByConsent: on }, { merge: true })));
+const mv = (who, id, status, extra = {}) => updateDoc(doc(as(who), "cases", `og-${id}`), { status, updatedAt: serverTimestamp(), ...extra });
+
+console.log("2-1b 受注前の案件の状態の変更（スイッチ オン・決定3・R2）");
+await setOrderSwitch(true);
+await resetGate();
+await t("staff は 1→3 に変えられない", () => no(mv(STAFF, "s1", 3)));
+await t("staff は 2→5 に変えられない", () => no(mv(STAFF, "s2", 5)));
+await t("staff は 1→12 に変えられない（受注確定を飛ばしても抜けられない）", () => no(mv(STAFF, "s1", 12)));
+await t("staff は 4（有効な受注なし）→3 に変えられない", () => no(mv(STAFF, "s4", 3)));
+await t("staff は 13（有効な受注なし）→6 に変えられない", () => no(mv(STAFF, "s13", 6)));
+await t("staff は 4（出荷キャンセルで戻した承諾書だけ）→3 に変えられない", () => no(mv(STAFF, "s4r", 3)));
+await t("staff は状態の無い案件（1 と読む）→3 に変えられない", () => no(mv(STAFF, "sNone", 3)));
+await t("staff は 2→3 に、受注日を同じ書き込みで足しても変えられない（書き込む前の案件で判定）", () =>
+  no(mv(STAFF, "s2", 3, { orderedAt: serverTimestamp() })));
+await t("staff は文字の状態（\"5\"）でも 1→5 に変えられない", () => no(mv(STAFF, "s1", "5")));
+await t("admin は 1→3 に変えられる", () => yes(mv(ADMIN, "s1", 3)));
+await t("admin は 2→5 に変えられる", () => yes(mv(ADMIN, "s2", 5)));
+await t("admin は 4（有効な受注なし）→3 に変えられる", () => yes(mv(ADMIN, "s4", 3)));
+await resetGate();
+await t("staff は 4（受注日あり）→5 に変えられる", () => yes(mv(STAFF, "s4o", 5)));
+await t("staff は 4（発注の承諾書あり）→3 に変えられる", () => yes(mv(STAFF, "s4t", 3)));
+await t("staff は 13（受注日あり）→8 に変えられる", () => yes(mv(STAFF, "s13o", 8)));
+await t("staff は受注後（3→5・7→8）は今まで通り変えられる", async () => { await yes(mv(STAFF, "s3", 5)); await yes(mv(STAFF, "s7", 8)); });
+await t("staff は受注前のまま 1→2・2→4（失注）に変えられる", async () => {
+  await yes(mv(STAFF, "s1", 2)); await yes(mv(STAFF, "s2", 4, { lostReason: "other" }));
+});
+await resetGate();
+await t("staff は 2→13（完了）に変えられる（行き先が対象外）", () => yes(mv(STAFF, "s2", 13)));
+await t("staff は status を変えない update（担当・訪問日・updatedAt）を今まで通りできる", async () => {
+  await yes(updateDoc(doc(as(STAFF), "cases", "og-s1"), { assignedUserId: STAFF, visitDate: "2026-12-20", updatedAt: serverTimestamp() }));
+  await yes(updateDoc(doc(as(STAFF), "cases", "og-s4"), { updatedAt: serverTimestamp() }));
+});
+await t("staff は status を同じ値で書き直す update を今まで通りできる", () => yes(mv(STAFF, "s1", 1)));
+await t("staff は出荷のキャンセルで 3→2 に戻せる（受注日を外す・shipCancelRevert を書く）", () =>
+  yes(mv(STAFF, "s3", 2, { orderedAt: null, shipmentId: null, orderedVia: null, shipCancelRevert: { soNumber: "SH-9" } })));
+await t("viewer は 1→2 にも変えられない（今まで通り）", () => no(mv(VIEWER, "s1", 2)));
+await t("trainee・warehouse は変えられない（今まで通り）", async () => { await no(mv(TRAINEE, "s1", 3)); await no(mv(WH, "s1", 3)); });
+await t("staff は案件の下のサブコレクションの文書を書き換えられる（今まで通り）", async () => {
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "cases", "og-s1", "notes", "n2"), { a: 1 }));
+  await yes(updateDoc(doc(as(STAFF), "cases", "og-s1", "notes", "n2"), { a: 2 }));
+});
+await t("staff は案件を 1（新規）・2（複製）で新しく作れる（今まで通り）", async () => {
+  await yes(setDoc(doc(as(STAFF), "cases", "og-new"), { status: 1 }));
+  await yes(setDoc(doc(as(STAFF), "cases", "og-new2"), { status: 2 }));
+  await yes(setDoc(doc(as(STAFF), "cases", "og-new0"), { officeName: "状態なし" }));
+});
+await t("staff は案件を最初から 3・7（受注確定より先）で作れない（作成からの回り込み）", async () => {
+  await no(setDoc(doc(as(STAFF), "cases", "og-new3"), { status: 3 }));
+  await no(setDoc(doc(as(STAFF), "cases", "og-new7"), { status: "7" }));
+});
+await t("admin は案件を最初から 3 で作れる", () => yes(setDoc(doc(as(ADMIN), "cases", "og-new3a"), { status: 3 })));
+await t("viewer は案件を作れない（今まで通り）", () => no(setDoc(doc(as(VIEWER), "cases", "og-new-v"), { status: 1 })));
+await t("staff は案件の下のサブコレクションに文書を作れる（今まで通り）", () =>
+  yes(setDoc(doc(as(STAFF), "cases", "og-s1", "notes", "n3"), { a: 1 })));
+
+console.log("2-1b スイッチ オフ・設定の文書なし（今まで通り）");
+await setOrderSwitch(false);
+await resetGate();
+await t("スイッチ オフ: staff は 1→3・2→5・4→3 に変えられる", async () => {
+  await yes(mv(STAFF, "s1", 3)); await yes(mv(STAFF, "s2", 5)); await yes(mv(STAFF, "s4", 3));
+});
+await t("スイッチ オフ: staff は案件を最初から 3 で作れる（今まで通り）", () => yes(setDoc(doc(as(STAFF), "cases", "og-off3"), { status: 3 })));
+await setOrderSwitch(null);
+await resetGate();
+await t("設定の文書が無い: staff は 1→3 に変えられる", () => yes(mv(STAFF, "s1", 3)));
+await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "appConfig", "settings"), { orderByConsent: "true" }));
+await resetGate();
+await t("スイッチが文字の \"true\"（true 以外はオフ・画面と同じ）: staff は 1→3 に変えられる", () => yes(mv(STAFF, "s1", 3)));
+
+console.log("2-1b 標準額より安い出荷の記録 _belowStandardLog（決定19・R3）");
+await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "_belowStandardLog", "ship1_10000"), { amount: 10000 }));
+await t("staff は記録を読めない・一覧できない", async () => {
+  await no(getDoc(doc(as(STAFF), "_belowStandardLog", "ship1_10000")));
+  await no(getDocs(collection(as(STAFF), "_belowStandardLog")));
+});
+await t("staff は記録を作れない・書き換えられない・消せない", async () => {
+  await no(setDoc(doc(as(STAFF), "_belowStandardLog", "x"), { amount: 1 }));
+  await no(updateDoc(doc(as(STAFF), "_belowStandardLog", "ship1_10000"), { amount: 1 }));
+  await no(deleteDoc(doc(as(STAFF), "_belowStandardLog", "ship1_10000")));
+});
+await t("admin は記録を読める", () => yes(getDoc(doc(as(ADMIN), "_belowStandardLog", "ship1_10000"))));
+await t("admin でも記録を書き換えられない・消せない（Functions だけ）", async () => {
+  await no(updateDoc(doc(as(ADMIN), "_belowStandardLog", "ship1_10000"), { amount: 1 }));
+  await no(deleteDoc(doc(as(ADMIN), "_belowStandardLog", "ship1_10000")));
+});
 
 await env.cleanup();
 console.log(`合計: ${pass}/${pass + fail} 合格`);

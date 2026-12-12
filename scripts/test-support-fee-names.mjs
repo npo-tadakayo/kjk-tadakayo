@@ -68,7 +68,7 @@ t("写し: 公開ページ（js/order-consent-page.js）の直書きは正本と
 t("写し: PM 値引きの行の名前＝呼び名＋「の値引き」", () => {
   assert.equal(PM_DISCOUNT_NAME, N.SUPPORT_FEE_LABEL + "の値引き");
 });
-t("任意の金額の行の品名の初期値（画面の入力欄の初期値も同じ）", () => {
+t("写し: 任意の金額の行の品名の初期値（manual-support-fee.js は functions へ写すので import せず直書き・2026-12-12）＝正本と同じ（画面の入力欄の初期値も同じ）", () => {
   assert.equal(DEFAULT_MANUAL_NAME, N.SUPPORT_FEE_LABEL);
   assert.match(read("admin/supply.html"), new RegExp(`id="shipManualName" value="${N.SUPPORT_FEE_LABEL.replace(/[()（）]/g, "\\$&")}"`));
 });
