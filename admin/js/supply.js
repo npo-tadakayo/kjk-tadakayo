@@ -24,6 +24,7 @@ import { billsOffice, autoShipFee, returnToShipFee, needsOfficeFeeConfirm, OFFIC
   shipTypeChangeFeeNote, invoiceFeeConfirmText, qtyChangeFeeConfirmText } from "/js/ship-fee-rules.js"; // 事業所向けは送料を請求しない（2026-11-12）
 import { connectionLabel, itemConnection, itemLine, findProduct } from "/js/product-label.js";
 import { PREFECTURES } from "/js/area.js";
+import { sortByName, defaultOrderer, ordererChoices } from "/js/sort-rules.js"; // 並び順の決まり（2026-12-13 2-5a・S2・S3）
 import { matchAssignee, fillAssigneeSelect, bindPrefSelect } from "/js/assignee-filter.js";
 // 出荷の状態・ボタン・在庫の扱いの判定は ship-flow.js が正本（2026-10-21 出荷の二段階化）
 import { SHIP_STATUS_LABEL, SHIP_STATUS_BADGE, shipStatusOf, usesWarehouse, stockDeducted, isLocked,
@@ -97,6 +98,7 @@ let shipments = [];          // 出荷一覧（受注タブの入金状況表示
 let partnerOrdersCache = []; // 受注一覧（出荷の更新時に再描画するため保持）
 // 出荷にひも付く受注（いまの状態・画面が持っている受注一覧から）。無ければ null
 const orderOfShip = (s)=> s && s.partnerOrderId ? (partnerOrdersCache.find(o=>o._id===s.partnerOrderId)||null) : null;
+let myName = "";          // ログインした人の名前（users の name）。発注者の最初の値に使う（2026-12-13 2-5a）
 let isAdminUser = false;     // 管理者（role-rules.js の isAdmin）。伴走支援費の値引き・標準額より下げる任意の金額に使う（2026-11-13）
 let viewerMode = false;      // 閲覧のみ（viewer）。applyViewerMode が文言で拾えないボタンを自前で止めるため
 let shipDeepLinkTried = false; // ?so= の該当行スクロールは最初の描画で1回だけ試す（onSnapshotで何度も再描画されるため）
@@ -106,6 +108,11 @@ function ordererList(){
     : (appSettings.poOrdererName ? [appSettings.poOrdererName] : ["次田 芳尚"]);
 }
 
+// 認定パートナーのプルダウンの選択肢（名前順・2026-12-13 2-5a・S2・D-SORT-02）。出荷の画面の3か所で使う
+function partnerOptionsHtml(){
+  return sortByName(activePartners, p=>p.partnerName||p._id)
+    .map(p=>`<option value="${esc(p._id)}">${esc(p.partnerName||p._id)}</option>`).join("");
+}
 function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
 function today(){return new Date().toLocaleDateString("sv-SE");} // YYYY-MM-DD (local)
 function fmtDate(ts){ if(!ts) return "—"; const d=ts.toDate?ts.toDate():new Date(ts); return d.toLocaleDateString("ja-JP",{year:"2-digit",month:"numeric",day:"numeric"});}
@@ -542,7 +549,7 @@ function openOrder(o){
   // 認定事業者セレクト（直送時は請求先。選ぶと届け先住所を自動入力・手入力修正も可）
   const sel=document.getElementById("orderPartnerSelect");
   sel.innerHTML = '<option value="">（手入力 / 自社で受け取り）</option>'+
-    activePartners.map(p=>`<option value="${esc(p._id)}">${esc(p.partnerName||p._id)}</option>`).join("");
+    partnerOptionsHtml();
   sel.value=(o&&o.dropshipPartnerEmail)||""; sel.onchange=fillOrderShipTo;
   // お届け地域セレクト（送料自動入力）
   const rsel=document.getElementById("orderShipRegion");
@@ -551,9 +558,10 @@ function openOrder(o){
   rsel.value=""; rsel.onchange=applyShipRegion;
   // 発注者セレクト（設定の発注者一覧から選択）
   const osel=document.getElementById("orderOrderer");
-  const olist=ordererList();
+  const olist=ordererChoices(ordererList(), o&&o.ordererName);
   osel.innerHTML=olist.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join("");
-  osel.value=(o&&o.ordererName) || olist[0] || "";
+  // 最初の値は、発注者一覧にいればログインした人・いなければ先頭（2026-12-13 2-5a・S3・D-SORT-02）。直すときは今の値のまま
+  osel.value=(o&&o.ordererName) || defaultOrderer(olist, [myName, currentUser?.displayName]);
   // 編集時は既存の数量を反映
   if(o && Array.isArray(o.items)){ o.items.forEach(it=>{ const inp=document.querySelector(`#orderItems .qty-input[data-sku="${it.sku}"]`); if(inp) inp.value=it.qty; }); }
   // 台数が変わったら送料も見直す（100台以上の送料無料が反映されないままにならないように）
@@ -2080,7 +2088,7 @@ function openShip(existing){
   document.getElementById("shipStockWarn").style.display="none";
   // 請求先プルダウン（有効パートナー）
   document.getElementById("shipPartner").innerHTML = '<option value="">選択してください</option>'+
-    activePartners.map(p=>`<option value="${esc(p._id)}">${esc(p.partnerName||p._id)}</option>`).join("");
+    partnerOptionsHtml();
   initShipFeeControls();
   fillSubsidyPlanSelect();
 
@@ -3530,7 +3538,7 @@ function openShipTypeModal(s){
   document.getElementById("stcType").value=cur;
   document.getElementById("stcReprice").checked=true;
   document.getElementById("stcPartner").innerHTML = '<option value="">選択してください</option>'+
-    activePartners.map(p=>`<option value="${esc(p._id)}">${esc(p.partnerName||p._id)}</option>`).join("");
+    partnerOptionsHtml();
   document.getElementById("stcPartner").value = (cur==="dropship" && s.partnerEmail) ? s.partnerEmail : "";
   renderShipTypePreview();
   document.getElementById("shipTypeModal").classList.add("open");
@@ -4581,6 +4589,7 @@ onAuthStateChanged(auth, async (user)=>{
   if(!myRole) return;
   viewerMode = applyViewerMode(myRole);
   isAdminUser = isAdmin(myRole);
+  myName = myRole.name || "";
   if(viewerMode) lockViewerButtons();
   currentUser=user;
   document.getElementById("userEmail").textContent=user.displayName||user.email;

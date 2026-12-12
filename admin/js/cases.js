@@ -22,6 +22,7 @@ import { serviceTypeBadge, serviceTypeOptionsHtml, planHintText, isServiceType }
 // 進み具合の帯（2026-11-12・CRM改善2 §3.5）。一覧は案件の文書の値だけで出す（出荷・対応記録は読まない）
 import { caseProgress, stageSince, stageDays, staleLevel, resolveStaleConfig, staleFilterMatch,
   progressDotsHtml, progressAriaLabel, statusChangePatch } from "/js/case-progress.js";
+import { sortPrefsNorth, sortCitiesByPref } from "/js/sort-rules.js"; // 並び順の決まり（2026-12-13 2-5a）
 import { orderByConsentOn } from "/js/order-consent.js"; // 「発注（承諾書）」の名前（スイッチがオンのとき）
 
 const app = initializeApp(firebaseConfig);
@@ -258,14 +259,13 @@ function populateAreaFilters() {
 
   const inRegion = (c) => (!region.value || region.value === AREA_NONE)
     ? true : c._area?.region === region.value;
-  const prefs = [...new Set(rows.filter(inRegion).map((c) => c._area?.prefecture).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b, "ja"));
+  // 都道府県は北から・市町村は都道府県の北から順に名前順（2026-12-13 2-5a・S1・S4・D-SORT-01）
+  const prefs = sortPrefsNorth(rows.filter(inRegion).map((c) => c._area?.prefecture));
   fill(pref, prefs, "すべての都道府県", "住所が未登録");
 
   const inPref = (c) => (!pref.value || pref.value === AREA_NONE)
     ? true : c._area?.prefecture === pref.value;
-  const cities = [...new Set(rows.filter(inRegion).filter(inPref).map((c) => c._area?.city).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b, "ja"));
+  const cities = sortCitiesByPref(rows.filter(inRegion).filter(inPref).map((c) => c._area || {}));
   fill(city, cities, "すべての市町村", "住所が未登録");
 }
 

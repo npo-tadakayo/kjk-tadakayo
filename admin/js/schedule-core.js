@@ -5,6 +5,7 @@
 // （端末のタイムゾーンに左右されない）。週は日曜始まり（ケアプー記録の予定カレンダーと同じ）。
 import { matchAssignee } from "./assignee-filter.js";
 import { parseAddress } from "./area.js";
+import { sortPrefsNorth } from "./sort-rules.js"; // 都道府県は北から（2026-12-13 2-5a・S1）
 
 export const VIEWS = ["day", "week", "month"];
 export const DEFAULT_VIEW = "day";
@@ -218,7 +219,7 @@ export function countByAssignee(events) {
 }
 /** 予定に出てくる都道府県（絞り込みの選択肢用） */
 export function prefecturesOf(events) {
-  return [...new Set(events.map((e) => e.prefecture).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ja"));
+  return sortPrefsNorth(events.map((e) => e.prefecture));
 }
 
 // ---------- 表示用の文字列 ----------

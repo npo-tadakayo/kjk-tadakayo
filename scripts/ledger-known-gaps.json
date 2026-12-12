@@ -1,8 +1,4 @@
 {
-  "prefecture-order": {
-    "zure": "S1",
-    "reason": "cases.js と schedule-core.js が都道府県を五十音順で並べている（公式順にする）"
-  },
   "status-labels-single": {
     "zure": "M9",
     "reason": "report.js が STATUS_LABELS を独自に持っている"
