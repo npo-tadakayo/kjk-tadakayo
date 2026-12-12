@@ -14,7 +14,7 @@ for (const [label, M] of [["admin", A], ["functions", Fn]]) {
     assert.deepEqual(Object.keys(M).sort(), [
       "EDITABLE_FIELDS", "TO_RESTORE_FIELDS", "buildAliases", "canRestoreTo", "checkMerge", "dupCandidates", "dupGroupCount", "nameMatchesOffice",
       "normAddr", "normName", "normPhone", "pickRestorable", "resolveKeep", "resolveMergedId", "resolveMergedIdAsync",
-      "validatePatch",
+      "shipmentSyncActivity", "shipmentSyncActivityId", "shipmentSyncPlan", "validatePatch",
     ]);
     assert.deepEqual(M.EDITABLE_FIELDS, ["officeName", "corpName", "address", "phone", "postalCode"]);
   });
@@ -248,5 +248,129 @@ t("dupGroupCount: つながる組の数（鎖・統合済み除外・1件は数�
   // 短い電話・空の値ではつながらない
   assert.equal(M.dupGroupCount([{ id: "1", phone: "123" }, { id: "2", phone: "123" }, { id: "3" }, { id: "4" }]), 0);
 });
+
+
+// ===== 事業所を直したとき、まだ出していない出荷の届け先をどうするか（2-2d・N6・決定26・27） =====
+{
+  const before = { officeName: "旧名事業所", corpName: "旧法人", address: "東京都千代田区1-1-1", postalCode: "100-0001", phone: "03-1111-2222" };
+  const copy = { officeName: "旧名事業所", company: "旧法人", address: "東京都千代田区1-1-1", postal: "100-0001", phone: "03-1111-2222" };
+  const after = { ...before, address: "東京都千代田区2-2-2", phone: "03-3333-4444" };
+  t("shipmentSyncPlan: 下書きで写しの項目は直す（変わった項目だけ）", () => {
+    const r = M.shipmentSyncPlan(before, after, { status: "draft", ...copy });
+    assert.equal(r.action, "update");
+    assert.deepEqual(r.patch, { address: "東京都千代田区2-2-2", phone: "03-3333-4444" });
+    assert.deepEqual(r.changes, [
+      { label: "住所", from: "東京都千代田区1-1-1", to: "東京都千代田区2-2-2" },
+      { label: "電話", from: "03-1111-2222", to: "03-3333-4444" },
+    ]);
+  });
+  t("shipmentSyncPlan: 依頼済みは書かずに知らせる（決定26）", () => {
+    const r = M.shipmentSyncPlan(before, after, { status: "requested", ...copy });
+    assert.equal(r.action, "notify");
+    assert.deepEqual(Object.keys(r.patch), ["address", "phone"]);
+  });
+  t("shipmentSyncPlan: 発送済み以降・取り消し・状態なし（発送済み扱い）は触らない", () => {
+    for (const status of ["shipped", "invoiced", "paid", "canceled", undefined, ""]) {
+      const r = M.shipmentSyncPlan(before, after, { status, ...copy });
+      assert.equal(r.action, "none", String(status));
+      assert.deepEqual(r.patch, {}, String(status));
+    }
+  });
+  t("shipmentSyncPlan: 出荷の値が事業所と違う（別の届け先）項目は触らない", () => {
+    const r = M.shipmentSyncPlan(before, after, { status: "draft", ...copy, address: "神奈川県横浜市9-9-9" });
+    assert.equal(r.action, "update");
+    assert.deepEqual(r.patch, { phone: "03-3333-4444" });
+    const r2 = M.shipmentSyncPlan(before, after, { status: "draft", ...copy, address: "神奈川県横浜市9-9-9", phone: "045-000-0000" });
+    assert.equal(r2.action, "none");
+  });
+  t("shipmentSyncPlan: 全角半角・空白・ハイフンの違いは写しとみなす", () => {
+    const r = M.shipmentSyncPlan(before, after, { status: "draft", ...copy, address: "東京都千代田区１－１－１ ", phone: "0311112222" });
+    // 住所は NFKC で「１－１－１」→「1-1-1」になり、空白を除けば同じ。電話は数字だけで比べる
+    assert.deepEqual(r.patch, { address: "東京都千代田区2-2-2", phone: "03-3333-4444" });
+    const p = M.shipmentSyncPlan(before, { ...before, postalCode: "100-0002" }, { status: "draft", ...copy, postal: "1000001" });
+    assert.deepEqual(p.patch, { postal: "100-0002" });
+  });
+  t("shipmentSyncPlan: 宛名（事業所名・法人名）も写しなら直す（決定27）", () => {
+    const a2 = { ...before, officeName: "新名事業所", corpName: "新法人" };
+    const r = M.shipmentSyncPlan(before, a2, { status: "draft", ...copy, officeName: "旧名　事業所", company: "（旧法人）" });
+    assert.deepEqual(r.patch, { officeName: "新名事業所", company: "新法人" });
+    assert.deepEqual(r.changes.map((c) => c.label), ["事業所名", "法人名"]);
+  });
+  t("shipmentSyncPlan: 出荷の空の項目は埋めない・事業所で空にした項目は消さない", () => {
+    const r = M.shipmentSyncPlan(before, after, { status: "draft", ...copy, address: "", phone: "" });
+    assert.equal(r.action, "none");
+    const cleared = M.shipmentSyncPlan(before, { ...before, phone: "" }, { status: "draft", ...copy });
+    assert.equal(cleared.action, "none");
+    // 直す前の事業所の値が空なら、出荷に値があっても写しではない
+    const r3 = M.shipmentSyncPlan({ ...before, phone: "" }, after, { status: "draft", ...copy });
+    assert.deepEqual(r3.patch, { address: "東京都千代田区2-2-2" });
+  });
+  t("shipmentSyncPlan: 書き方だけの直し・すでに新しい値の出荷は何もしない", () => {
+    const cosmetic = M.shipmentSyncPlan(before, { ...before, address: "東京都千代田区１－１－１" }, { status: "draft", ...copy });
+    assert.equal(cosmetic.action, "none");
+    const done = M.shipmentSyncPlan(before, after, { status: "draft", ...copy, address: "東京都千代田区2-2-2", phone: "03-3333-4444" });
+    assert.equal(done.action, "none");
+  });
+  t("shipmentSyncActivity: 下書きは直した記録・依頼済みは直し方の案内・none は null", () => {
+    const u = M.shipmentSyncActivity("SH-1", M.shipmentSyncPlan(before, after, { status: "draft", ...copy }), "職員A");
+    assert.equal(u.subject, "出荷 SH-1 の届け先を直しました（事業所の変更に合わせて）");
+    assert.match(u.body, /事業所の住所・電話を直したので/);
+    assert.match(u.body, /・住所: 東京都千代田区1-1-1 → 東京都千代田区2-2-2\n・電話: 03-1111-2222 → 03-3333-4444$/);
+    assert.match(u.body, /実行者: 職員A/);
+    const q = M.shipmentSyncActivity("SH-2", M.shipmentSyncPlan(before, after, { status: "requested", ...copy }), "職員A");
+    assert.equal(q.subject, "⚠ 出荷 SH-2 の届け先は直す前のままです（出荷を依頼済み）");
+    assert.match(q.body, /自動では直していません/);
+    assert.match(q.body, /「送付先・数量を直す」で直してから、出荷指示を再送してください/);
+    assert.equal(M.shipmentSyncActivity("SH-3", M.shipmentSyncPlan(before, after, { status: "shipped", ...copy }), "職員A"), null);
+    assert.equal(M.shipmentSyncActivity("SH-3", null, "職員A"), null);
+    assert.match(M.shipmentSyncActivity("", M.shipmentSyncPlan(before, after, { status: "draft", ...copy }), "").subject, /（番号なし）/);
+  });
+  t("shipmentSyncPlan: 郵便番号と住所は1組（片方が別の届け先なら両方触らない）", () => {
+    const moved = { ...before, postalCode: "525-0002", address: "滋賀県草津市B町3-3" };
+    // 郵便番号だけ事業所と同じで、住所は別の届け先 → 郵便番号も直さない
+    const r = M.shipmentSyncPlan(before, moved, { status: "draft", ...copy, address: "東京都千代田区1-1-1 別棟" });
+    assert.equal(r.action, "none");
+    // 住所だけ事業所と同じで、郵便番号は別 → 住所も直さない（電話など組の外は直る）
+    const r2 = M.shipmentSyncPlan(before, { ...moved, phone: "077-000-0000" }, { status: "draft", ...copy, postal: "999-9999" });
+    assert.deepEqual(r2.patch, { phone: "077-000-0000" });
+    // 郵便番号が空の出荷は、住所が写しなら住所だけ直す（空は埋めない）
+    const r3 = M.shipmentSyncPlan(before, moved, { status: "draft", ...copy, postal: "" });
+    assert.deepEqual(r3.patch, { address: "滋賀県草津市B町3-3" });
+  });
+  t("shipmentSyncPlan: 住所のハイフンの仲間（− ‐ ― ー）は同じとみなす", () => {
+    for (const h of ["\u2212", "\u2010", "\u2015", "\u30fc", "\uff0d"]) {
+      const r = M.shipmentSyncPlan(before, after, { status: "draft", ...copy, address: `東京都千代田区1${h}1${h}1` });
+      assert.equal(r.patch.address, "東京都千代田区2-2-2", `ハイフン U+${h.codePointAt(0).toString(16)}`);
+    }
+  });
+  t("shipmentSyncPlan: 請求書・領収証を送った下書きは書かずに知らせる（why=issued）", () => {
+    for (const k of ["invoiceMailedAt", "receiptMailedAt", "receiptIssuedAt"]) {
+      const r = M.shipmentSyncPlan(before, after, { status: "draft", ...copy, [k]: "2026-12-12" });
+      assert.equal(r.action, "notify", k); assert.equal(r.why, "issued", k);
+    }
+    assert.equal(M.shipmentSyncPlan(before, after, { status: "requested", ...copy, invoiceMailedAt: "x" }).why, "requested");
+    assert.equal(M.shipmentSyncPlan(before, after, { status: "draft", ...copy }).why, "");
+    const a = M.shipmentSyncActivity("SH-9", M.shipmentSyncPlan(before, after, { status: "draft", ...copy, invoiceMailedAt: "x" }), "職員A");
+    assert.equal(a.subject, "⚠ 出荷 SH-9 の届け先は直す前のままです（請求書・領収証を送付済み）");
+    assert.match(a.body, /書類を送り直すかどうかも確かめてください/);
+  });
+  t("shipmentSyncActivityId: 同じ編集の呼び直しは同じ ID・別の編集や別の出荷は違う ID", () => {
+    const plan = M.shipmentSyncPlan(before, after, { status: "requested", ...copy });
+    const id = M.shipmentSyncActivityId("ship1", plan, "1700000000000");
+    assert.equal(id, M.shipmentSyncActivityId("ship1", plan, "1700000000000"));
+    assert.match(id, /^shipsync_ship1_[0-9a-z]+$/);
+    assert.notEqual(id, M.shipmentSyncActivityId("ship1", plan, "1700000000001"));
+    assert.notEqual(id, M.shipmentSyncActivityId("ship2", plan, "1700000000000"));
+    assert.notEqual(id, M.shipmentSyncActivityId("ship1", M.shipmentSyncPlan(before, { ...after, phone: "03-9" }, { status: "requested", ...copy }), "1700000000000"));
+    assert.match(M.shipmentSyncActivityId("a/b c", plan, ""), /^shipsync_a_b_c_/); // 文書 ID に使えない文字は _ に
+  });
+  t("shipmentSyncPlan: 引数が欠けても落ちない", () => {
+    for (const args of [[], [null, null, null], [before, null, { status: "draft" }], [null, after, { status: "draft", ...copy }]]) {
+      const r = M.shipmentSyncPlan(...args);
+      assert.equal(r.action, "none");
+      assert.deepEqual(r.changes, []);
+    }
+  });
+}
 
 console.log(`OK test-office-merge: ${n} 件合格`);

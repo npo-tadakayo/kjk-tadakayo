@@ -395,6 +395,86 @@ r = await call("unmergeOffice", STAFF, { fromId: "Z1" });
 const Z1 = await get(off("Z1"));
 check("unmerge with 0 restorable refused, merge records kept", !r.ok && r.code === "failed-precondition" && Z1.mergedInto === "Z2" && Z1.mergeRunId && (await logsOf("Z1", Z1.mergeRunId)).length === 1 && !Z1.opLock, JSON.stringify(r));
 
+// ---------- 13. updateOffice → まだ出していない出荷の届け先（2-2d・N6・決定26・27） ----------
+section("13. updateOffice syncs draft shipments, notifies requested ones");
+{ // 名前がほかの節とぶつからないよう囲む
+const sh = (id) => db.collection("shipments").doc(id);
+const SY1 = { officeName: "出荷元名", corpName: "出荷法人", address: "東京都千代田区1-1-1", postalCode: "100-0001", phone: "03-1111-2222" };
+const SY1copy = { officeName: "出荷元名", company: "出荷法人", address: "東京都千代田区1-1-1", postal: "100-0001", phone: "03-1111-2222" };
+await seedBatch([
+  [off("SY1"), { ...SY1 }],
+  [cs("sy1c"), { officeId: "SY1", officeName: "出荷元名", corpName: "出荷法人", status: 5 }],
+  [cs("sy2c"), { officeId: "SY2", officeName: "出荷元名", corpName: "出荷法人", status: 5 }],
+  [sh("sd1"), { soNumber: "SH-T-0001", status: "draft", caseId: "sy1c", ...SY1copy }],
+  [sh("sd2"), { soNumber: "SH-T-0002", status: "draft", caseId: "sy1c", ...SY1copy, address: "神奈川県横浜市9-9-9" }],
+  [sh("sr1"), { soNumber: "SH-T-0003", status: "requested", caseId: "sy1c", ...SY1copy }],
+  [sh("ss1"), { soNumber: "SH-T-0004", status: "shipped", caseId: "sy1c", ...SY1copy }],
+  [sh("sx1"), { soNumber: "SH-T-0005", status: "draft", caseId: "sy2c", ...SY1copy }],
+  [sh("so1"), { soNumber: "SH-T-0006", status: "draft", officeId: "SY1", caseId: "sygone", ...SY1copy }],
+]);
+r = await call("updateOffice", STAFF, { officeId: "SY1", patch: { address: "東京都千代田区2-2-2", phone: "03-3333-4444", officeName: "出荷元新名" } });
+check("shipment sync: result lists updated drafts and requested to check",
+  r.ok && JSON.stringify([...(r.r.shipmentsUpdated || [])].sort()) === JSON.stringify(["SH-T-0001", "SH-T-0002", "SH-T-0006"])
+  && JSON.stringify(r.r.shipmentsToCheck) === JSON.stringify(["SH-T-0003"]), JSON.stringify(r));
+let d1 = await get(sh("sd1")), d2 = await get(sh("sd2")), q1 = await get(sh("sr1")), p1 = await get(sh("ss1")), x1 = await get(sh("sx1")), o1 = await get(sh("so1"));
+check("draft copy: address・phone・officeName updated, company untouched",
+  d1.address === "東京都千代田区2-2-2" && d1.phone === "03-3333-4444" && d1.officeName === "出荷元新名" && d1.company === "出荷法人" && d1.postal === "100-0001", JSON.stringify(d1));
+check("draft copy: updatedBy is the editor", d1.updatedBy === STAFF && !!d1.updatedAt, JSON.stringify(d1.updatedBy));
+check("draft with other address: address kept, phone・name updated", d2.address === "神奈川県横浜市9-9-9" && d2.phone === "03-3333-4444" && d2.officeName === "出荷元新名", JSON.stringify(d2));
+check("requested: not written", q1.address === "東京都千代田区1-1-1" && q1.phone === "03-1111-2222" && q1.officeName === "出荷元名" && !q1.updatedAt, JSON.stringify(q1));
+check("shipped: not written", p1.address === "東京都千代田区1-1-1" && !p1.updatedAt);
+check("other office's case: not written", x1.address === "東京都千代田区1-1-1" && !x1.updatedAt);
+check("shipment pointing to office directly (officeId): updated", o1.address === "東京都千代田区2-2-2", JSON.stringify(o1));
+check("activities: 1 per updated draft on its case", (await actCount("sy1c", /届け先を直しました/)) === 2 && (await actCount("sygone", /届け先を直しました/)) === 1);
+check("activity: requested shipment notice (1)", (await actCount("sy1c", /SH-T-0003.*直す前のまま/)) === 1);
+const notice = (await db.collection("activities").where("caseId", "==", "sy1c").get()).docs.map((d) => d.data()).find((a) => /SH-T-0003/.test(a.subject || ""));
+check("activity: notice tells how to fix", !!notice && /送付先・数量を直す/.test(notice.body) && /再送/.test(notice.body) && /住所/.test(notice.body), JSON.stringify(notice));
+check("no activity for untouched shipments", (await actCount("sy1c", /SH-T-0004/)) === 0 && (await actCount("sy2c")) === 0);
+// 2回目: 電話だけ。依頼済みの電話は直す前の値（03-1111-2222）のままで、いまの事業所の値（03-3333-4444）の写しではない → 知らせない
+r = await call("updateOffice", STAFF, { officeId: "SY1", patch: { phone: "03-5555-6666" } });
+d1 = await get(sh("sd1"));
+check("second edit: drafts follow again, requested not listed",
+  r.ok && d1.phone === "03-5555-6666" && JSON.stringify(r.r.shipmentsToCheck) === "[]" && (r.r.shipmentsUpdated || []).length === 3, JSON.stringify(r));
+// 書き方だけの編集（そろえると同じ値）は、出荷を読むが書かない・記録も残さない
+r = await call("updateOffice", STAFF, { officeId: "SY1", patch: { address: "東京都千代田区２－２－２" } });
+check("cosmetic edit: no shipment changes", r.ok && (r.r.shipmentsUpdated || []).length === 0 && (r.r.shipmentsToCheck || []).length === 0, JSON.stringify(r));
+}
+
+// 請求書を送った下書き・郵便番号と住所の組・ハイフン違い・呼び直しで知らせが二重にならない・案件が30件を超える
+{
+  const sh = (id) => db.collection("shipments").doc(id);
+  const SY3 = { officeName: "組の事業所", corpName: "組法人", address: "滋賀県大津市A町1−1", postalCode: "520-0001", phone: "077-111-1111", updatedAt: TS.fromMillis(1700000000000) };
+  const cp = { officeName: "組の事業所", company: "組法人", address: "滋賀県大津市A町1-1", postal: "520-0001", phone: "077-111-1111" };
+  const seed = [
+    [off("SY3"), { ...SY3 }],
+    [cs("sy3c"), { officeId: "SY3", officeName: "組の事業所", corpName: "組法人", status: 5 }],
+    [sh("si1"), { soNumber: "SH-T-0101", status: "draft", caseId: "sy3c", ...cp, invoiceMailedAt: "2026-12-10" }],
+    [sh("sg1"), { soNumber: "SH-T-0102", status: "draft", caseId: "sy3c", ...cp, address: "滋賀県大津市A町2-5（別棟）" }],
+    [sh("sh1"), { soNumber: "SH-T-0103", status: "draft", caseId: "sy3c", ...cp }],
+    [sh("sq1"), { soNumber: "SH-T-0104", status: "requested", caseId: "sy3c", ...cp }],
+  ];
+  for (let i = 0; i < 35; i++) seed.push([cs(`sy4c${i}`), { officeId: "SY3", officeName: "組の事業所", corpName: "組法人", status: 2 }]);
+  seed.push([sh("sl1"), { soNumber: "SH-T-0105", status: "draft", caseId: "sy4c34", ...cp }]);
+  await seedBatch(seed);
+  const patch = { postalCode: "525-0002", address: "滋賀県草津市B町3-3" };
+  r = await call("updateOffice", STAFF, { officeId: "SY3", patch });
+  check("group: updated = hyphen-variant draft and the case beyond 30, toCheck = invoiced draft and requested",
+    r.ok && JSON.stringify(r.r.shipmentsUpdated) === JSON.stringify(["SH-T-0103", "SH-T-0105"])
+    && JSON.stringify(r.r.shipmentsToCheck) === JSON.stringify(["SH-T-0101", "SH-T-0104"]), JSON.stringify(r));
+  const i1 = await get(sh("si1")), g1 = await get(sh("sg1")), h1 = await get(sh("sh1")), l1 = await get(sh("sl1"));
+  check("invoiced draft: not written", i1.address === "滋賀県大津市A町1-1" && i1.postal === "520-0001" && !i1.updatedAt, JSON.stringify(i1));
+  check("postal copy but address differs: neither changed", g1.postal === "520-0001" && g1.address === "滋賀県大津市A町2-5（別棟）" && !g1.updatedAt, JSON.stringify(g1));
+  check("hyphen variant (office 1−1 / shipment 1-1): postal and address both updated", h1.postal === "525-0002" && h1.address === "滋賀県草津市B町3-3", JSON.stringify(h1));
+  check("case #35 (second 'in' chunk): updated", l1.address === "滋賀県草津市B町3-3", JSON.stringify(l1));
+  check("invoiced draft: issued notice on the case", (await actCount("sy3c", /SH-T-0101.*請求書・領収証を送付済み/)) === 1);
+  // 事業所を書く前に落ちたつもりで、事業所を直す前の値（updatedAt も同じ）に戻して呼び直す → 知らせは1件のまま
+  await off("SY3").set({ ...SY3 });
+  r = await call("updateOffice", STAFF, { officeId: "SY3", patch });
+  check("retry: requested and invoiced notices not duplicated",
+    r.ok && (await actCount("sy3c", /SH-T-0104.*直す前のまま/)) === 1 && (await actCount("sy3c", /SH-T-0101.*直す前のまま/)) === 1
+    && JSON.stringify(r.r.shipmentsUpdated) === "[]", JSON.stringify(r));
+}
+
 server.close();
 console.log(results.join("\n"));
 console.log(`\n合格 ${pass} / 不合格 ${fail}`);

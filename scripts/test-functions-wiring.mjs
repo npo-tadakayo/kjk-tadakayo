@@ -369,6 +369,12 @@ console.log(`OK: test-functions-wiring ${n} 件`);
   if (!/om\.buildAliases\(/.test(eb)) throw new Error("updateOffice: 旧名を aliases に足していない");
   if (!/lockOffices\(\[officeId\], "update"/.test(eb)) throw new Error("updateOffice: 印を取っていない");
   if (!/const o = datas\[officeId\]/.test(eb)) throw new Error("updateOffice: 印を取った中で読んだ値で案件を直していない");
+  // 2-2d（N6・決定26・27）: 事業所を直したら、まだ出していない出荷の届け先の写しも直す（依頼済みは知らせるだけ）
+  if (!/await syncOfficeShipments\(/.test(eb)) throw new Error("updateOffice: まだ出していない出荷の届け先を直していない（2-2d・N6）");
+  const ssi = src.indexOf("async function syncOfficeShipments");
+  if (ssi < 0 || ssi > src.indexOf("exports.updateOffice = onCall(")) throw new Error("syncOfficeShipments が updateOffice の前に無い");
+  const ss = src.slice(ssi, src.indexOf("exports.updateOffice = onCall("));
+  if (!/om\.shipmentSyncPlan\(/.test(ss) || !/runTransaction/.test(ss)) throw new Error("syncOfficeShipments: shipmentSyncPlan をトランザクションの中で使っていない");
   // findActiveCase は完全一致を先に・無ければ aliases
   const fa = src.slice(src.indexOf("async function findActiveCase"), src.indexOf("async function issueLeadToken"));
   if (!/om\.nameMatchesOffice\(officeName, c\.officeName, office\)/.test(fa)) throw new Error("findActiveCase: aliases で一致を見ていない");

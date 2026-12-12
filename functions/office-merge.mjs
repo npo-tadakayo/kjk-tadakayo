@@ -219,3 +219,87 @@ export function dupGroupCount(offices) {
   for (const s of size.values()) if (s >= 2) groups++;
   return groups;
 }
+
+// ===== 事業所を直したとき、まだ出していない出荷の届け先をどうするか（2026-12-12 CRM改良 2-2d・ズレ N6・決定26・27） =====
+// 出荷の届け先は、申し込みのときの届け先の写し（functions/accept-flow.js shipmentFieldsFromAccept）。
+// 住所の比べ方は normAddr に加えてハイフンの仲間（‐ ‑ ‒ – — ― − ー）を「-」にそろえる
+// （normAddr は重複の候補探しにも使うので変えない。倉庫の一覧 warehouse-sheet.js と同じ考え方）。
+const normAddrShip = (v) => normAddr(v).replace(/[\u2010-\u2015\u2212\u30fc\uff70-]/g, "-");
+// 事業所の項目 → 出荷の項目。group が同じ項目（郵便番号と住所）は1組で扱う
+const SHIP_SYNC_FIELDS = [
+  { office: "officeName", ship: "officeName", label: "事業所名", norm: normName },
+  { office: "corpName", ship: "company", label: "法人名", norm: normName },
+  { office: "postalCode", ship: "postal", label: "郵便番号", norm: normPhone, group: "addr" }, // 数字だけで比べる
+  { office: "address", ship: "address", label: "住所", norm: normAddrShip, group: "addr" },
+  { office: "phone", ship: "phone", label: "電話", norm: normPhone },
+];
+// 請求書・領収証を送った（発行した）印。書類は出荷の届け先から描き直すので、印のある出荷は自動で直さない
+const SHIP_ISSUED_MARKS = ["invoiceMailedAt", "receiptMailedAt", "receiptIssuedAt"];
+// before / after は事業所の直す前・直したあとの値、ship は出荷（status・届け先の5項目・書類の印）。
+// 直すのは「出荷の値が直す前の事業所の値と同じ（＝写し）」で「事業所の値が変わった」項目だけ。
+//   ・出荷の値が事業所と違う項目（申し込みで別の届け先を入れた）は触らない
+//   ・郵便番号と住所は1組: どちらかが事業所と違う出荷は、両方とも触らない（ちぐはぐな宛名を作らない）
+//   ・出荷の空の項目は埋めない。事業所で空にした項目は出荷から消さない
+//   ・書き方だけの直し（そろえると同じ）は直さない
+// 戻り値 { action, why, patch, changes:[{label, from, to}] }
+//   update … 下書き（draft）で書類の印が無い: patch を書く（決定27: 宛名も同じ扱い）
+//   notify … 書かずに知らせる。why = "requested"（依頼済み。倉庫が直す前の出荷指示で準備している・決定26）
+//            ／ "issued"（下書きだが請求書・領収証を送った。発行した書類の宛名は変えない・10/24 の決まり）
+//   none   … 直す項目が無い・発送済み以降・取り消し（状態の無い古い出荷は発送済みとみなす）
+export function shipmentSyncPlan(before, after, ship) {
+  const b = isObj(before) ? before : {}, a = isObj(after) ? after : {}, s = isObj(ship) ? ship : {};
+  const none = { action: "none", why: "", patch: {}, changes: [] };
+  const rows = SHIP_SYNC_FIELDS.map((f) => {
+    const oldV = str(b[f.office]), newV = str(a[f.office]), cur = str(s[f.ship]);
+    const copy = !!cur && !!oldV && f.norm(cur) === f.norm(oldV);
+    return { f, oldV, newV, cur, copy, change: copy && !!newV && f.norm(oldV) !== f.norm(newV) };
+  });
+  // 組の中に「値があるのに写しでない」項目があれば、その組は丸ごと触らない
+  const brokenGroups = new Set(rows.filter((r) => r.f.group && r.cur && !r.copy).map((r) => r.f.group));
+  const patch = {}, changes = [];
+  for (const r of rows) {
+    if (!r.change || (r.f.group && brokenGroups.has(r.f.group))) continue;
+    patch[r.f.ship] = r.newV;
+    changes.push({ label: r.f.label, from: r.cur, to: r.newV });
+  }
+  if (!changes.length) return none;
+  const st = str(s.status) || "shipped";
+  if (st === "requested") return { action: "notify", why: "requested", patch, changes };
+  if (st !== "draft") return none;
+  if (SHIP_ISSUED_MARKS.some((k) => s[k])) return { action: "notify", why: "issued", patch, changes };
+  return { action: "update", why: "", patch, changes };
+}
+// shipmentSyncPlan の結果を案件の対応記録の文面にする（本物の updateOffice と練習モードの代役で同じ文面にするため）。
+// so は出荷番号、who は実行した人の名前。plan.action が none のときは null
+export function shipmentSyncActivity(so, plan, who) {
+  if (!plan || (plan.action !== "update" && plan.action !== "notify")) return null;
+  const no = str(so) || "（番号なし）", by = str(who) || "（不明）";
+  const labels = plan.changes.map((c) => c.label).join("・");
+  const lines = plan.changes.map((c) => `・${c.label}: ${c.from} → ${c.to}`).join("\n");
+  if (plan.action === "update") {
+    return {
+      subject: `出荷 ${no} の届け先を直しました（事業所の変更に合わせて）`,
+      body: `事業所画面で事業所の${labels}を直したので、まだ出荷を依頼していないこの出荷の届け先も同じ値に直しました（実行者: ${by}）。\n${lines}`,
+    };
+  }
+  if (plan.why === "issued") {
+    return {
+      subject: `⚠ 出荷 ${no} の届け先は直す前のままです（請求書・領収証を送付済み）`,
+      body: `事業所画面で事業所の${labels}を直しましたが、この出荷は請求書・領収証を送ったあとなので、届け先（書類の宛名）を自動では直していません。\n`
+        + `届け先を直すときは、出荷・請求の「送付先・数量を直す」で直し、書類を送り直すかどうかも確かめてください（実行者: ${by}）。\n${lines}`,
+    };
+  }
+  return {
+    subject: `⚠ 出荷 ${no} の届け先は直す前のままです（出荷を依頼済み）`,
+    body: `事業所画面で事業所の${labels}を直しましたが、この出荷は出荷を依頼済みのため、届け先を自動では直していません（倉庫が直す前の内容で準備しているおそれがあります）。\n`
+      + `届け先を直すときは、出荷・請求の「送付先・数量を直す」で直してから、出荷指示を再送してください（実行者: ${by}）。\n${lines}`,
+  };
+}
+// 対応記録の文書 ID を決まった形にする（途中で落ちて呼び直したとき、同じ知らせを二重に残さないため）。
+// shipId は出荷の文書 ID、stamp は直す前の事業所の updatedAt（同じ編集の呼び直しなら同じ・別の編集なら違う）
+export function shipmentSyncActivityId(shipId, plan, stamp) {
+  const key = JSON.stringify([str(shipId), str(stamp), plan && plan.action, plan && plan.why, plan ? plan.changes : []]);
+  let h = 5381;
+  for (let i = 0; i < key.length; i++) h = ((h * 33) ^ key.charCodeAt(i)) >>> 0;
+  return `shipsync_${str(shipId).replace(/[^A-Za-z0-9_-]/g, "_")}_${h.toString(36)}`;
+}

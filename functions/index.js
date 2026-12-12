@@ -4047,7 +4047,56 @@ async function unlockOffices(ids, lockId) {
   }
 }
 
-// 入力 { officeId, patch:{officeName?,corpName?,address?,phone?,postalCode?} } → 戻り値 { ok:true, casesUpdated }
+// 事業所を直したとき、まだ出していない出荷の届け先の写しも直す（2026-12-12 CRM改良 2-2d・ズレ N6・決定26・27）。
+// 出荷は officeId をほとんど持たないので、事業所の案件（officeId）から caseId で探し、officeId で直接指す出荷も足す。
+// 判定は office-merge.mjs の shipmentSyncPlan: 下書きは書き換えて対応記録を残す。依頼済みは書かずに対応記録で知らせる
+// （倉庫が直す前の出荷指示で準備しているため。「送付先・数量を直す」で直して再送してもらう）。発送済み以降は触らない。
+// 下書きでも請求書・領収証を送った出荷は書かずに知らせる（発行した書類の宛名は変えない）。郵便番号と住所は1組で扱う。
+// 出荷ごとにトランザクションで読み直して判定する（読んだあとに依頼済みへ進んだ出荷を下書きとして書き換えないため）。
+// 途中で落ちても、もう一度呼べば残りが直る。直した下書きは写しでなくなるので二度目は触らない。知らせの対応記録は
+// 文書 ID を「出荷・直す前の事業所の updatedAt・変更内容」から決める（shipmentSyncActivityId）ので、呼び直しでも1件だけ。
+// 戻り値 { updated:[出荷番号], toCheck:[出荷番号] }（呼び直しのときは、前の呼び出しで直した下書きは数えない）
+async function syncOfficeShipments(om, officeId, before, after, me) {
+  const out = { updated: [], toCheck: [] };
+  const ts = before.updatedAt;
+  const stamp = ts && typeof ts.toMillis === "function" ? String(ts.toMillis()) : String(ts || "");
+  const changed = om.EDITABLE_FIELDS.some((k) => String(before[k] || "").trim() !== String(after[k] || "").trim());
+  if (!changed) return out;
+  const docs = new Map();
+  const caseIds = (await db.collection("cases").where("officeId", "==", officeId).select().get()).docs.map((d) => d.id);
+  for (let i = 0; i < caseIds.length; i += 30) {
+    const s = await db.collection("shipments").where("caseId", "in", caseIds.slice(i, i + 30)).get();
+    s.docs.forEach((d) => docs.set(d.id, d));
+  }
+  (await db.collection("shipments").where("officeId", "==", officeId).get()).docs.forEach((d) => docs.set(d.id, d));
+  for (const d of docs.values()) {
+    if (om.shipmentSyncPlan(before, after, d.data()).action === "none") continue; // 先にふるい分け（ほとんどはここで終わる）
+    const done = await db.runTransaction(async (tx) => {
+      const cur = await tx.get(d.ref);
+      if (!cur.exists) return null;
+      const sd = cur.data(), plan = om.shipmentSyncPlan(before, after, sd);
+      if (plan.action === "none") return null;
+      const actRef = db.collection("activities").doc(om.shipmentSyncActivityId(cur.id, plan, stamp));
+      const already = (await tx.get(actRef)).exists; // 読みは書きより前に
+      const now = admin.firestore.FieldValue.serverTimestamp();
+      if (plan.action === "update") tx.update(d.ref, { ...plan.patch, updatedAt: now, updatedBy: me.email });
+      const t = om.shipmentSyncActivity(sd.soNumber, plan, me.name);
+      if (sd.caseId && !already) {
+        tx.set(actRef, {
+          caseId: sd.caseId, type: "memo", occurredAt: now, userId: me.uid, userName: me.name,
+          subject: t.subject, body: t.body, attachmentUrls: [],
+        });
+      }
+      return { action: plan.action, no: sd.soNumber || cur.id };
+    });
+    if (done) (done.action === "update" ? out.updated : out.toCheck).push(done.no);
+  }
+  out.updated.sort(); out.toCheck.sort();
+  return out;
+}
+
+// 入力 { officeId, patch:{officeName?,corpName?,address?,phone?,postalCode?} }
+// → 戻り値 { ok:true, casesUpdated, shipmentsUpdated:[出荷番号], shipmentsToCheck:[出荷番号] }（出荷は 2-2d・syncOfficeShipments）
 // 事業所名か法人名が変わったら、その事業所の全案件（対象外も含む）の写し（officeName/corpName）を新しい値にする。
 // 旧事業所名は aliases に足す（findActiveCase が旧名の問い合わせを同じ事業所として扱うため）。
 // 作業中の印を取ってから事業所を読み直し、その値（＋patch）で案件を直す。案件を先に直し、事業所を最後に書く
@@ -4103,6 +4152,8 @@ exports.updateOffice = onCall(
         }
         casesUpdated = targets.length;
       }
+      // まだ出していない出荷の届け先の写しも直す（依頼済みは知らせるだけ）。事業所を書く前に行う（途中で落ちても呼び直せば続く）
+      const ships = await syncOfficeShipments(om, officeId, o, { ...o, ...p }, me);
 
       const upd = { ...p, updatedAt: now, updatedBy: me.email };
       if (nameChanged) upd.aliases = om.buildAliases({ aliases: o.aliases, officeName: oldName }, {}, newName);
@@ -4113,7 +4164,7 @@ exports.updateOffice = onCall(
         if (!cur.data().opLock || cur.data().opLock.id !== lockId) throw new HttpsError("aborted", "時間がかかりすぎたため保存を止めました。もう一度お試しください");
         tx.update(ref, { ...upd, opLock: admin.firestore.FieldValue.delete() });
       });
-      return { ok: true, casesUpdated };
+      return { ok: true, casesUpdated, shipmentsUpdated: ships.updated, shipmentsToCheck: ships.toCheck };
     } finally {
       await unlockOffices([officeId], lockId);
     }

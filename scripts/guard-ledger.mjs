@@ -287,6 +287,20 @@ bool("simulator-price-single", "M3", "売上シミュレーター（simulator.js
   return { ok: hits.length === 0, detail: hits.length ? `${hits.length}件` : "0件", hits };
 });
 
+// 決め事: 事業所を直したら、まだ出していない出荷の届け先の写しも直す（下書きは直す・依頼済みは直さず知らせる）。
+//   ズレID: N6（2-2d で直した・決定26・27・D-SHIP-10）
+// 崩れたら: functions/index.js の updateOffice から syncOfficeShipments を呼び、判定は office-merge の shipmentSyncPlan を使う。
+//   練習モードの代役（practice-stubs.js）も同じにする（scripts/test-office-merge-emu.mjs の 13 と test-office-ui.mjs も赤になる）。
+bool("office-ship-sync", "N6", "事業所の編集（updateOffice と練習モードの代役）が、まだ出していない出荷の届け先の写しを shipmentSyncPlan で直している", async () => {
+  const fn = read("functions/index.js"), st = read("admin/js/practice-stubs.js");
+  const i = fn.indexOf("exports.updateOffice = onCall(");
+  const ub = i < 0 ? "" : fn.slice(i, fn.indexOf("\nexports.", i + 10));
+  const sync = fn.slice(Math.max(0, fn.indexOf("async function syncOfficeShipments")), i < 0 ? undefined : i);
+  const okFn = /await syncOfficeShipments\(/.test(ub) && /om\.shipmentSyncPlan\(/.test(sync);
+  const okSt = /await syncOfficeShipmentsPractice\(/.test(st) && /shipmentSyncPlan\(before, after/.test(st);
+  return { ok: okFn && okSt, detail: !okFn ? "updateOffice が出荷の届け先を直していない" : (!okSt ? "練習モードの代役が出荷の届け先を直していない" : ""), hits: [] };
+});
+
 // 決め事: HTMLエスケープ関数は1つに集約（共通ファイルに1つ）。 ズレID: M7
 // 緑にするには: 共通の escHtml を1つ作り、各ファイルの自前定義を import に置き換える（max を下げていく）。
 count("escape-fn-count", "M7", "HTMLエスケープ関数の定義数（admin/js・js）", async () => {
