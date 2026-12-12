@@ -1,12 +1,7 @@
 const { onRequest, onCall, HttpsError } = require("firebase-functions/v2/https");
 
-// 金額の桁区切り。Cloud Functions の実行環境では Number#toLocaleString が桁区切りを付けないことがある（2026-09-14 実測: ロケール指定でも "64000"）。
-// Intl に依存せず正規表現で付ける。
-function fmtNum(n) {
-  const v = Math.round(Number(n) || 0);
-  const sign = v < 0 ? "-" : "";
-  return sign + String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
+// 円の表示は functions/money-format.js（正本 admin/js/money-format.js の写し・2026-12-12 CRM改良 2-2b）。桁区切りは Intl に頼らない。
+const { yen } = require("./money-format");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
@@ -881,7 +876,7 @@ async function createOrUpdateMitsumoriQuote(input, groupMeta) {
     subject: `見積もりを作成（${estNo}・v${version}）`,
     body: `${service ? `サービス種別: ${service.name}（${service.code}）` : "サービス種別: なし（種別の欄が無い古い画面から。プランは画面の指定のまま）"}\n`
       + (planCorrected ? `プラン: 画面の指定（${Pricing.PLANS[sentPlan].label}）ではなく、サービス種別から決めた区分で作りました\n` : "")
-      + `プラン: ${calc.plan.label}\n構成: ${cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ")}${usbConnector ? `（USB ${usbConnector === "C" ? "Type-C" : "Type-A"}）` : ""}\n合計（税込）: ¥${fmtNum(calc.totalIncl)}／自己負担: ¥${fmtNum(calc.selfPay)}${caseTypeNote}${splitNote}${leadSkipNote}`,
+      + `プラン: ${calc.plan.label}\n構成: ${cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ")}${usbConnector ? `（USB ${usbConnector === "C" ? "Type-C" : "Type-A"}）` : ""}\n合計（税込）: ${yen(calc.totalIncl)}／自己負担: ${yen(calc.selfPay)}${caseTypeNote}${splitNote}${leadSkipNote}`,
     attachmentUrls: [],
   });
   if (lead) batch.update(db.collection("leadTokens").doc(lead.id), { usedFor: admin.firestore.FieldValue.arrayUnion("quote") });
@@ -978,7 +973,7 @@ exports.webhookMitsumori = onRequest(
           await notifyChat(
             chatWebhook,
             `${NOTIFY_HEADS.quote}見積もり作成（${created.length}事業所・${body.corpName || ""}）\n`
-            + created.map((r, i) => `・${r.estNo} ${regions[i]}${r.officeName}（${r.serviceType ? `${r.serviceType}・` : ""}${r.calc.plan.label}）¥${fmtNum(r.calc.totalIncl)}${r.legacyNoService ? "　⚠ サービス種別なし（古い画面）" : ""}`).join("\n"),
+            + created.map((r, i) => `・${r.estNo} ${regions[i]}${r.officeName}（${r.serviceType ? `${r.serviceType}・` : ""}${r.calc.plan.label}）${yen(r.calc.totalIncl)}${r.legacyNoService ? "　⚠ サービス種別なし（古い画面）" : ""}`).join("\n"),
             { threadKey: threadKeyFor(created.map((r) => r.caseId), groupId) }
           );
         }
@@ -1035,7 +1030,7 @@ exports.webhookMitsumori = onRequest(
         const regionQ = await officeRegionLabel(r);
         await notifyChat(
           chatWebhook,
-          `${NOTIFY_HEADS.quote}見積もり作成 ${r.estNo}（v${r.version}）${INTENT_LABEL[body.intent] || ""} [案件 #${r.caseNumber}${r.created ? "・新規" : ""}]\n事業所: ${regionQ}${r.officeName} (${body.corpName || ""})\n担当者: ${body.contactName || ""}\nメール: ${email}\n${r.legacyNoService ? "⚠ サービス種別なし（古い画面）。区分が合っているか確かめてください" : `サービス種別: ${r.serviceType}`}\nプラン: ${r.calc.plan.label}\n構成: ${r.crSummary}\n金額: ¥${fmtNum(r.calc.totalIncl)}（自己負担 ¥${fmtNum(r.calc.selfPay)}）`,
+          `${NOTIFY_HEADS.quote}見積もり作成 ${r.estNo}（v${r.version}）${INTENT_LABEL[body.intent] || ""} [案件 #${r.caseNumber}${r.created ? "・新規" : ""}]\n事業所: ${regionQ}${r.officeName} (${body.corpName || ""})\n担当者: ${body.contactName || ""}\nメール: ${email}\n${r.legacyNoService ? "⚠ サービス種別なし（古い画面）。区分が合っているか確かめてください" : `サービス種別: ${r.serviceType}`}\nプラン: ${r.calc.plan.label}\n構成: ${r.crSummary}\n金額: ${yen(r.calc.totalIncl)}（自己負担 ${yen(r.calc.selfPay)}）`,
           { threadKey: caseThreadKey(r.caseId) }
         );
       }
@@ -1074,7 +1069,6 @@ function quoteSavedEmail(q) {
 }
 // orderUrl … 承諾書に同意して発注できるアドレス（quoteOrderLinkForMail の結果）。"" なら今までの文面と一字一句同じ（2026-12-04）
 function quoteMailText(q, { resend = false, orderUrl = "" } = {}) {
-  const yen = (n) => `¥${fmtNum(Number(n || 0))}`;
   const until = q.validUntil?.toDate ? q.validUntil.toDate().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" }) : "";
   const to = [QuoteGuard.oneLine(q.corpName, 100), QuoteGuard.oneLine(q.officeName, 100)].filter(Boolean).join("　");
   const cname = QuoteGuard.oneLine(q.contactName, 60);
@@ -1246,7 +1240,6 @@ exports.sendQuotePdf = onRequest(
           if (!slot.ok) { limitCode = slot.code; mailError = slot.message; }
         }
         if (wantsMail && to && slot && slot.ok) {
-          const yen = (n) => `¥${fmtNum(Number(n || 0))}`;
           try {
             const lines = saves.map(({ q }) =>
               `・${q.estNo}（${QuoteGuard.oneLine(q.officeName, 100)}） 合計 ${yen(q.amounts?.totalIncl)}／自己負担 ${yen(q.amounts?.selfPay)}`).join("\n");
@@ -1430,7 +1423,6 @@ function shipmentNumberPrefix() {
 // consentUrl（2026-11-12 承諾書のサイン＝発注・スイッチがオンで承諾書の記録があるときだけ）を渡すと、件名・書き出しを
 // 「ご発注を承りました」にし、承諾書のアドレスを1行足す（Flow.acceptMailWording）。渡さなければ従来と一字一句同じ。
 function acceptMailText({ q, agreedName, payKey, delivery, preferredDate, consentUrl = "", consentPaper = false }) {
-  const yen = (n) => `¥${fmtNum(Number(n || 0))}`;
   const d = delivery || {};
   const w = Flow.acceptMailWording(consentUrl, { paper: consentPaper });
   return {
@@ -1454,7 +1446,6 @@ function acceptMailText({ q, agreedName, payKey, delivery, preferredDate, consen
 }
 // 複数事業所分をまとめた確認メール（Web の一括申込・スタッフのグループ受注確定で共用）。items = [{q, soNumber}]
 function acceptMailTextGroup({ items, agreedName, payKey, preferredDate, consentUrl = "", consentPaper = false }) {
-  const yen = (n) => `¥${fmtNum(Number(n || 0))}`;
   const first = items[0].q;
   const w = Flow.acceptMailWording(consentUrl, { paper: consentPaper });
   const lines = items.map((r) => `・${r.q.estNo}（${r.q.officeName || ""}） 出荷 ${r.soNumber} — 合計 ${yen(r.q.amounts?.totalIncl)}（自己負担 ${yen(r.q.amounts?.selfPay)}）`).join("\n");
@@ -1479,7 +1470,7 @@ function acceptMailTextGroup({ items, agreedName, payKey, preferredDate, consent
 // 呼び名は support-fee-names.js の SUPPORT_FEE_LABEL と同じ文字列を直書きする（test-own-reader.mjs が一致を確かめる）
 function ownReaderLine(q) {
   const own = Number(q && q.amounts && q.amounts.ownReaderIncl) || 0;
-  return own > 0 ? `カードリーダー: 事業所さまでご購入済み（¥${fmtNum(own)}・税込）。タダカヨからのご請求は接続サポート等経費（伴走支援費）のみです` : "";
+  return own > 0 ? `カードリーダー: 事業所さまでご購入済み（${yen(own)}・税込）。タダカヨからのご請求は接続サポート等経費（伴走支援費）のみです` : "";
 }
 // 伴走支援費なし（カードリーダーのみ・2026-12-10）の見積もりか。確認メールの「伴走支援の日程」の一文を外すために使う
 function isNoAccompany(q) {
@@ -1618,8 +1609,8 @@ function acceptTxWrite(tx, st, { delivery, payKey, preferredDate, note, agreedPo
   const pmNotes = [];
   const reusePm = plan.reuse ? (plan.reuse.items || []).filter((i) => i && i.sku === "discount" && i.pm === true)
     .reduce((a, i) => a + Math.max(0, -(Number(i.unitPrice) || 0)), 0) : 0;
-  if (reusePm > 0 && !pmMeta) pmNotes.push(`出荷 ${plan.reuse.soNumber || ""} に入っていた伴走支援費の値引き（¥${fmtNum(reusePm)}）は、お申し込みの見積もり（${q.estNo || ""} 第${q.version || "—"}版）に値引きが無いため外れました。必要なら管理者が見積もりカードから入れ直してください`);
-  if (Number(q.amounts?.pmDiscount) > 0 && !pmMeta) pmNotes.push(`見積もり ${q.estNo || ""} 第${q.version || "—"}版の伴走支援費の値引き（¥${fmtNum(q.amounts.pmDiscount)}）は、値引きの記録（判断した人・理由）が無いため出荷に引き継がれません`);
+  if (reusePm > 0 && !pmMeta) pmNotes.push(`出荷 ${plan.reuse.soNumber || ""} に入っていた伴走支援費の値引き（${yen(reusePm)}）は、お申し込みの見積もり（${q.estNo || ""} 第${q.version || "—"}版）に値引きが無いため外れました。必要なら管理者が見積もりカードから入れ直してください`);
+  if (Number(q.amounts?.pmDiscount) > 0 && !pmMeta) pmNotes.push(`見積もり ${q.estNo || ""} 第${q.version || "—"}版の伴走支援費の値引き（${yen(q.amounts.pmDiscount)}）は、値引きの記録（判断した人・理由）が無いため出荷に引き継がれません`);
   let shipId;
   if (plan.reuse && noGoods && (plan.reuse.status || "draft") !== "draft") {
     // 依頼済の出荷（出荷指示を投稿済み）を、物の出荷なしの出荷に黙って書き換えない
@@ -1969,7 +1960,6 @@ async function acceptQuoteByConsent(req, res, body) {
   }
 
   // 事業所への確認メール（＝受注確認のご連絡。承諾書 v1.2 §6）。承諾書のアドレスを1行足す
-  const yen = (n) => `¥${fmtNum(Number(n || 0))}`;
   const first = outs[0].q;
   const to = normalizeEmail(first.contactEmail);
   let mailProblem = "";
@@ -2078,7 +2068,6 @@ exports.acceptQuote = onRequest(
         // 事業所への確認メール・Chat通知はまとめて1通（新規に受け付けた分だけを対象にする。二重受付は対象外）
         const newly = results.filter((r) => r.ok && !r.alreadyAccepted);
         if (newly.length) {
-          const yen = (n) => `¥${fmtNum(Number(n || 0))}`;
           const first = newly[0].q;
           const to = normalizeEmail(first.contactEmail);
           if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
@@ -2133,7 +2122,6 @@ exports.acceptQuote = onRequest(
       }
 
       // 事業所へ確認メール
-      const yen = (n) => `¥${fmtNum(Number(n || 0))}`;
       const to = normalizeEmail(q.contactEmail);
       if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
         try {
@@ -2296,7 +2284,6 @@ exports.staffAcceptQuote = onCall(
 
     // Chat（受注後の業務通知・未設定や停止なら受付通知、それも空ならCRM通知の投稿先）。利用者の情報・申込者名・連絡先は載せない
     try {
-      const yen = (n) => `¥${fmtNum(Number(n || 0))}`;
       const regions = await Promise.all(done.map((r) => officeRegionLabel({ officeId: r.q.officeId })));
       await notifyChat(await getWebhook("order"),
         `${orderConsent ? Flow.orderConsentChatHead(me.name) : Flow.staffAcceptChatHead(channel, me.name)}\n`
@@ -2375,11 +2362,11 @@ exports.reviseQuote = onCall(
       caseExtra: { ownReaderBasis: basis ? basis : admin.firestore.FieldValue.delete() },
       activity: (v) => ({
         subject: `見積もりを変更（${base.estNo} v${base.version} → v${v}）`,
-        body: `理由: ${String(reason).trim()}\n変更前: ${before}（¥${fmtNum(Number(base.amounts?.totalIncl || 0))}）\n`
-          + `変更後: ${after}（¥${fmtNum(calc.totalIncl)}）`
+        body: `理由: ${String(reason).trim()}\n変更前: ${before}（${yen(Number(base.amounts?.totalIncl || 0))}）\n`
+          + `変更後: ${after}（${yen(calc.totalIncl)}）`
           + (shipmentId && shipStatus === "draft" ? `\n出荷 ${base.shipmentNo || ""} の下書きも新しい内容に更新しました。` : "")
           + (basis ? `\n購入額の根拠: ${basis}` : "")
-          + (pol.belowFloor ? `\n⚠ 伴走支援費 ¥${fmtNum(calc.accFeeIncl)} は ¥${fmtNum(Pricing.OWN_READER_FLOOR)} を下回ります（管理者が変更）` : "")
+          + (pol.belowFloor ? `\n⚠ 伴走支援費 ${yen(calc.accFeeIncl)} は ${yen(Pricing.OWN_READER_FLOOR)} を下回ります（管理者が変更）` : "")
           + pmNote
           + (consentStale !== true ? "" : consentClearReason
             ? "\n⚠️ 承諾書に署名いただいた内容と変わったため、新しい版で承諾書の取り直しが要ります（出荷は止めていません）。"
@@ -2406,7 +2393,7 @@ function quoteAmountsOf(calc) {
 function quoteItemsSummary(items, amounts) {
   const own = Number(amounts && amounts.ownReaderIncl) || 0;
   const list = (Array.isArray(items) ? items : []).map((i) => `${i.sku}×${(Number(i.subsidyQty) || 0) + (Number(i.extraQty) || 0)}`).join("・");
-  return own > 0 ? `カードリーダーは事業所で購入（¥${fmtNum(own)}）` : (amounts && amounts.noAccompany === true ? `${list}（伴走支援費なし）` : list);
+  return own > 0 ? `カードリーダーは事業所で購入（${yen(own)}）` : (amounts && amounts.noAccompany === true ? `${list}（伴走支援費なし）` : list);
 }
 // 出荷の状態を確認（下書きなら作り直す・確定後は触らない）し、承諾書の取り直しの印を決める。
 // items・amounts は新しい版のもの（承諾書に焼き込んだ内容と比べる）
@@ -2529,7 +2516,6 @@ async function mailRevisedQuote({ base, quoteId, estNo, version, amounts, sendMa
   const to = normalizeEmail(base.contactEmail);
   if (sendMail === false || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return false;
   const link = await quoteOrderLinkForMailById(quoteId);
-  const yen = (n) => `¥${fmtNum(Number(n || 0))}`;
   const diff = Number(amounts.totalIncl) - (Number(base.amounts?.totalIncl) || 0);
   const pm = Number(amounts.pmDiscount) || 0;
   try {
@@ -2818,9 +2804,9 @@ exports.staffCreateQuote = onCall(
     batch.set(db.collection("activities").doc(), {
       caseId: kase.id, type: "memo", occurredAt: now, userId: request.auth.uid, userName: email,
       subject: `見積もりを作成（${estNo}・v${version}・スタッフ）`,
-      body: `プラン: ${calc.plan.label}\n構成: ${ci.ownReader ? `カードリーダーは事業所が自分で購入（¥${fmtNum(calc.ownReaderIncl)}・税込）・伴走支援費のみ ¥${fmtNum(calc.accFeeIncl)}` : cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ") + (ci.noAccompany ? "（伴走支援費なし・カードリーダーのみ）" : "")}${connector ? `（USB ${connector === "C" ? "Type-C" : "Type-A"}）` : ""}\n合計（税込）: ¥${fmtNum(calc.totalIncl)}／自己負担: ¥${fmtNum(calc.selfPay)}`
+      body: `プラン: ${calc.plan.label}\n構成: ${ci.ownReader ? `カードリーダーは事業所が自分で購入（${yen(calc.ownReaderIncl)}・税込）・伴走支援費のみ ${yen(calc.accFeeIncl)}` : cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ") + (ci.noAccompany ? "（伴走支援費なし・カードリーダーのみ）" : "")}${connector ? `（USB ${connector === "C" ? "Type-C" : "Type-A"}）` : ""}\n合計（税込）: ${yen(calc.totalIncl)}／自己負担: ${yen(calc.selfPay)}`
         + (basis ? `\n購入額の根拠: ${basis}` : "")
-        + (pol.belowFloor ? `\n⚠ 伴走支援費 ¥${fmtNum(calc.accFeeIncl)} は ¥${fmtNum(Pricing.OWN_READER_FLOOR)} を下回ります（管理者が作成）` : "")
+        + (pol.belowFloor ? `\n⚠ 伴走支援費 ${yen(calc.accFeeIncl)} は ${yen(Pricing.OWN_READER_FLOOR)} を下回ります（管理者が作成）` : "")
         + (note ? `\nメモ: ${String(note).trim()}` : ""),
       attachmentUrls: [],
     });
@@ -2829,9 +2815,8 @@ exports.staffCreateQuote = onCall(
     // メールでの案内（PDFはまだ無いので、内容と有効期限をテキストで知らせる。追ってPDFを送る旨を添える）
     let mailed = false;
     if (sendMail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
-      const yen = (n) => `¥${fmtNum(Number(n || 0))}`;
       const crSummary = ci.ownReader
-        ? `カードリーダーは事業所さまでご購入済み（¥${fmtNum(calc.ownReaderIncl)}・税込）。${SUPPORT_FEE_LABEL}のみ`
+        ? `カードリーダーは事業所さまでご購入済み（${yen(calc.ownReaderIncl)}・税込）。${SUPPORT_FEE_LABEL}のみ`
         : cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ") + (ci.noAccompany ? `（${SUPPORT_FEE_LABEL}なし・カードリーダーのみ）` : "");
       const until = daysFromNow(30).toDate().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
       try {
@@ -4983,7 +4968,7 @@ exports.purgeExpiredData = onSchedule(
 // 本番の (default) データベースだけ（練習DB の出荷では動かない）。⚠️ region は onCaseAssigned の注記と同じく Firestore のロケーションに合わせる。
 const { onDocumentWrittenWithAuthContext } = require("firebase-functions/v2/firestore");
 const BelowStandardWatch = require("./below-standard-watch")({
-  db, admin, getWebhook, postChatText, fmtNum, maskUrl,
+  db, admin, getWebhook, postChatText, maskUrl,
   authEmailOf: async (uid) => (await admin.auth().getUser(uid)).email || "",
 });
 exports.onShipmentBelowStandard = onDocumentWrittenWithAuthContext(

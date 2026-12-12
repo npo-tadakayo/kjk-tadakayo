@@ -13,7 +13,6 @@
 // 金額はここで計算しない。領収証画面に表示中の値（aIncl / bIncl）をそのまま受け取る。
 
 function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-function yen(n) { const v = Number(n || 0); return (v < 0 ? "−" : "") + "¥" + Math.abs(v).toLocaleString("ja-JP"); }
 
 const IMG = "/images/subsidy-guide/";
 const SRC = "国民健康保険中央会「助成金申請の手引き（令和8年度）」";
@@ -34,6 +33,7 @@ function foot() {
 function val(label, v) { return `<div class="sg-val"><div class="k">${label}</div><div class="v">${v}</div></div>`; }
 
 import { SUPPORT_FEE_LABEL, SUPPORT_FEE_GUIDE_FIELD, SUPPORT_FEE_TOTAL_LABEL } from "./support-fee-names.js"; // 事業所向けの呼び名（2026-11-15）
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 export function renderSubsidyGuideHtml(g) {
   const a = Number(g.aIncl) || 0, b = Number(g.bIncl) || 0;
   const units = esc(g.units ?? "");

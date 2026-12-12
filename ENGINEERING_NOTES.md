@@ -983,6 +983,16 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - 見張り: `scripts/test-money-rules.mjs`（14件）・guard-ledger `tax-calc-single`（1.1・10/110・0.1 の掛け算・割り算を `money-rules.js` の外で探す）。`tax-roundtrip-postage` は決定20に合わせ、戻せる料金は必ず戻る・戻せない料金は1円多い、を見る（レターパック1〜30通も見る）
 - 出すもの: Hosting admin だけ（Functions・rules は変えていない。Functions には税の計算が無い）
 
+**2026-12-12 円の表示を1か所に（CRM改良 2-2b・ズレ一覧 M5・計画書の決定22・23）**
+- 正本は `admin/js/money-format.js`（import なし）。`yen`（空・数字でない値は ¥0）・`yenOrUnconfirmed`（会計＝null・undefined は「未確認」。以前の会計の画面と同じ）・`yenOrDash`（報告書＝空も0も「—」）。桁区切りは Intl に頼らず正規表現で付ける（以前の Functions の `fmtNum` と同じ）。マイナスは「−¥1,000」（U+2212・決定22）、小数は円単位に四捨五入（.5 は絶対値で丸める＝正負で対称）
+- Functions は CommonJS で ESM を require できないため、写し `functions/money-format.js` を置く（`module.exports = { yen, yenOrUnconfirmed, yenOrDash }`）。同じ答えになることを `scripts/test-money-format.mjs` が約2,400の値で確かめる。**変えるときは両方直す**
+- 画面と Functions で共有する `pm-discount.js`・`manual-support-fee.js` は `import { yen } from "./money-format.js"`。画面では ESM の正本、Functions の写し（.mjs）では CommonJS の `functions/money-format.js` を読む（Node が `module.exports` の名前を読み取る）。`yenText` は `export { yen as yenText }` で名前だけ残した
+- 置き換えた場所: 管理画面の自前の `yen` 21（会計2つは `yenOrUnconfirmed as yen`・報告書は `yenOrDash as yen`）、名前の違う整形（record-gaps の yenText・order-consent の yenH・pm-discount と manual-support-fee の yenText・練習モードの fmtNum）、その場で「¥」を付けていた行（bank-match・simulator・subsidy-amounts・supply・support-fee-names・practice-stubs）。Functions は index.js の `fmtNum` と関数ごとの `yen` 10個・`¥${fmtNum(…)}` 20か所、below-standard-watch.js の `jpy`（deps から fmtNum を外した）
+- 見え方が変わるのは: マイナス（¥-1,000 → −¥1,000）・小数（¥1,234.5 → ¥1,235）・数字でない値（¥NaN → ¥0）だけ。正の整数の金額は1文字も変わらない（承諾書のメールは test-order-consent-web が main と一字一句同じことを確かめる）
+- 例外: 見積もりの価格ロジック `estimate-pricing.js`（公開ページと3つで同じ中身）と、公開ページ（mitsumori.html・js/order-consent-page.js）は普通のスクリプトで部品を読み込めず、まだ自前（ズレ一覧 N9・guard-ledger `yen-public` で数える）
+- 見張り: `scripts/test-money-format.mjs`（15件）・guard-ledger `yen-single`（`yen`・`yenText`・`yenH`・`jpy` などの定義と、`"¥"+`・`¥${` の整形を money-format.js の外で探す。admin の HTML の `<script>` も見る）
+- 出すもの: Hosting admin と Functions（円を文面に出す関数＝見積もり・承諾・改版のメールと Chat、onShipmentBelowStandard など。出すときに関数名を洗い出して名指しで出す）
+
 
 ## §C16 マニュアルに「よくある質問（伴走支援）」の節（2026-11-15・ブランチ `feat/support-faq`）
 

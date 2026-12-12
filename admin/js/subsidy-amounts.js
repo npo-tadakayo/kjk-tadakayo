@@ -20,6 +20,7 @@
 //   入金・消込（netPaidOf・billableInclOf など）には触れない。
 // invoiceTotals は「領収金額の予定（請求額）」の表示のためだけに使う（請求書と同じ計算。入金・消込の関数は呼ばない）
 import { priceIsTaxIncluded, itemPurposeNote, invoiceTotals } from "./invoice-doc.js";
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { taxOfIncl, exclOfIncl, taxOfExcl, inclOfExcl } from "./money-rules.js"; // 消費税の計算の正本（2026-12-12 2-2a）
 import { SUPPORT_FEE_LABEL, displaySupportFeeName } from "./support-fee-names.js"; // 品名の無い行の既定の名前・旧い品名の表示の正規化（2026-11-15）
 
@@ -94,8 +95,8 @@ export function receiptShippingWarning(rows, s) {
   if (actual !== fee || actual === expected) return null;
   return {
     head: "送料が税抜の額のままです。",
-    body: `この領収証の明細は税込の列ですが、送料が税抜の ¥${fee.toLocaleString("ja-JP")} で入っています。`
-      + `請求書と同じ税込の ¥${expected.toLocaleString("ja-JP")} に直してから発行・記録してください（記録済みの領収証は、直して「記録を更新」を押すまで変わりません）。`,
+    body: `この領収証の明細は税込の列ですが、送料が税抜の ${yen(fee)} で入っています。`
+      + `請求書と同じ税込の ${yen(expected)} に直してから発行・記録してください（記録済みの領収証は、直して「記録を更新」を押すまで変わりません）。`,
     actual, expected,
   };
 }
@@ -282,7 +283,7 @@ export function inputMismatches(inputs, result) {
     if (raw === null || raw === undefined || String(raw).trim() === "" || auto === null || auto === undefined) return;
     const v = Number(String(raw).replace(/[,，¥￥円\s]/g, ""));
     if (!Number.isFinite(v) || v === auto) return;
-    out[key] = { auto, text: `${word}の${label}は ¥${auto.toLocaleString("ja-JP")} です（この欄は ¥${v.toLocaleString("ja-JP")}）` };
+    out[key] = { auto, text: `${word}の${label}は ${yen(auto)} です（この欄は ${yen(v)}）` };
   };
   check("cardReaderCost", t.aSubsidy, "値（A・補助対象分）");
   check("supportCost", t.b, "値（B）");
@@ -291,7 +292,7 @@ export function inputMismatches(inputs, result) {
   if (!(g === null || g === undefined || String(g).trim() === "") && t.grant !== null && t.grant !== undefined) {
     const v = Number(String(g).replace(/[,，¥￥円\s]/g, ""));
     if (Number.isFinite(v) && v !== t.grant) {
-      out.grantAmount = { auto: t.grant, text: `交付見込み（¥${t.grant.toLocaleString("ja-JP")}）と違います。決定通知の額なら、このままで大丈夫です` };
+      out.grantAmount = { auto: t.grant, text: `交付見込み（${yen(t.grant)}）と違います。決定通知の額なら、このままで大丈夫です` };
     }
   }
   return out;

@@ -1,6 +1,7 @@
 // 発注書（PO）の描画を supply-print（印刷ページ）と確定プレビュー（供給管理）で共有する共通モジュール。
 // CSS は supply-print.html の <style> 内 .po-* と内容を一致させること（あちらは請求書等と同居のため別管理）。
 import { taxOfExcl } from "./money-rules.js"; // 消費税の計算の正本（切り捨て・2026-12-12 2-2a・ズレ一覧 M2）
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 export const PO_DEFAULT = {
   issuerName: "NPO法人タダカヨ",
   issuerAddrLabel: "事務所所在地：",
@@ -10,7 +11,6 @@ export const PO_DEFAULT = {
   sealText: "次田",
 };
 function esc(s){ return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
-function yen(n){ return "¥"+Number(n||0).toLocaleString("ja-JP"); }
 
 // 角印（会社印・四角）を生成。最大4字を2x2に配置。CSS div方式（html2canvasでも描画される）。
 export function sealKakuHtml(text){

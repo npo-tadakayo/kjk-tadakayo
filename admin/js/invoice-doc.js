@@ -2,9 +2,9 @@
 // po-doc.js と同じ役割・同じ作法。CSS は supply-print.html の <style> 内 .inv-* と内容を一致させること
 // （あちらは送付状・領収書等と同居のため別管理。こちらは .inv 配下で完結する自己完結版）。
 import { inclOfExcl, taxOfIncl, exclOfIncl, taxOfExcl } from "./money-rules.js"; // 消費税の計算の正本（切り捨て・2026-12-12 2-2a）
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { displaySupportFeeName, ownReaderNoteText } from "./support-fee-names.js"; // 旧い品名を表示のとき新しい呼び名にそろえる（保存値は変えない・2026-11-15）
 function esc(s){ return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
-function yen(n){ const v=Number(n||0); return (v<0?"−":"")+"¥"+Math.abs(v).toLocaleString("ja-JP"); }
 
 // 請求書番号（出荷番号 SH… → INV…）。Chatの報告本文・PDFファイル名でも同じ番号を使う
 export function invoiceNoOf(s){ return String((s&&s.soNumber)||"").replace(/^SH/,"INV"); }

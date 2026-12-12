@@ -207,10 +207,10 @@ t("reviseQuote・staffCreateQuote が noAccompany を受け取り、calcFromInpu
   assert.equal((idx.match(/ownReader, ownReaderIncl, noAccompany: noAccompany === true \}\)/g) || []).length, 2);
 });
 function extract(src, from, to) { const i = src.indexOf(from), j = src.indexOf(to, i); assert.ok(i >= 0 && j > i, `${from}〜${to} が見つからない`); return src.slice(i, j); }
-const fmtNum = (v) => Number(v).toLocaleString("ja-JP");
+const { yen } = require(path.join(root, "functions/money-format.js")); // 円の表示（2-2b から index.js は money-format.js の yen を使う）
 t("確認メール: 伴走支援費なしは「カードリーダーの発送について」だけ。ありは今までと同じ", () => {
   const body = extract(idx, "function ownReaderLine(", "// 受付の Chat の最後の1行");
-  const fn = new vm.Script(`(function(fmtNum){ ${body}; return { afterContactText, isNoAccompany }; })`).runInThisContext()(fmtNum);
+  const fn = new vm.Script(`(function(yen){ ${body}; return { afterContactText, isNoAccompany }; })`).runInThisContext()(yen);
   const noAcc = { amounts: { noAccompany: true } }, normal = { amounts: {} }, own = { amounts: { ownReaderIncl: 11800 } };
   assert.equal(fn.afterContactText(noAcc), "カードリーダーの発送についてご連絡します");
   assert.equal(fn.afterContactText(normal), "カードリーダーの発送と伴走支援の日程についてご連絡します");

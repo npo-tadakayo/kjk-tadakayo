@@ -4,6 +4,7 @@
 // import は相対パス（ブラウザでは /js/ 配下として、node のテストでもそのまま読める）。いずれも firebase を import していない。
 
 import { invoiceTotals } from "./invoice-doc.js";
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { usesWarehouse, shipStatusOf } from "./ship-flow.js";
 import { billToKeyOf } from "./bank-match.js";
 
@@ -364,7 +365,6 @@ export function paymentRemovalOf(cur, target, today) {
   return { patch, bankTxnId: removed.bankTxnId || null };
 }
 
-const yen = (n) => "¥" + Number(n || 0).toLocaleString("ja-JP");
 /**
  * 記録の前に確かめる文（不要なら ""）。過入金は既存の addPayment と同じ文。
  * 一部入金・未請求の出荷にも一言添える。

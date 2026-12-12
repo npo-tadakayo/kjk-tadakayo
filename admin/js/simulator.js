@@ -1,4 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { gateRole } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from "/js/fs.js";
@@ -8,7 +9,6 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 function $(id){ return document.getElementById(id); }
-function yen(n){ return "¥" + Math.round(n||0).toLocaleString("ja-JP"); }
 function toast(m){ const t=$("toast"); t.textContent=m; t.style.display="block"; clearTimeout(t._t); t._t=setTimeout(()=>t.style.display="none",2500); }
 
 // 定価（税込・固定）
@@ -28,7 +28,7 @@ let donation = 5000;
 function rowId(gk,i){ return `${gk}_${i}`; }
 
 function renderDonSeg(){
-  $("donSeg").innerHTML = DONATIONS.map(d=>`<button class="seg ${d===donation?"active":""}" data-d="${d}" type="button">¥${d.toLocaleString("ja-JP")}</button>`).join("");
+  $("donSeg").innerHTML = DONATIONS.map(d=>`<button class="seg ${d===donation?"active":""}" data-d="${d}" type="button">${yen(d)}</button>`).join("");
   $("donSeg").querySelectorAll(".seg").forEach(b=>b.addEventListener("click",()=>{ donation=Number(b.dataset.d); renderDonSeg(); compute(); }));
 }
 
@@ -88,7 +88,7 @@ function compute(){
   // 寄付3パターン比較
   $("donCompare").innerHTML = DONATIONS.map(d=>{
     const p = baseProfit + d*count;
-    return `<div class="box"><div class="lbl">寄付 ¥${d.toLocaleString("ja-JP")}/件 のとき純利益(年)</div><div class="val" style="color:var(--app-color,#238e3a)">${yen(p)}</div><div class="lbl" style="margin-top:2px">寄付収入計 ${yen(d*count)}</div></div>`;
+    return `<div class="box"><div class="lbl">寄付 ${yen(d)}/件 のとき純利益(年)</div><div class="val" style="color:var(--app-color,#238e3a)">${yen(p)}</div><div class="lbl" style="margin-top:2px">寄付収入計 ${yen(d*count)}</div></div>`;
   }).join("");
 }
 

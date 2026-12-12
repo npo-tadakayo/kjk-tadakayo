@@ -5,9 +5,9 @@
 //   ・金額の列は折り返さないが、最長の金額（¥99,999,999）が入る幅を取ってある
 // 列の幅の合計が 100% になっていることは scripts/test-accounting-rules.mjs で確かめる（PDF_TABLES）。
 import { UNSET_LOCATION } from "./accounting-rules.js";
+import { yenOrUnconfirmed as yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 
 function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-const yen = (n) => (n == null ? "未確認" : `${Number(n) < 0 ? "−" : ""}¥${Math.abs(Number(n) || 0).toLocaleString("ja-JP")}`);
 const qty = (n) => `${Number(n || 0).toLocaleString("ja-JP")}台`;
 
 /** html2pdf の設定（余白 上10・右10・下12・左10mm＝本文 190mm 幅に 186mm の本文を置く） */

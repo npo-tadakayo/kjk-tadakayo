@@ -4,6 +4,7 @@
 // import は相対パス（ブラウザでは /js/ 配下として、node のテストでもそのまま読める）。いずれも firebase を import していない。
 
 import { parseCsv } from "./partner-order-import.js";
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { payerCodeOf } from "./invoice-doc.js";
 import { payRemainOf } from "./case-complete-check.js";
 
@@ -211,7 +212,7 @@ export function buildCandidates(bankRows, shipments, { aliases } = {}) {
       if (!score) continue;
       const reasons = [];
       if (codeMatch) reasons.push(`振込人コード ${row.code} が一致`);
-      if (amountMatch) reasons.push(`金額が残額 ¥${o.remain.toLocaleString("ja-JP")} と一致`);
+      if (amountMatch) reasons.push(`金額が残額 ${yen(o.remain)} と一致`);
       if (aliasMatch) reasons.push("過去に同じ名義をこの請求先で記録");
       candidates.push({ shipmentId: idOf(o.s), soNumber: o.s.soNumber || "", remain: o.remain, score,
         codeMatch, amountMatch, aliasMatch, reasons, shipment: o.s });

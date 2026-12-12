@@ -1,4 +1,5 @@
 import { normalizeEmail, normalizePhone } from "/js/normalize.js";
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { gateRole, applyViewerMode, isAdmin } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut }
@@ -87,7 +88,6 @@ function ordererList(){
 }
 
 function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
-function yen(n){return "¥"+Number(n||0).toLocaleString("ja-JP");}
 function today(){return new Date().toLocaleDateString("sv-SE");} // YYYY-MM-DD (local)
 function fmtDate(ts){ if(!ts) return "—"; const d=ts.toDate?ts.toDate():new Date(ts); return d.toLocaleDateString("ja-JP",{year:"2-digit",month:"numeric",day:"numeric"});}
 function toast(m){const t=document.getElementById("toast");t.textContent=m;t.style.display="block";clearTimeout(t._t);t._t=setTimeout(()=>t.style.display="none",2500);}
@@ -527,7 +527,7 @@ function openOrder(o){
   // お届け地域セレクト（送料自動入力）
   const rsel=document.getElementById("orderShipRegion");
   rsel.innerHTML='<option value="">選択しない（手入力）</option>'+
-    SHIPPING_FEES.map(r=>`<option value="${r.region}">${r.region}（${r.note}）— ¥${r.fee.toLocaleString("ja-JP")}</option>`).join("");
+    SHIPPING_FEES.map(r=>`<option value="${r.region}">${r.region}（${r.note}）— ${yen(r.fee)}</option>`).join("");
   rsel.value=""; rsel.onchange=applyShipRegion;
   // 発注者セレクト（設定の発注者一覧から選択）
   const osel=document.getElementById("orderOrderer");
@@ -917,7 +917,7 @@ async function confirmOrder(o){
   const fill = (t)=> String(t||"")
     .split("{{発注番号}}").join(o.poNumber||"")
     .split("{{品目}}").join(summary)
-    .split("{{金額}}").join("¥"+Number(o.total||0).toLocaleString("ja-JP")+"（税別）")
+    .split("{{金額}}").join(yen(o.total)+"（税別）")
     .split("{{希望納期}}").join(o.desiredDate||"（指定なし）")
     .split("{{発行日}}").join(o.orderDate||"")
     .split("{{担当者}}").join(supplierContact)
@@ -3880,7 +3880,7 @@ async function openDunning(s){
     .split("{{請求先}}").join(billToOf(s))
     .split("{{請求書番号}}").join(invNo)
     .split("{{出荷番号}}").join(s.soNumber||"")
-    .split("{{金額}}").join("¥"+payRemain(s).toLocaleString("ja-JP"))
+    .split("{{金額}}").join(yen(payRemain(s)))
     .split("{{支払期限}}").join(dueDateOf(s)||"（未設定）")
     .split("{{超過日数}}").join(String(overdueDays(s)));
   document.getElementById("dunTo").value = billToEmailOf(s)||"";

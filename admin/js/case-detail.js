@@ -1,4 +1,5 @@
 import { normalizeEmail } from "/js/normalize.js";
+import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { gateRole, applyViewerMode, isViewer, isAdmin as isAdminRole, canEdit } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut }
@@ -842,7 +843,6 @@ function toggleRejectionField() {
 // 計算ロジックは複製せず invoiceTotals を必ず通す。
 const SHIP_STATUS_JA = SHIP_STATUS_LABEL;
 const SHIP_STATUS_BADGE_NO = SHIP_STATUS_BADGE;
-function yen(n) { return "¥" + Number(n || 0).toLocaleString("ja-JP"); }
 function shipCreatedAtMs(s) { return s.createdAt?.toMillis ? s.createdAt.toMillis() : 0; }
 
 // 5段ステッパー（依頼 → 発送 → 請求書 → 入金 → 領収証）。各段の完了判定は ship-flow.js の shipStepsDone

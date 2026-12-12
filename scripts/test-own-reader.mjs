@@ -326,9 +326,12 @@ function mailFns(src, FlowMod) {
   const i = src.indexOf("function acceptMailText(");
   const j = src.indexOf("// 出荷の「使い直し・重複」の Chat 用の注記");
   assert.ok(i > 0 && j > i, "acceptMailText が見つからない");
-  const fmt = src.slice(src.indexOf("function fmtNum("), src.indexOf("\n}\n", src.indexOf("function fmtNum(")) + 2);
+  // 2-2b（2026-12-12）から index.js に fmtNum は無く、円の表示は functions/money-format.js の yen（引数で渡す）。
+  // 比べ先の古い index.js（fmtNum と関数ごとの yen を持つ）でも動くよう、fmtNum があるときだけ取り出す
+  const k = src.indexOf("function fmtNum(");
+  const fmt = k >= 0 ? src.slice(k, src.indexOf("\n}\n", k) + 2) : "";
   const pay = /const PAY_LABELS = \{[^}]*\};/.exec(src)[0];
-  return new Function("Flow", `${fmt}\n${pay}\n${src.slice(i, j)}\nreturn { acceptMailText, acceptMailTextGroup };`)(FlowMod);
+  return new Function("Flow", "yen", `${fmt}\n${pay}\n${src.slice(i, j)}\nreturn { acceptMailText, acceptMailTextGroup };`)(FlowMod, require(path.join(root, "functions/money-format.js")).yen);
 }
 const Flow = require(path.join(root, "functions/accept-flow.js"));
 const M = mailFns(idx, Flow);
