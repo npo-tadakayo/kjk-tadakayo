@@ -1290,6 +1290,24 @@ th.sortable .sort-ind { font-size: 10px; color: var(--color-primary); }
   .cp-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .cp-days-big { margin-left: 0; }
 }
+/* 段階バー（2026-12-13 U4b・js/case-stage.js）: 5つの大きな段階の見出しを、8区切りの上にまたいで出す。
+   色は上の太い線にだけ使い、文字は濃い色のまま（背景 #fff／薄い色と文字 --color-ink のコントラストは 4.5:1 以上）。いまの段階は太字＋薄い背景＋「（いま）」の文字 */
+.cp-phases { list-style: none; margin: 0 0 6px; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.cp-phase { border-top: 5px solid var(--cp-phase-color, var(--color-line)); padding: 4px 4px 2px; font-size: 12px; text-align: center; color: var(--color-ink); background: var(--color-surface); min-width: 0; }
+.cp-phase-current { font-weight: 700; background: var(--color-primary-soft); }
+.cp-phase-todo:not(.cp-phase-current) { color: var(--color-ink-muted); }
+.cp-band .visually-hidden, .cp-checks .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.cp-checks { margin-top: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); }
+.cp-checks-title { font-size: 12px; font-weight: 700; color: var(--color-ink-muted); margin-bottom: 4px; }
+.cp-checks ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px var(--space-4); }
+.cp-check { font-size: 13px; color: var(--color-ink); display: inline-flex; gap: 6px; align-items: baseline; }
+.cp-check-mark { display: inline-block; width: 1.2em; text-align: center; font-weight: 700; }
+.cp-check-done { color: #22652f; }
+.cp-check-unknown { color: var(--color-ink-muted); }
+@media (max-width: 640px) {
+  .cp-phases { display: flex; flex-wrap: wrap; }
+  .cp-phase { flex: 1 1 auto; }
+}
 /* 一覧の小さな帯（点8つ） */
 .cp-mini { display: flex; align-items: center; gap: 6px; margin-top: 4px; white-space: nowrap; }
 .cp-dots { display: inline-flex; gap: 3px; align-items: center; }

@@ -1,6 +1,6 @@
 import { assigneeLabel, userNameMap } from "/js/assignee-label.js"; // 担当の名前の出し方の正本（2026-12-13 U2a）
 import { normalizeEmail } from "/js/normalize.js";
-import { jstJaDate } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
+import { jstJaDate, jstYmd } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { gateRole, applyViewerMode, isViewer, isAdmin as isAdminRole, canEdit } from "/js/role.js";
@@ -51,6 +51,7 @@ import { shipCancelNoticeOf } from "/js/ship-cancel-case.js"; // 点検9: 出荷
 // 見積もり必須・承諾書のサイン＝発注（2026-11-12・設定 appConfig/settings.orderByConsent がオンのときだけ画面が変わる）
 import { orderByConsentOn, statusChangeGuard, blockedStatusOptions, manualStatusNote } from "/js/order-consent.js";
 // 進み具合の帯（2026-11-12・CRM改善2 §3.5）。状態を変えるときに statusChangedAt・statusChangedTo も書く
+import { stageChecks, nextStepOf, phaseBarHtml, checksHtml } from "/js/case-stage.js"; // 段階バー・確かめること・次にやること（2026-12-13 U4b）
 import { caseProgress, stageSince, stageDays, staleLevel, resolveStaleConfig, progressBandHtml, statusChangePatch } from "/js/case-progress.js";
 
 const app = initializeApp(firebaseConfig);
@@ -106,6 +107,24 @@ let usersList = [];
 let shipmentsCache = [];
 // 申請情報（subsidyApplications/{caseId}）の購読結果。完了(13)にするときの警告に使う（無ければ null）
 let subsidyCache = null;
+// 段階バー（case-stage.js）の材料（2026-12-13 U4b）。届くまでは null＝「分からない」（届く前に次にやることを決めつけない）。
+// 読むだけの購読（見積の欄・支援の欄・書類・申請・出荷・対応記録が今も読んでいるものと同じ文書）。届いたら帯と次にやることを描き直す
+let quotesCache = null;      // quotes（この案件のもの。{ id, ...data }）
+let supportCache = null;     // supportChecklists/{案件} の { pre, onsite, performance }（文書が無ければ空の値）
+let documentsCache = null;   // documentChecklists/{案件}（文書が無ければ {}）
+let subsidyLoaded = false, shipmentsLoaded = false;
+function stageCtx() {
+  return {
+    activities: activitiesLoaded ? latestActivities : null,
+    quotes: quotesCache,
+    shipments: shipmentsLoaded ? shipmentsCache : null,
+    support: supportCache || {},
+    documents: documentsCache,
+    subsidy: subsidyLoaded ? (subsidyCache || {}) : null,
+    orderByConsent: orderOn(),
+    today: jstYmd(new Date()),
+  };
+}
 // 「申請で入れる値」の計算結果（caseSubsidyAmounts の戻り）。手入力の欄との突き合わせに使う（まだ無ければ null）
 let subsidyAuto = null;
 let subsidyAutoSeq = 0; // 出荷の購読が続けて来たとき、古い読み込みの結果で描き直さないための番号
@@ -1049,7 +1068,8 @@ function renderCaseProgress() {
     const p = caseProgress(currentCase, { shipments: shipmentsCache, orderByConsent: orderOn() });
     const since = stageSince(currentCase, { activities: activitiesLoaded ? latestActivities : null });
     const days = since.at ? stageDays(since.at) : null;
-    wrap.innerHTML = progressBandHtml(p, days, staleLevel(currentCase.status, days, cfg), { sinceSource: since.source, cfg });
+    wrap.innerHTML = progressBandHtml(p, days, staleLevel(currentCase.status, days, cfg), { sinceSource: since.source, cfg, headingsHtml: phaseBarHtml(p) })
+      + checksHtml(stageChecks(currentCase, stageCtx()));
   } catch (e) {
     console.warn("進み具合の帯を描けませんでした", e); wrap.innerHTML = "";
   }
@@ -1062,7 +1082,10 @@ function renderNextStep() {
   const wrap = document.getElementById("nextStep");
   if (!wrap || !currentCase) return;
   // スイッチがオンのときは状態2・5 の文言を差し替える（nextActionFor・constants.js）。オフなら NEXT_ACTION のまま
-  const na = nextActionFor(currentCase.status, currentCase, { orderByConsent: orderOn() });
+  // 段階バーの「次にやること」（case-stage.js）。材料がまだ届いていない／対象外のときは null → 従来の次の一手に戻す
+  const stageNext = nextStepOf(currentCase, stageCtx());
+  const na = stageNext ? { text: stageNext.text, tab: stageNext.go.tab, focus: stageNext.go.focus, button: stageNext.go.button }
+    : nextActionFor(currentCase.status, currentCase, { orderByConsent: orderOn() });
   if (!na) { wrap.style.display = "none"; wrap.innerHTML = ""; return; } // 13完了・4失注は非表示
 
   // 2行目（お金の流れ）: B1「出荷・請求・入金」タブと同じデータ・同じ判定（shipNextAction）を再利用。
@@ -1088,7 +1111,7 @@ function renderNextStep() {
   wrap.innerHTML = `
     <div class="next-step-row">
       <i class="ti ti-arrow-big-right-line" aria-hidden="true"></i>
-      <span class="next-step-label">次の一手</span>
+      <span class="next-step-label">次にやること</span>
       <span class="next-step-text">${escHtml(na.text)}</span>
       <button type="button" class="btn btn-primary" id="nextStepBtn" ${nextViewerMark} data-tip="次にやることの場所（タブ・入力欄）へ移ります。押しただけではデータは変わりません。">${escHtml(na.button)}</button>
     </div>${moneyHtml}${(() => {
@@ -2448,12 +2471,15 @@ onAuthStateChanged(auth, async (user) => {
 
   // 書類チェックリスト購読
   onSnapshot(doc(db, "documentChecklists", caseId), (snap) => {
+    documentsCache = snap.exists() ? snap.data() : {};
+    renderNextStep(); // 段階バー（申請の書類6点）
     renderDocumentChecklist(snap.exists() ? snap.data() : null, !!snap.metadata?.hasPendingWrites);
   });
 
   // 申請情報購読
   onSnapshot(doc(db, "subsidyApplications", caseId), (snap) => {
     subsidyCache = snap.exists() ? snap.data() : null;
+    subsidyLoaded = true; renderNextStep(); // 段階バー（申請日・採択・入金）
     renderSubsidy(subsidyCache, !!snap.metadata?.hasPendingWrites);
   });
 
@@ -2465,7 +2491,7 @@ onAuthStateChanged(auth, async (user) => {
   );
   onSnapshot(actQ, (snap) => {
     latestActivities = snap.docs.map((d) => ({ _id: d.id, ...d.data() }));
-    activitiesLoaded = true; renderCaseProgress(); // 進み具合の日数（対応記録の「ステータス変更」から数える案件がある）
+    activitiesLoaded = true; renderNextStep(); // 進み具合の日数（対応記録の「ステータス変更」から数える案件がある）
     renderTimeline(latestActivities);
     supportChecklist?.setActivities?.(latestActivities); // 当日タブの「記録済み」の表示
   });
@@ -2489,10 +2515,22 @@ onAuthStateChanged(auth, async (user) => {
     renderSessions(latestSessions);
   });
 
+  // 段階バーの材料: 見積（quote-admin.js の見積の欄と同じ問い合わせ）と支援のチェック（support-checklist.js と同じ文書）。読むだけ
+  onSnapshot(query(collection(db, "quotes"), where("caseId", "==", caseId)), (snap) => {
+    quotesCache = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderNextStep();
+  }, (e) => console.warn("段階バー: 見積を読めませんでした", e.message || e)); // 読めないときは null のまま＝「分からない」で従来の次の一手
+  onSnapshot(doc(db, "supportChecklists", caseId), (snap) => {
+    const d = snap.exists() ? snap.data() : {};
+    supportCache = { pre: d.pre || {}, onsite: d.onsite || { steps: {} }, performance: d.performance || {} }; // 文書が無い・実施の記録がまだ無い＝空（null のままだと「分からない」になる）
+    renderNextStep();
+  }, (e) => console.warn("段階バー: 支援のチェックを読めませんでした", e.message || e));
+
   // 出荷・請求・入金タブ購読（読み取り専用。orderBy は付けない＝複合インデックス不要。並びはクライアント側で createdAt 降順）
   const shipQ = query(collection(db, "shipments"), where("caseId", "==", caseId));
   onSnapshot(shipQ, (snap) => {
     shipmentsCache = snap.docs.map((d) => ({ _id: d.id, ...d.data() }));
+    shipmentsLoaded = true;
     renderShippingTab(shipmentsCache);
     renderShipDupBanner(shipmentsCache);
     renderNextStep(); // 次の一手2行目（お金の流れ）を同じデータで更新

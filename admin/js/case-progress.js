@@ -246,8 +246,8 @@ export function progressDotsHtml(p, days, level, cfg = STALE_DEFAULTS) {
   return `<div class="cp-mini" aria-hidden="true" data-tip="${esc(tip)}"><span class="cp-dots">${dots}</span>${right}</div>`;
 }
 
-/** 案件詳細の大きな帯 */
-export function progressBandHtml(p, days, level, { sinceSource = null, cfg = STALE_DEFAULTS } = {}) {
+/** 案件詳細の大きな帯（headingsHtml＝帯の上に出す5つの大きな段階の見出し。case-stage.js の phaseBarHtml） */
+export function progressBandHtml(p, days, level, { sinceSource = null, cfg = STALE_DEFAULTS, headingsHtml = "" } = {}) {
   if (!p) return "";
   const aria = progressAriaLabel(p, days, level);
   if (p.lost) {
@@ -271,6 +271,6 @@ export function progressBandHtml(p, days, level, { sinceSource = null, cfg = STA
     : `<span class="cp-days-big cp-lv-${level}" tabindex="0" data-tip="${esc(daysTip)}">${level === "alert" || level === "warn" ? '<i class="ti ti-alert-triangle" aria-hidden="true"></i> ' : ""}この段階に ${esc(daysText(days))}${lvText ? `（${lvText}）` : ""}</span>`;
   return `<div class="cp-band" role="group" aria-label="${esc(aria)}">
     <div class="cp-head"><span class="cp-title">進み具合</span><span class="cp-pos">${p.finished ? "" : `${p.total}段階中 ${p.current + 1}番目`}</span>${daysHtml}</div>
-    <ol class="cp-steps">${steps}</ol>
+    ${headingsHtml}<ol class="cp-steps">${steps}</ol>
   </div>`;
 }

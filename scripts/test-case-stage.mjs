@@ -17,7 +17,7 @@ if (!process.env.CASE_STAGE_CHILD) {
   process.exit(0);
 }
 
-const { stageChecks, nextStepOf, phaseHeadings, nextStatusOf, STEP_TO_PHASE_INDEX } = await import("../admin/js/case-stage.js");
+const { stageChecks, nextStepOf, phaseHeadings, nextStatusOf, STEP_TO_PHASE_INDEX, phaseBarHtml, checksHtml } = await import("../admin/js/case-stage.js");
 const { caseProgress, PROGRESS_STEPS, stepIndexOfStatus } = await import("../admin/js/case-progress.js");
 const { PHASES, STATUS_LABELS, STATUS_ORDER } = await import("../admin/js/constants.js");
 const { jstYmd } = await import("../admin/js/jst-date.js");
@@ -236,6 +236,29 @@ t("見出し: 失注・完了・不明", () => {
 });
 t("STATUS_ORDER は失注を除いて 1→13 の順", () => {
   assert.deepEqual(STATUS_ORDER.filter((s) => s !== 4), [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+});
+
+t("段階バーの見出しHTML: 5つ・またぐ数・いまは1つ・失注と不明は空", () => {
+  const html = phaseBarHtml(caseProgress({ status: 6 }));
+  assert.equal((html.match(/<li class="cp-phase /g) || []).length, 5);
+  assert.equal((html.match(/ cp-phase-current"/g) || []).length, 1);
+  assert.ok(html.includes('data-phase="2"') && html.includes("grid-column:4 / span 2"), "準備は4番目から2つ");
+  assert.ok(html.includes("grid-column:1 / span 3") && html.includes("grid-column:6 / span 1"));
+  for (const l of ["受付・受注", "準備", "伴走支援", "申請・採択", "完了・フォロー"]) assert.ok(html.includes(l), l);
+  assert.ok(html.includes("（いま）") && html.includes("（済）") && html.includes("（まだ）"));
+  assert.equal(phaseBarHtml(caseProgress({ status: 4 })), "");
+  assert.equal(phaseBarHtml(caseProgress({ status: 99 })), "");
+  assert.equal(phaseBarHtml(null), "");
+});
+t("確かめること一覧HTML: 済✓・まだ□・分からない—と読み上げの文字・null は空", () => {
+  const s = stageChecks({ status: 3, assignedUserId: "a@x" }, { orderByConsent: false });
+  const html = checksHtml(s);
+  assert.ok(html.includes("✓") && html.includes("済：") && html.includes("受注確定にした"));
+  const s2 = stageChecks({ status: 1 }, {}); // 受付: 対応記録は材料なし＝分からない
+  const h2 = checksHtml(s2);
+  assert.ok(h2.includes("—") && h2.includes("分からない：") && h2.includes("□") && h2.includes("まだ："));
+  assert.equal(checksHtml(null), "");
+  assert.ok(!checksHtml({ ...s, checks: [{ key: "k", label: "<b>x</b>", state: "todo" }] }).includes("<b>"), "文字は置き換える");
 });
 
 console.log(`${n}/${n} 合格`);

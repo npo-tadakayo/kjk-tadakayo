@@ -14,6 +14,7 @@
 //   画面は null のあいだ従来の「次の一手」（constants.js NEXT_ACTION）を出し、届いたら切り替える）。
 
 import { caseProgress, PROGRESS_STEPS, shipStageOf } from "./case-progress.js";
+import { esc } from "./html-escape.js";
 import { PHASES, STATUS_LABELS, STATUS_ORDER, LOST } from "./constants.js";
 import { PRE_KEYS, ONSITE_KEYS, DOC_FIELDS } from "./learning-core.js";
 import { completionWarnings } from "./case-complete-check.js";
@@ -198,4 +199,39 @@ export function phaseHeadings(p) {
     const allDone = !!p && !p.lost && cur >= 0 && steps.every((i) => p.steps[i] && p.steps[i].state === "done");
     return { id: ph.id, label: ph.label, color: ph.color, steps, current: current && !p.finished, state: allDone ? "done" : (current ? "current" : "todo") };
   });
+}
+
+const HEAD_STATE_JA = { done: "済", current: "いま", todo: "まだ" };
+
+/**
+ * 段階バーの見出し（5つ。帯の8区切りの上に、それぞれがまたぐ区切りの数だけ横に広げて出す）。HTML の文字列だけ作る。
+ * 色は見出しの上の線にだけ使い、文字は濃い色のまま（背景と文字のコントラストを4.5:1以上に保つ・色だけに頼らず「いま」の文字も付ける）。
+ * 失注・状態が分からない案件（帯の区切りが出ないもの）は "" を返す。
+ * @param {object} p caseProgress の結果
+ */
+export function phaseBarHtml(p) {
+  if (!p || p.lost || p.current < 0) return "";
+  const heads = phaseHeadings(p);
+  const items = heads.map((h) => {
+    const first = h.steps[0] + 1, span = h.steps.length;
+    const cur = h.current ? ' aria-current="step"' : "";
+    return `<li class="cp-phase cp-phase-${h.state}${h.current ? " cp-phase-current" : ""}" data-phase="${h.id}" style="grid-column:${first} / span ${span};--cp-phase-color:${esc(h.color)}"${cur}>`
+      + `<span class="cp-phase-name">${esc(h.label)}</span><span class="visually-hidden">（${HEAD_STATE_JA[h.state]}）</span></li>`;
+  }).join("");
+  return `<ol class="cp-phases" aria-label="大きな段階">${items}</ol>`;
+}
+
+const CHECK_MARK = { done: "✓", todo: "□", unknown: "—" };
+const CHECK_JA = { done: "済", todo: "まだ", unknown: "分からない" };
+
+/**
+ * いまの区切りの「確かめること」の短い一覧（済は ✓・まだは □・分からないは —。読み上げ用に「済／まだ／分からない」の文字も付ける）。
+ * @param {object|null} stage stageChecks の結果。null なら ""
+ */
+export function checksHtml(stage) {
+  if (!stage || !stage.checks || !stage.checks.length) return "";
+  const lis = stage.checks.map((c) =>
+    `<li class="cp-check cp-check-${c.state}" data-check="${esc(c.key)}"><span class="cp-check-mark" aria-hidden="true">${CHECK_MARK[c.state]}</span>`
+    + `<span class="visually-hidden">${CHECK_JA[c.state]}：</span><span class="cp-check-label">${esc(c.label)}</span></li>`).join("");
+  return `<div class="cp-checks" data-stage="${esc(stage.stepKey)}"><div class="cp-checks-title">いまの区切り（${esc(PROGRESS_STEPS[stage.stepIndex].label)}）で確かめること</div><ul>${lis}</ul></div>`;
 }
