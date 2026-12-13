@@ -655,7 +655,9 @@ async function runRole(browser, roleKey) {
       await page.click('button.tab[data-tab="partners"]');
       await waitText(page, "#partnersBody", [PARTNER.partnerName]);
       const row = page.locator("#partnersBody tr", { hasText: PARTNER.partnerName });
-      assert(await row.locator(".guide-partner").isVisible(), "「発注案内」が出ていない");
+      // 行の文字が先に出て、ボタンが描き直しで後から出ることがある（CI で 12/13 に3回）。見えるまで待つ
+      const guideShown = await row.locator(".guide-partner").waitFor({ state: "visible", timeout: WAIT }).then(() => true, () => false);
+      assert(guideShown, "「発注案内」が出ていない");
       assert(await row.locator("a", { hasText: "宛名" }).isVisible(), "「宛名」が出ていない");
       const shown = {
         編集: await row.locator(".edit-partner").isVisible(),
