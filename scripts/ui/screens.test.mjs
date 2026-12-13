@@ -1832,7 +1832,14 @@ async function runReplyWaitRole(browser, role) {
       await btn.click({ timeout: WAIT });
       await page.waitForFunction(() => !document.querySelector('#timelineEl [data-act-id="ui-act-gy-a"] [data-reply-act]'), null, { timeout: WAIT });
       assert(dialogs.slice(n).some((m) => m.includes("同じまとめの2事業所の返事待ちも外れます")), `確認の文: ${dialogs.slice(n).join("/").slice(0, 100)}`);
-      const all = await readActivities();
+      // 画面は書き込みの前に手元の表示を先に変える（ボタンが消える）ので、エミュレータに届くまで待ってから確かめる
+      let all = [];
+      const until = Date.now() + WAIT;
+      do {
+        all = await readActivities();
+        if (all.find((a) => a.id === "ui-act-gy-a")?.replyState === "closed" && all.find((a) => a.id === "ui-act-gy-b")?.replyState === "closed") break;
+        await new Promise((r) => setTimeout(r, 200));
+      } while (Date.now() < until);
       assert(all.find((a) => a.id === "ui-act-gy-a")?.replyState === "closed" && all.find((a) => a.id === "ui-act-gy-b")?.replyState === "closed", "まとめの2件が両方 closed でない");
     });
   }
