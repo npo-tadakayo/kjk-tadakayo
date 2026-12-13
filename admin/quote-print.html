@@ -109,6 +109,7 @@
         btn.innerHTML = '<i class="ti ti-loader-2 ti-spin" aria-hidden="true"></i> 送信中...';
         const r = await staffSaveQuotePdfFn({ quoteId, pdfBase64, mail: !!mail });
         const d = r.data || {};
+        if (d.status === "already" || (mail && d.mailed)) data.quote.mailedAt = data.quote.mailedAt || new Date(); // 同じ画面でもう一度押しても、確認を出し直さない（送付済みの扱い）
         if (d.status === "already") {
           setInfo("この見積もりはすでに送付済みです（再送は見積もりカードの「事業所へ再送」から行えます）。", "ok");
         } else if (mail) {

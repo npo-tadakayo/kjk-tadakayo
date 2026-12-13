@@ -17,6 +17,10 @@ import { PLAN_LABELS } from "./service-types.js";
 const MAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const NO_EMAIL_REASON = "連絡先のメールが未登録のため送れません。『連絡先を直す』から入れてください。";
 export const BAD_EMAIL_REASON = "連絡先のメールの形が正しくないため送れません。『連絡先を直す』から直してください。";
+// 「PDFを保存して送付」（pdf フロー）は見積もり自身の宛先に送る。案件のメールを直しただけでは、送付済みでない見積もりは
+// 直す操作のあとに開き直すまで反映されないので、その案内にする（2026-12-13）
+export const PDF_NO_EMAIL_REASON = "見積もりに宛先のメールがありません。案件詳細の『連絡先を直す』で入れてから、この画面を開き直してください。";
+export const PDF_BAD_EMAIL_REASON = "見積もりの宛先のメールの形が正しくありません。案件詳細の『連絡先を直す』で直してから、この画面を開き直してください。";
 // 「詳細を見る」で取り寄せに失敗したとき（2文）
 export const DETAIL_ERROR_TEXT = "本文を取り出せませんでした。通信を確かめて、もう一度「詳細を見る」を押してください。";
 
@@ -46,8 +50,8 @@ export function confirmSummary(quote, kase, opts = {}) {
   const raw = flow === "pdf" ? q.contactEmail : ((kase && kase.contactEmail) || q.contactEmail);
   const to = normalizeEmail(raw); // サーバーの宛先と同じ整え方（全角→半角・空白除去。大文字小文字はそのまま）
   let canSend = true, reason = "";
-  if (!to) { canSend = false; reason = NO_EMAIL_REASON; }
-  else if (!MAIL_RE.test(to)) { canSend = false; reason = BAD_EMAIL_REASON; }
+  if (!to) { canSend = false; reason = flow === "pdf" ? PDF_NO_EMAIL_REASON : NO_EMAIL_REASON; }
+  else if (!MAIL_RE.test(to)) { canSend = false; reason = flow === "pdf" ? PDF_BAD_EMAIL_REASON : BAD_EMAIL_REASON; }
   return {
     to,
     subject: mailSubject(q.estNo, resend),
@@ -80,6 +84,7 @@ const STYLE = `
 .qsc-link{background:none;border:none;color:#c02828;text-decoration:underline;cursor:pointer;font-size:13px;padding:6px 2px;min-height:44px;margin-right:auto}
 .qsc-detail-btn{background:none;border:none;color:#2C2416;text-decoration:underline;cursor:pointer;font-size:13px;padding:4px 0;justify-self:start;min-height:36px}
 .qsc-pre{margin:0;padding:10px 12px;background:#FAFAF8;border:1px solid #E8E4DC;border-radius:8px;max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12.5px;line-height:1.7;font-family:inherit}
+.qsc-detail-btn:disabled{opacity:.5;cursor:not-allowed}
 .qsc-note{margin:0;font-size:12.5px;color:#6a5e48}
 `;
 
@@ -107,7 +112,7 @@ export function confirmHtml(s, { hasFix = false } = {}) {
             ${row("見積", `${esc(s.estNo)}（第${esc(s.version)}版）／合計 ${esc(s.total)}（税込）／${esc(s.planLabel || "プラン未設定")}`)}
           </dl>
           ${s.canSend ? "" : `<p class="qsc-reason" id="qscReason" role="alert">${esc(s.reason)}</p>`}
-          <button type="button" class="qsc-detail-btn" id="qscDetailBtn" aria-expanded="false" aria-controls="qscDetail">詳細を見る</button>
+          <button type="button" class="qsc-detail-btn" id="qscDetailBtn" aria-expanded="false" aria-controls="qscDetail" ${s.canSend ? "" : "disabled"}>詳細を見る</button>
           <div id="qscDetail" hidden></div>
         </div>
         <div class="qsc-foot">
@@ -174,6 +179,7 @@ export function openSendConfirm({ summary, loadPreview, onSend, onFixContact, fi
   const detailBtn = $("qscDetailBtn"), detail = $("qscDetail");
   let loaded = false, loading = false, open = false;
   detailBtn.addEventListener("click", async () => {
+    if (!summary.canSend) return; // 送れない（宛先なし・不正）ときは下見も頼まない
     open = !open;
     detail.hidden = !open;
     detailBtn.setAttribute("aria-expanded", String(open));

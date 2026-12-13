@@ -10,6 +10,7 @@ const { GoogleAuth } = require("google-auth-library");
 const { normalizeEmail, normalizePhone } = require("./normalize"); // メール・電話の全角→半角（正本 admin/js/normalize.js）
 const Pricing = require("./estimate-pricing"); // 見積もりの価格ロジック（公開ページと同じ計算）
 const ServiceTypePlan = require("./service-type-plan"); // サービス種別→助成金の区分（公開ページと同じ表・2026-12-04）
+const LpRules = require("./lp-inquiry-rules"); // LP の問い合わせの入力の確かめ方（都道府県・サービス種別の必須・2026-12-13 P1）
 const { supportFeeItemName } = require("./support-fee-names"); // 伴走支援費の行の品名「接続サポート等経費（伴走支援費・補助対象N台）」（正本 admin/js/support-fee-names.js・2026-11-15）
 const { SUPPORT_FEE_LABEL } = require("./support-fee-names"); // 事業所向けの呼び名「接続サポート等経費（伴走支援費）」（0台＝事業所が購入の見積もりの行・2026-11-28）
 const { onDocumentUpdated } = require("firebase-functions/v2/firestore");
@@ -458,6 +459,23 @@ exports.webhookLpInquiry = onRequest(
       // ご希望（まず相談したい/見積書がほしい/正式に申込みたい）。不正・欠落は consult 扱い（2026-09-05 MTG §6）。
       const intent = normalizeIntent(body.intent);
 
+      // 都道府県・サービス種別を確かめる（2026-12-13 P1）。都道府県の空は、画面（select required）をすり抜けた送信（#536）も含め断る。
+      // サービス種別（serviceCode / serviceType）は見積もりフォームと同じ表で検証する。種別の欄が無い古い LP のページは、
+      // 閉じる日（既定 2026-12-21・appConfig/settings.lpLegacyCloseDate で変えられる）の前日まで種別なしで受ける。
+      // 設定は種別が来ないときだけ読む（毎回読み直す。getSettings の60秒キャッシュは使わない）。
+      let lpLegacyClosed = false;
+      if (!ServiceTypePlan.resolveServiceType(body.serviceCode, body.serviceType).given) {
+        const lpSettingsSnap = await db.collection("appConfig").doc("settings").get();
+        lpLegacyClosed = LpRules.isLpLegacyClosed(lpSettingsSnap.exists ? lpSettingsSnap.data() : {});
+      }
+      const lpCheck = LpRules.validateLpInquiry(body, { legacyClosed: lpLegacyClosed });
+      if (!lpCheck.ok) {
+        res.status(400).json({ status: "error", message: lpCheck.message });
+        return;
+      }
+      body.prefecture = lpCheck.prefecture; // 前後の空白を除いた値で保存する
+      const lpCaseType = lpCheck.caseType; // 案件の事業種別（cases.serviceType）に入れる名前。無ければ null
+
       // 重複チェック（同じメール＋同じ事業所名＋5分以内）。
       // 事業所名を見ずに時刻だけで判定すると、同じ担当者が別事業所の分を
       // 続けて送ったときに2件目が誤って捨てられていた（2026-09-06 修正）。
@@ -487,7 +505,8 @@ exports.webhookLpInquiry = onRequest(
       };
 
       // 同じ事業所の動いている案件があれば、新しく作らずそこに追記する（案件が2件に割れない）
-      const existing = await findActiveCase(body.email || "", officeName);
+      // 1事業＝1案件: 事業種別が違う動いている案件には足さない（見積もり webhookMitsumori と同じ）。種別なし（古い LP）は従来どおり
+      const existing = await findActiveCase(body.email || "", officeName, lpCaseType || undefined);
       if (existing) {
         const token = await issueLeadToken(existing.id, existing.officeId || "", prefill);
         await db.collection("activities").add({
@@ -497,7 +516,11 @@ exports.webhookLpInquiry = onRequest(
         });
         // 同じ事業所からの再問い合わせは、最新の希望を採用する（既存案件の inquiryIntent を更新）
         await db.collection("cases").doc(existing.id)
-          .update({ updatedAt: now, message: body.message || existing.message || "", inquiryIntent: intent });
+          .update({
+            updatedAt: now, message: body.message || existing.message || "", inquiryIntent: intent,
+            // 既存の案件の事業種別が空なら、今回選ばれた種別で埋める（入っていれば変えない）
+            ...(lpCaseType && !(typeof existing.serviceType === "string" && existing.serviceType.trim()) ? { serviceType: lpCaseType } : {}),
+          });
         const chatWebhook = await getWebhook("reception");
         const regionLp = await officeRegionLabel({ prefecture: body.prefecture, city: body.city, officeId: existing.officeId });
         await notifyChat(
@@ -552,6 +575,8 @@ exports.webhookLpInquiry = onRequest(
         inquiryIntent: intent,
         // 紹介元（営業上の紹介元）は未設定で作る。フォームからは判別できないため決め打ちしない。
         referralSource: null,
+        // 事業種別（CRM と同じ名前。見積もりフォームと同じ表で決める）。古い LP のページから種別なしで来たときは空
+        serviceType: lpCaseType,
         status: STATUS.NEW,
         assignedUserId: null,
         receivedAt: now,

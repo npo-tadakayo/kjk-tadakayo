@@ -73,11 +73,17 @@ export function contactChangeActivity(changes, quoteNos = []) {
 }
 
 /**
- * 宛先も直す見積もりか。メールを直した案件で、旧メールのまま・まだ送っていない（mailedAt なし）ものだけ。
+ * 宛先も直す見積もりか。メールを直した案件で、まだ送っていない（mailedAt なし）ものだけ。
  * 送付済みの見積もりは「送った宛先」の記録なので触らない。
+ *   ・旧メールのままの見積もり → 対象（従来どおり）
+ *   ・見積もりの宛先が空・形が正しくない → newEmail（直したあとの正しいメール）があれば対象
+ *     （案件のメールが空・誤りで作った見積もりは、旧メールと一致せず直せない行き止まりになっていた・2026-12-13）
  */
-export function quoteNeedsEmailFix(q, oldEmail) {
+export function quoteNeedsEmailFix(q, oldEmail, newEmail) {
+  if (!q || q.mailedAt) return false;
+  const cur = normalizeEmail(q.contactEmail);
   const old = normalizeEmail(oldEmail);
-  if (!old || !q) return false;
-  return !q.mailedAt && normalizeEmail(q.contactEmail) === old;
+  if (old && cur === old) return true;
+  const nw = normalizeEmail(newEmail);
+  return !!nw && isPlausibleEmail(nw) && (!cur || !isPlausibleEmail(cur));
 }

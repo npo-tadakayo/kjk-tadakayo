@@ -9,7 +9,7 @@ import {
 } from "../admin/js/service-types.js";
 import {
   buildCopiedCase, copyActivityTexts, COPY_INITIAL_STATUS, COPY_FIELDS,
-  buildNewOffice, officeFormFromExisting, OFFICE_FORM_FIELDS,
+  buildNewOffice, officeFormFromExisting, OFFICE_FORM_FIELDS, validateNewCaseInput, newCaseOfficeAddress,
 } from "../admin/js/case-copy.js";
 import { computeDuplicateGroups } from "../admin/js/constants.js";
 import { normalizeEmail } from "../admin/js/normalize.js";
@@ -200,13 +200,31 @@ eq(buildCopiedCase(null, { serviceType: "訪問介護", caseNumber: 2 }).ok, fal
   eq(Object.keys(r.data).sort(), [...OFFICE_FORM_FIELDS, "address", "createdAt", "updatedAt"].sort(), "項目は既定のものだけ");
 }
 eq(buildNewOffice({ officeName: " " }).error, "事業所名を入れてください", "事業所名は必須");
-eq(buildNewOffice({ officeName: "A", officeCode: "12345" }).ok, false, "事業所番号は10桁");
-ok(buildNewOffice({ officeName: "A", officeCode: "" }).ok, "事業所番号は空でもよい");
-eq(buildNewOffice({ officeName: "A", postalCode: "12-34" }).ok, false, "郵便番号の形");
-for (const pc of ["100ー0001", "100−0001", "100‐0001", "100–0001", "１００ー０００１", "100ｰ0001"]) {
-  eq(buildNewOffice({ officeName: "A", postalCode: pc }).data?.postalCode, "100-0001", `郵便番号のハイフン類似文字: ${pc}`);
+eq(buildNewOffice({ officeName: "A", prefecture: "東京都", officeCode: "12345" }).ok, false, "事業所番号は10桁");
+ok(buildNewOffice({ officeName: "A", prefecture: "東京都", officeCode: "" }).ok, "事業所番号は空でもよい");
+eq(buildNewOffice({ officeName: "A", prefecture: "東京都", postalCode: "12-34" }).ok, false, "郵便番号の形");
+// 都道府県は必須（2026-12-13 P1）。2文の形のエラー
+for (const pf of [undefined, "", "  "]) {
+  const r = buildNewOffice({ officeName: "A", prefecture: pf });
+  ok(r.ok === false && /^都道府県を選んでください。.+。$/.test(r.error), `都道府県が空なら登録しない: ${JSON.stringify(pf)} → ${r.error}`);
 }
-eq(buildNewOffice({ officeName: "x".repeat(201) }).ok, false, "200字まで");
+eq(buildNewOffice({ officeName: "", prefecture: "" }).error, "事業所名を入れてください", "事業所名のほうを先に確かめる");
+eq(buildNewOffice({ officeName: "A", prefecture: "東京都" }).data.address, "東京都", "都道府県だけでも address が入る");
+// 新規案件登録（案件一覧）の必須: 事業所名・都道府県・事業種別
+{
+  const v = validateNewCaseInput({ officeName: "", prefecture: "", serviceType: "" });
+  eq(Object.keys(v.errors).sort(), ["officeName", "prefecture", "serviceType"], "3つとも空なら3つ止める");
+  eq(v.errors.prefecture, "都道府県を選んでください", "都道府県の欄の文");
+  eq(v.errors.serviceType, "事業種別を選んでください", "事業種別の欄の文");
+  eq(validateNewCaseInput({ officeName: "A", prefecture: "東京都", serviceType: "訪問介護" }), { ok: true, errors: {} }, "そろえば通る");
+  eq(Object.keys(validateNewCaseInput({ officeName: "A", prefecture: "東京都", serviceType: "一覧にない種別" }).errors), ["serviceType"], "一覧にない事業種別は止める");
+  eq(newCaseOfficeAddress({ prefecture: "大阪府", city: " 堺市 " }), { prefecture: "大阪府", city: "堺市", addressDetail: "", address: "大阪府堺市" }, "address は都道府県＋市区町村");
+  eq(newCaseOfficeAddress({ prefecture: "東京都" }).address, "東京都", "市区町村は任意");
+}
+for (const pc of ["100ー0001", "100−0001", "100‐0001", "100–0001", "１００ー０００１", "100ｰ0001"]) {
+  eq(buildNewOffice({ officeName: "A", prefecture: "東京都", postalCode: pc }).data?.postalCode, "100-0001", `郵便番号のハイフン類似文字: ${pc}`);
+}
+eq(buildNewOffice({ officeName: "x".repeat(201), prefecture: "東京都" }).ok, false, "200字まで");
 {
   const f = officeFormFromExisting({ corpName: "株式会社テスト", officeName: "テスト貸与", officeCode: "1111111111",
     postalCode: "100-0001", prefecture: "東京都", city: "千代田区", addressDetail: "1-1", phone: "03" });

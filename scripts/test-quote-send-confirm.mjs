@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { confirmSummary, mailSubject, confirmHtml, NO_EMAIL_REASON, BAD_EMAIL_REASON, DETAIL_ERROR_TEXT } from "../admin/js/quote-send-confirm.js";
+import { confirmSummary, mailSubject, confirmHtml, PDF_NO_EMAIL_REASON, NO_EMAIL_REASON, BAD_EMAIL_REASON, DETAIL_ERROR_TEXT } from "../admin/js/quote-send-confirm.js";
 import { yen } from "../admin/js/money-format.js";
 
 const require = createRequire(import.meta.url);
@@ -95,6 +95,12 @@ t("確認の HTML: dialog・aria-modal・aria-labelledby・4項目・2つのボ�
   assert.ok(!/id="qscSend" disabled/.test(h) && !h.includes("qscReason"));
   const ng = confirmHtml(confirmSummary({ ...Q, contactEmail: "" }, {}), { hasFix: false });
   assert.ok(/id="qscSend" disabled/.test(ng) && ng.includes(NO_EMAIL_REASON) && !ng.includes("qscFix"));
+  assert.ok(/id="qscDetailBtn"[^>]*disabled/.test(ng), "送れないときは「詳細を見る」も押せない");
+  assert.ok(!/id="qscDetailBtn"[^>]*disabled/.test(h), "送れるときは押せる");
+  const sp = confirmSummary({ ...Q, contactEmail: "" }, { contactEmail: "x@a.jp" }, { flow: "pdf" });
+  assert.equal(sp.canSend, false);
+  assert.equal(sp.reason, "見積もりに宛先のメールがありません。案件詳細の『連絡先を直す』で入れてから、この画面を開き直してください。");
+  assert.equal(sp.reason, PDF_NO_EMAIL_REASON);
   assert.ok(DETAIL_ERROR_TEXT.split("。").filter(Boolean).length === 2, "取り寄せの失敗の文は2文");
 });
 

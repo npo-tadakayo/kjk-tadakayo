@@ -91,6 +91,14 @@ ok(quoteNeedsEmailFix({ contactEmail: "ｏ＠a.jp" }, "o@a.jp"), "全角で保�
 ok(!quoteNeedsEmailFix({ contactEmail: "o@a.jp", mailedAt: { seconds: 1 } }, "o@a.jp"), "送付済みは対象外");
 ok(!quoteNeedsEmailFix({ contactEmail: "z@a.jp" }, "o@a.jp"), "別のメールは対象外");
 ok(!quoteNeedsEmailFix({ contactEmail: "" }, ""), "旧メールが空なら対象外");
+// 宛先が空・不正の未送付見積もりは、直したメールを入れる（行き止まり解消）
+ok(quoteNeedsEmailFix({ contactEmail: "" }, "", "n@a.jp"), "宛先が空の未送付は、新メールがあれば対象");
+ok(quoteNeedsEmailFix({ contactEmail: "abc" }, "", "n@a.jp"), "宛先が不正の未送付は対象");
+ok(quoteNeedsEmailFix({ contactEmail: "abc" }, "zzz", "n@a.jp"), "旧メールと違っても、不正なら対象");
+ok(!quoteNeedsEmailFix({ contactEmail: "", mailedAt: { seconds: 1 } }, "", "n@a.jp"), "送付済みは宛先が空でも対象外");
+ok(!quoteNeedsEmailFix({ contactEmail: "x@a.jp" }, "", "n@a.jp"), "有効な別メールは対象外");
+ok(!quoteNeedsEmailFix({ contactEmail: "" }, "", ""), "新メールが空なら埋めない");
+ok(!quoteNeedsEmailFix({ contactEmail: "" }, "", "bad"), "新メールが不正なら埋めない");
 
 // ===== 画面の結線（静的検査） =====
 const js = rd("admin/js/case-detail.js");
