@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as W from "../admin/js/warehouse-rules.js";
+import { ORG_PHONE } from "../admin/js/org-contact.js";
 
 let n = 0;
 const t = (name, fn) => { try { fn(); n++; } catch (e) { console.error(`NG: ${name}`); throw e; } };
@@ -315,7 +316,8 @@ t("senderForLabel は letterpack-print.js の差出人の決め方（sendersOf �
   const lp = readFileSync(new URL("../admin/js/letterpack-print.js", import.meta.url), "utf8");
   const def = lp.slice(lp.indexOf("const SENDER_DEFAULT"), lp.indexOf("function sendersOf(st)"));
   const fnSrc = lp.slice(lp.indexOf("function sendersOf(st)"), lp.indexOf("// 宛名枠に収まるか"));
-  const sendersOf = new Function(`${def}\n${fnSrc}\nreturn sendersOf;`)();
+  // 依頼主の既定の電話は org-contact.js の ORG_PHONE（2026-12-13 3-2）。切り出したコードには import が無いので引数で渡す
+  const sendersOf = new Function("ORG_PHONE", `${def}\n${fnSrc}\nreturn sendersOf;`)(ORG_PHONE);
   const cases = [
     {}, null,
     { senders: [{ name: "A", postal: "100-0001", address: "東京", phone: "03" }, { name: "B" }] },
@@ -390,8 +392,8 @@ t("letterpack-print: 出荷元の保管場所のご依頼主を選択肢の先�
   const def = lp.slice(lp.indexOf("const SENDER_DEFAULT"), lp.indexOf("function sendersOf(st)"));
   const fnSrc = lp.slice(lp.indexOf("function sendersOf(st)"), lp.indexOf("// 宛名枠に収まるか"));
   const extra = lp.slice(lp.indexOf("// 出荷元の保管場所（"), lp.indexOf("function setTheme"));
-  const { originLocationOf, labelSendersOf } = new Function("locationSender", "defaultLocationIdOf",
-    `${def}\n${fnSrc}\n${extra}\nreturn { originLocationOf, labelSendersOf };`)(W.locationSender, W.defaultLocationIdOf);
+  const { originLocationOf, labelSendersOf } = new Function("locationSender", "defaultLocationIdOf", "ORG_PHONE",
+    `${def}\n${fnSrc}\n${extra}\nreturn { originLocationOf, labelSendersOf };`)(W.locationSender, W.defaultLocationIdOf, ORG_PHONE);
   const tokyo = { id: "L-tokyo", name: "東京", isDefault: true, sort: 0 };
   const shiga = { ...SHIGA, sort: 1, senderName: "NPO法人タダカヨ　滋賀ロジスティクスセンター", senderPhone: "050-1808-2999" };
   const locs = [tokyo, shiga];

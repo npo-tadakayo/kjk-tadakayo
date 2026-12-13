@@ -622,6 +622,40 @@ bool("doc-people-from-settings", "M8", "発注書・見積書・説明資料・�
   return { ok: hits.length === 0, detail: `${hits.length}件`, hits };
 });
 
+// 決め事: 団体の代表電話番号（サポートデスク）の正本は admin/js/org-contact.js の ORG_PHONE 1つ（12/13 第3段 3-2 決定）。 ズレID: T3-2
+// 写し（import できないので同じ番号を書いてある）: warehouse-rules.js と functions/warehouse-rules.mjs（import なしの共有部品）・
+//   admin/manual.html・mitsumori.html・js/order-consent-page.js（公開ページ）。承諾書の文面（consent-document.js 2つ）は凍結なので対象外。
+//   設定の partnerContactPhone（別の連絡先）の欄（admin/settings.html）は、入力例として同じ番号が書いてあるだけなので除く。
+// 崩れたら: 直書きした番号を ORG_PHONE に置き換える（admin/js の部品）。写しの番号が違うときは org-contact.js の番号に揃える
+//   （warehouse-rules.js を直したら cp admin/js/warehouse-rules.js functions/warehouse-rules.mjs）
+bool("org-phone-single-source", "T3-2", "代表電話番号の直書きが、正本 org-contact.js・決めた写し・承諾書の文面の外に無く、写しの番号が正本と同じ（コメント行を除く）", async () => {
+  const SRC = "admin/js/org-contact.js";
+  const COPIES = ["admin/js/warehouse-rules.js", "functions/warehouse-rules.mjs", "admin/manual.html", "mitsumori.html", "js/order-consent-page.js"];
+  const FROZEN = ["admin/js/consent-document.js", "functions/consent-document.js"]; // 承諾書の文面は凍結（D-ORDER-02）
+  const PLACEHOLDER = ["admin/settings.html"]; // partnerContactPhone 欄の入力例（placeholder）。別の連絡先の欄なので、番号の例として残す
+  const allowed = new Set([SRC, ...COPIES, ...FROZEN, ...PLACEHOLDER]);
+  const adminHtml = fs.readdirSync(path.join(ROOT, "admin")).filter((f) => f.endsWith(".html")).map((f) => path.join("admin", f));
+  const files = [...walk("admin/js", [...TEXT_EXT]), ...walk("js", [...TEXT_EXT]), ...walk("functions", [...TEXT_EXT]), ...topFiles([".html"]), ...adminHtml, ...walk("scripts/quote-cover")]; // 見積の表紙（社外に出す）も（3-2 レビュー低4）
+  const m = fs.existsSync(path.join(ROOT, SRC)) ? read(SRC).match(/ORG_PHONE\s*=\s*["']([^"']+)["']/) : null;
+  if (!m) return { ok: false, detail: "org-contact.js に ORG_PHONE が無い", hits: [] };
+  const src = m[1];
+  // 探す番号の型は正本の値から作る（区切りの揺れも拾う）。番号を変えたあとに新しい番号を直書きしても見逃さない（3-2 レビュー低1）。
+  // 今の番号（050-8894-9502）も、番号を変えたあとの取り残しとして探し続ける
+  const sepRe = (tel) => tel.replace(/\D/g, "").replace(/^(\d{3})(\d{4})(\d{4})$/, "$1[-‐ー−]?$2[-‐ー−]?$3");
+  const PHONE = new RegExp([...new Set([sepRe(src), sepRe("050-8894-9502")])].join("|"), "g");
+  const stray = grepFiles(files.filter((f) => !allowed.has(f)), PHONE, { skipComment: true });
+  const wrong = [];
+  for (const f of COPIES) {
+    if (!fs.existsSync(path.join(ROOT, f))) { wrong.push({ file: f, line: 0 }); continue; }
+    // 写しに正本の番号が無ければずれ。正本と違う「今の番号の取り残し」もずれ。
+    // 写しにある別の正当な番号（例: 別の保管場所の電話）は数えない（3-2 レビュー低2）
+    if (!read(f).includes(src)) wrong.push({ file: f, line: 0 });
+    for (const h of grepFiles([f], PHONE, { skipComment: true })) if (h.text !== src) wrong.push(h);
+  }
+  const hits = [...stray, ...wrong];
+  return { ok: hits.length === 0, detail: `${stray.length}件の直書き・${wrong.length}件の写しのずれ${hits.length ? `（${hits.slice(0, 3).map(at).join("・")}）` : ""}`, hits };
+});
+
 // 決め事: ホームの「今日やること」の出荷のリンクは、件数と同じ区分（ship-flow.js の todoKeyOf）で出荷の画面を絞って開く（12/13 2-6c）。 ズレID: W5（2-6c）
 // 崩れたら: dashboard.js のリンクに &todo=<区分> を付け、supply.js の ?todo= の受け口（todoFilter）を戻す
 bool("home-ship-links", "W5", "ホームの出荷のリンク5つが ?todo= を渡し、出荷の画面がそれを todoKeyOf で受け取る", async () => {

@@ -3,6 +3,7 @@
 // ネットバンキング・ATM・銀行窓口・ゆうちょ銀行（郵便局）それぞれでの書き方を案内する。
 // 振込先は設定（appConfig/settings.billing*）、番号は invoice-doc.js の payerCodeOf を使う。
 import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
+import { ORG_PHONE } from "./org-contact.js"; // 代表電話番号の正本（2026-12-13 CRM改良 3-2）
 import { payerCodeOf, invoiceNoOf, invoiceTotals, buildOnePagePdf, paymentDueText } from "/js/invoice-doc.js";
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 
@@ -70,7 +71,7 @@ export function renderFurikomiGuideHtml(s, st) {
     <li><strong>ご依頼人名を変えられないとき</strong>（法人のネットバンキングなどで、登録名から変更できない場合）：お振込みのあと、日付・金額・番号を下のメールでお知らせください。</li>
   </ul>
 
-  <div class="foot">ご不明な点は ${esc(issuer)}（介護情報基盤伴走支援事業）へ　TEL 050-8894-9502　／　kjk-staff@tadakayo.jp</div>
+  <div class="foot">ご不明な点は ${esc(issuer)}（介護情報基盤伴走支援事業）へ　TEL ${ORG_PHONE}　／　kjk-staff@tadakayo.jp</div>
 </div>`;
 }
 
