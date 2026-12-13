@@ -12,11 +12,12 @@ const ta = async (name, fn) => { try { await fn(); n++; } catch (e) { console.er
 for (const [label, M] of [["admin", A], ["functions", Fn]]) {
   t(`${label}: 公開する名前`, () => {
     assert.deepEqual(Object.keys(M).sort(), [
-      "EDITABLE_FIELDS", "TO_RESTORE_FIELDS", "buildAliases", "canRestoreTo", "checkMerge", "dupCandidates", "dupGroupCount", "nameMatchesOffice",
+      "ADDRESS_PART_FIELDS", "EDITABLE_FIELDS", "PREFECTURE_NAMES", "TO_RESTORE_FIELDS", "buildAliases", "canRestoreTo", "checkMerge", "composeOfficeAddress", "dupCandidates", "dupGroupCount", "nameMatchesOffice",
       "normAddr", "normName", "normPhone", "pickRestorable", "resolveKeep", "resolveMergedId", "resolveMergedIdAsync",
       "shipmentSyncActivity", "shipmentSyncActivityId", "shipmentSyncPlan", "validatePatch",
     ]);
     assert.deepEqual(M.EDITABLE_FIELDS, ["officeName", "corpName", "address", "phone", "postalCode"]);
+    assert.deepEqual(M.ADDRESS_PART_FIELDS, ["prefecture", "city"]);
   });
 }
 const M = A;
@@ -373,4 +374,83 @@ t("dupGroupCount: つながる組の数（鎖・統合済み除外・1件は数�
   });
 }
 
+
+// ===== 都道府県が未入力の事業所を直す（2026-12-14 U11）=====
+import { PREFECTURES as AREA_PREFS } from "../admin/js/area.js";
+t("都道府県の一覧は area.js の PREFECTURES と同じ（47）", () => {
+  assert.deepEqual(A.PREFECTURE_NAMES, AREA_PREFS); assert.equal(A.PREFECTURE_NAMES.length, 47);
+});
+t("validatePatch: 都道府県は空か47のどれか・市区町村は200字まで・文字だけ", () => {
+  assert.deepEqual(A.validatePatch({ prefecture: "静岡県", city: " 袋井市 " }), { ok: true, patch: { prefecture: "静岡県", city: "袋井市" } });
+  assert.deepEqual(A.validatePatch({ prefecture: "" }), { ok: true, patch: { prefecture: "" } });
+  for (const bad of ["静岡", "Shizuoka", "東京", "北海道県", "静岡県 "+"x"]) {
+    const r = A.validatePatch({ prefecture: bad }); assert.equal(r.ok, false, bad); assert.equal(r.error, "都道府県は一覧から選んでください");
+  }
+  assert.equal(A.validatePatch({ city: "あ".repeat(201) }).ok, false);
+  assert.equal(A.validatePatch({ city: "あ".repeat(200) }).ok, true);
+  assert.equal(A.validatePatch({ prefecture: 12 }).ok, false);
+  assert.equal(A.validatePatch({ addressDetail: "x" }).ok, false); // 番地は直接は直せない（住所から決まる）
+  assert.equal(Fn.validatePatch({ prefecture: "静岡" }).ok, false);
+});
+t("EDITABLE_FIELDS は変わらない: 統合（resolveKeep）に都道府県・市区町村は入らない", () => {
+  const r = A.resolveKeep({ prefecture: "静岡県", city: "袋井市", address: "a" }, { prefecture: "大阪府", city: "x", address: "b" }, {});
+  assert.deepEqual(Object.keys(r), ["officeName", "corpName", "address", "phone", "postalCode"]);
+  assert.equal("prefecture" in r, false);
+});
+t("composeOfficeAddress: 県の無い住所＋選んだ県 → 「県＋住所」に直り、県・市区町村・番地がそろう", () => {
+  for (const M of [A, Fn]) {
+    const r = M.composeOfficeAddress({ address: "袋井市下山梨2-10-29", prefecture: "" }, { prefecture: "静岡県" });
+    assert.deepEqual(r, { ok: true, fields: { address: "静岡県袋井市下山梨2-10-29", prefecture: "静岡県", city: "袋井市", addressDetail: "下山梨2-10-29" } });
+  }
+});
+t("composeOfficeAddress: 住所の県と選んだ県が違う → エラー（保存を止める）", () => {
+  const r = A.composeOfficeAddress({ address: "", prefecture: "" }, { address: "大阪府豊中市1-2", prefecture: "静岡県" });
+  assert.deepEqual(r, { ok: false, error: "住所の都道府県（大阪府）と選んだ都道府県（静岡県）が違います" });
+  // 住所は変えず県だけ選んだ場合も、今の住所の県と比べる
+  assert.equal(A.composeOfficeAddress({ address: "大阪府豊中市1-2" }, { prefecture: "静岡県" }).ok, false);
+});
+t("composeOfficeAddress: 住所に県が無く県も選ばない → 今の県を消さない（県の無い住所は今の県で直す）", () => {
+  const r = A.composeOfficeAddress({ address: "", prefecture: "静岡県", city: "袋井市" }, { address: "袋井市下山梨2-10-29" });
+  assert.equal(r.ok, true); assert.equal(r.fields.prefecture, "静岡県"); assert.equal(r.fields.address, "静岡県袋井市下山梨2-10-29");
+  // 県が空の prefecture を patch に入れても今の県は消えない
+  const r2 = A.composeOfficeAddress({ address: "袋井市1", prefecture: "静岡県" }, { prefecture: "", address: "袋井市2" });
+  assert.equal(r2.fields.prefecture, "静岡県");
+  assert.deepEqual(A.composeOfficeAddress({ address: "x", prefecture: "静岡県" }, { prefecture: "" }), { ok: true, fields: {} });
+  // 今も県が決まらないときは、今まで通り（県は空・番地に住所ぜんぶ・住所は変えない）
+  assert.deepEqual(A.composeOfficeAddress({ address: "", prefecture: "" }, { address: "どこか不明な住所1-2" }),
+    { ok: true, fields: { address: "どこか不明な住所1-2", prefecture: "", city: "", addressDetail: "どこか不明な住所1-2" } });
+});
+t("composeOfficeAddress: 住所が空で県だけ → prefecture のみ（address・番地は空のまま）", () => {
+  assert.deepEqual(A.composeOfficeAddress({ address: "", prefecture: "" }, { prefecture: "静岡県" }),
+    { ok: true, fields: { address: "", prefecture: "静岡県", city: "", addressDetail: "" } });
+  assert.deepEqual(A.composeOfficeAddress({ address: "" }, { prefecture: "静岡県", city: "袋井市" }).fields,
+    { address: "", prefecture: "静岡県", city: "袋井市", addressDetail: "" });
+});
+t("composeOfficeAddress: 住所は変えず県だけ選ぶ（今の住所に県が無い）→ 住所が「県＋住所」に直る", () => {
+  const r = A.composeOfficeAddress({ address: "袋井市下山梨2-10-29", prefecture: "" }, { prefecture: "静岡県" });
+  assert.equal(r.fields.address, "静岡県袋井市下山梨2-10-29");
+});
+t("composeOfficeAddress: 県のある住所は、見た目を変えずに県・市区町村・番地へ分ける（今の splitOfficeAddress と同じ）", () => {
+  assert.deepEqual(A.composeOfficeAddress({}, { address: "大阪府豊中市新千里東町1-2-3" }).fields,
+    { address: "大阪府豊中市新千里東町1-2-3", prefecture: "大阪府", city: "豊中市", addressDetail: "新千里東町1-2-3" });
+  // 政令市は区まで・郡部は郡を除く
+  assert.equal(A.composeOfficeAddress({}, { address: "大阪府大阪市北区1-1" }).fields.city, "大阪市北区");
+  assert.equal(A.composeOfficeAddress({}, { address: "沖縄県島尻郡八重瀬町1-1" }).fields.city, "");
+});
+t("composeOfficeAddress: 郵便番号が先頭の住所は、郵便番号を残し、分割には使わない", () => {
+  const r = A.composeOfficeAddress({}, { address: "〒437-0123 袋井市下山梨2-10-29", prefecture: "静岡県" });
+  assert.deepEqual(r.fields, { address: "〒437-0123 静岡県袋井市下山梨2-10-29", prefecture: "静岡県", city: "袋井市", addressDetail: "下山梨2-10-29" });
+  const r2 = A.composeOfficeAddress({}, { address: "〒437-0123 静岡県袋井市下山梨2-10-29" });
+  assert.deepEqual(r2.fields, { address: "〒437-0123 静岡県袋井市下山梨2-10-29", prefecture: "静岡県", city: "袋井市", addressDetail: "下山梨2-10-29" });
+});
+t("composeOfficeAddress: 市区町村だけ選んだとき（住所に市が無い）は住所の前に足す・違う市はエラー", () => {
+  const r = A.composeOfficeAddress({ address: "下山梨2-10-29", prefecture: "静岡県" }, { city: "袋井市" });
+  assert.deepEqual(r.fields, { address: "静岡県袋井市下山梨2-10-29", prefecture: "静岡県", city: "袋井市", addressDetail: "下山梨2-10-29" });
+  const e = A.composeOfficeAddress({ address: "静岡県袋井市下山梨2-10-29", prefecture: "静岡県", city: "袋井市" }, { city: "磐田市" });
+  assert.equal(e.ok, false);
+});
+t("composeOfficeAddress: 何も変わらなければ fields は空", () => {
+  assert.deepEqual(A.composeOfficeAddress({ address: "静岡県袋井市1" }, { phone: "1" }), { ok: true, fields: {} });
+  assert.deepEqual(A.composeOfficeAddress({ address: "静岡県袋井市1" }, { address: "静岡県袋井市1" }), { ok: true, fields: {} });
+});
 console.log(`OK test-office-merge: ${n} 件合格`);

@@ -637,7 +637,7 @@ const V = await import("../admin/js/video-catalog.js");
 t("「画面が新しくなりました」: 文面と対象は video-catalog.js の1か所・U1/U2 と STEP4 だけに出る", () => {
   const N = V.SCREEN_CHANGE_NOTICE;
   assert.deepEqual(N.videos, ["U1", "U2"]); assert.deepEqual(N.steps, ["S4"]);
-  assert.equal(N.items.length, 5); // 5つめ: 「やりとり（返事待ち）」（2026-12-13 U10）。4つめ: 見積もりのカードの「同じ法人の事業所とまとめる」（2026-12-13 U9a）
+  assert.equal(N.items.length, 6); // 6つめ: 事業所の「都道府県が未入力」（2026-12-14 U11）。5つめ: 「やりとり（返事待ち）」（2026-12-13 U10）。4つめ: 見積もりのカードの「同じ法人の事業所とまとめる」（2026-12-13 U9a）
   assert.match(N.items[3], /同じ法人の事業所とまとめる/); assert.match(N.items[3], /同じ法人の事業所をまとめて見積もる/); // U9b で同じ項目に追記
   assert.match(N.items[3], /まとめて事業所へ送付/); // U9c で同じ項目に追記
   assert.match(N.items[4], /やりとり（返事待ち）/); assert.match(N.items[4], /返事があった/); assert.match(N.items[4], /返事を待つ/); // U10

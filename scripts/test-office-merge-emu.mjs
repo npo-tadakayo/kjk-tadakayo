@@ -110,6 +110,28 @@ check("corp-only: cases updated, no activity", r.ok && r.r.casesUpdated === 2 &&
 r = await call("updateOffice", STAFF, { officeId: "U1", patch: { address: "大阪府豊中市新千里東町1-2-3" } });
 o = await get(off("U1"));
 check("address split into pref/city/detail", o.prefecture === "大阪府" && o.city === "豊中市" && o.addressDetail === "新千里東町1-2-3", JSON.stringify([o.prefecture, o.city, o.addressDetail]));
+// U11: 都道府県が未入力の事業所を直す（県が消えない・住所が「県＋住所」で保存され3つの分割がそろう・違う県は止める）
+await seedBatch([
+  [off("P1"), { officeName: "県なし事業所", corpName: "P法人", address: "袋井市下山梨2-10-29", phone: "0538000000" }],
+  [off("P2"), { officeName: "県あり事業所", corpName: "P法人", address: "静岡県袋井市1-1", prefecture: "静岡県", city: "袋井市", addressDetail: "1-1", phone: "0538000001" }],
+]);
+r = await call("updateOffice", STAFF, { officeId: "P2", patch: { phone: "0538111111" } });
+o = await get(off("P2"));
+check("pref kept when only phone changes", r.ok && o.prefecture === "静岡県" && o.city === "袋井市" && o.addressDetail === "1-1", JSON.stringify(o));
+r = await call("updateOffice", STAFF, { officeId: "P2", patch: { prefecture: "" } });
+o = await get(off("P2"));
+check("empty prefecture in patch does not erase pref", r.ok && o.prefecture === "静岡県" && o.address === "静岡県袋井市1-1", JSON.stringify(o));
+r = await call("updateOffice", STAFF, { officeId: "P1", patch: { prefecture: "愛知県", address: "静岡県袋井市下山梨2-10-29" } });
+o = await get(off("P1"));
+check("address pref differs from selected pref: invalid-argument, nothing saved", !r.ok && r.code === "invalid-argument" && /違います/.test(r.msg) && o.address === "袋井市下山梨2-10-29" && !o.prefecture, JSON.stringify([r, o]));
+r = await call("updateOffice", STAFF, { officeId: "P1", patch: { prefecture: "東京" } });
+check("pref not in list: invalid-argument", !r.ok && r.code === "invalid-argument");
+r = await call("updateOffice", STAFF, { officeId: "P1", patch: { prefecture: "静岡県" } });
+o = await get(off("P1"));
+check("pick pref only: address becomes pref+address, parts aligned", r.ok && o.address === "静岡県袋井市下山梨2-10-29" && o.prefecture === "静岡県" && o.city === "袋井市" && o.addressDetail === "下山梨2-10-29", JSON.stringify(o));
+r = await call("updateOffice", STAFF, { officeId: "P1", patch: { address: "袋井市新町1-1" } });
+o = await get(off("P1"));
+check("address without pref keeps current pref (pref+address saved)", r.ok && o.prefecture === "静岡県" && o.address === "静岡県袋井市新町1-1" && o.addressDetail === "新町1-1", JSON.stringify(o));
 r = await call("updateOffice", STAFF, { officeId: "U1", patch: { officeName: "  " } });
 check("empty name rejected", !r.ok && r.code === "invalid-argument");
 r = await call("updateOffice", STAFF, { officeId: "NOPE", patch: { phone: "1" } });

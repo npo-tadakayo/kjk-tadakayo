@@ -373,6 +373,23 @@ export async function deleteGroupCreateCases() {
   await req("DELETE", `${DOCS()}/offices/${GRPC.noCaseOffice.id}`).catch(() => {});
 }
 
+// 事業所の「都道府県が未入力」（2026-12-14 U11）の確認用。県が入っている事業所1件と、県が未入力で住所に県が無い事業所1件
+// （seed の OFFICES は県が未入力で住所に県が書いてある）。一覧の件数を変えないよう、確かめる直前に足して直後に消す
+export const PREFO = {
+  withPref: { id: "ui-office-pref-a", office: "【確認用】県あり事業所", address: "静岡県袋井市1-1", prefecture: "静岡県", city: "袋井市" },
+  noPref: { id: "ui-office-pref-b", office: "【確認用】県なし事業所", address: "テスト不明市3-3-3" },
+};
+export async function putPrefOffices() {
+  assertLocal();
+  const now = new Date();
+  await req("PATCH", `${DOCS()}/offices/${PREFO.withPref.id}`, { fields: fields({ corpName: "【確認用】県法人", officeName: PREFO.withPref.office, address: PREFO.withPref.address, prefecture: PREFO.withPref.prefecture, city: PREFO.withPref.city, addressDetail: "1-1", phone: "050-0000-0000", createdAt: now, updatedAt: now }) });
+  await req("PATCH", `${DOCS()}/offices/${PREFO.noPref.id}`, { fields: fields({ corpName: "【確認用】県法人", officeName: PREFO.noPref.office, address: PREFO.noPref.address, phone: "050-0000-0000", createdAt: now, updatedAt: now }) });
+}
+export async function deletePrefOffices() {
+  assertLocal();
+  for (const o of Object.values(PREFO)) await req("DELETE", `${DOCS()}/offices/${o.id}`).catch(() => {});
+}
+
 // 合計見積書の「まとめて事業所へ送付」（2026-12-13 U9c）の確認用。法人専用の3事業所のまとめ（quoteGroupId が同じ）。
 // 宛先は2種類（0番と1番は同じアドレス）。一覧の件数などを変えないよう、seed には入れず、確かめる直前に足して直後に消す
 export const GRPS = {

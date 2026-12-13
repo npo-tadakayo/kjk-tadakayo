@@ -40,7 +40,7 @@ let userNames = new Map(); // 担当の表示名（users から。読めなけ�
 let canEdit = false; // 閲覧のみ（viewer）は「…」メニューを出さない（サーバーでも拒否される）
 let dupMap = {};     // 事業所ID → 重複の候補 [{id, reasons}]（統合済みを除いて数える）
 
-const FIELD_LABELS = { officeName: "事業所名", corpName: "法人名", address: "住所", phone: "電話", postalCode: "郵便番号" };
+const FIELD_LABELS = { officeName: "事業所名", corpName: "法人名", address: "住所", phone: "電話", postalCode: "郵便番号", prefecture: "都道府県", city: "市区町村" };
 const REASON_LABELS = { name: "名前が同じ", phone: "電話が同じ", address: "住所が同じ" };
 const fieldKeys = () => EDITABLE_FIELDS.map((f) => (typeof f === "string" ? f : f.key));
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._t); t._t = setTimeout(() => { t.style.display = "none"; }, 3500); }
@@ -76,7 +76,10 @@ function buildGroups() {
   const get = (key, init) => { if (!groups.has(key)) groups.set(key, { key, cases: [], ...init() }); return groups.get(key); };
   offices.forEach((o) => get("o:" + o._id, () => {
     const a = areaOf({ officeId: o._id }, byId);
-    return { registered: true, office: o, corpName: o.corpName || "", officeName: o.officeName || o.name || "", address: o.address || "", pref: a.prefecture, city: a.city };
+    // 都道府県が未入力（データの prefecture が空）。統合済みは数えない。推定は住所から（一覧に「（推定）」で出す・編集の窓で最初から選ぶ）
+    const prefMissing = !o.mergedInto && !String(o.prefecture || "").trim();
+    const prefInferred = prefMissing ? parseAddress(o.address || "").prefecture : "";
+    return { registered: true, office: o, corpName: o.corpName || "", officeName: o.officeName || o.name || "", address: o.address || "", pref: a.prefecture, city: a.city, prefMissing, prefInferred };
   }));
   cases.forEach((c) => {
     let g;
@@ -122,6 +125,13 @@ function caseRows(g) {
     </tr>`).join("") + `</tbody></table>`;
 }
 
+// 都道府県の列。データに県があればそのまま。未入力なら、住所から推定できたときは「（推定）静岡県」＋バッジ、できないときはバッジだけ
+function prefCell(g) {
+  if (!g.prefMissing) return esc(g.pref) || '<span style="color:var(--color-ink-muted);font-size:12px">未登録</span>';
+  const badge = '<span class="badge badge-reply" style="font-size:11px">県が未入力</span>';
+  return (g.prefInferred ? `（推定）${esc(g.prefInferred)} ` : "") + badge;
+}
+
 let groups = [];
 function render() {
   if (!offices || !cases) return;
@@ -130,7 +140,7 @@ function render() {
   const prefs = PREFECTURES.filter((p) => groups.some((g) => g.pref === p));
   const sel = $("prefFilter"), keep = sel.value;
   sel.innerHTML = `<option value="">すべての都道府県</option>` + prefs.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join("")
-    + (groups.some((g) => !g.pref) ? `<option value="__none__">住所が未登録</option>` : "");
+    + (groups.some((g) => g.prefMissing) ? `<option value="__none__">都道府県が未入力</option>` : "");
   sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
 
   // 担当は「その事業所の案件のどれかの担当営業」で見る（未割当＝どの案件にも担当がいない）
@@ -145,11 +155,15 @@ function render() {
   const dupN = dupGroupCount(live);
   $("dupBadge").textContent = `重複の候補 ${dupN}組`;
   $("dupBadge").style.display = dupN ? "" : "none";
-  const showMerged = $("showMerged").checked, dupOnly = $("dupOnly").checked;
+  const prefMissN = groups.filter((g) => g.prefMissing).length;
+  $("prefMissingBadge").textContent = `都道府県が未入力 ${prefMissN}件`;
+  $("prefMissingBadge").style.display = prefMissN ? "" : "none";
+  const showMerged = $("showMerged").checked, dupOnly = $("dupOnly").checked, prefMissingOnly = $("prefMissingOnly").checked;
   const rows = groups.filter((g) => {
     if (g.office && g.office.mergedInto && g.office.mergeStatus !== "running" && !showMerged) return false; // 途中で止まった統合は常に出す（続きを実行できるように）
     if (dupOnly && !(g.office && dupMap[g.office._id])) return false;
-    if (pf && (pf === "__none__" ? g.pref : g.pref !== pf)) return false;
+    if (prefMissingOnly && !g.prefMissing) return false;
+    if (pf && (pf === "__none__" ? !g.prefMissing : g.pref !== pf)) return false;
     if (!matchAnyAssignee(g.cases.map((c) => c.assignedUserId), asg, myEmail)) return false;
     return !q || matchesSearch([g.officeName, g.corpName, g.address, g.office && g.office.officeCode, g.office && g.office.phone], q);
   }).sort((a, b) => cmp(a, b) || byName(a, b));
@@ -167,7 +181,7 @@ function render() {
     <tr data-key="${esc(g.key)}" tabindex="0" role="button" aria-expanded="${open.has(g.key)}" style="cursor:pointer${g.office && g.office.mergedInto ? ";opacity:.55" : ""}">
       <td>${esc(g.corpName) || "—"}</td>
       <td style="font-weight:500">${esc(g.officeName)}${g.registered ? "" : ' <span class="badge badge-2" style="font-size:11px">（マスター未登録）</span>'}${mergedTo(g) ? ` <span class="badge badge-2" style="font-size:11px">${esc(mergedTo(g))}</span>` : ""}${g.office && dupMap[g.office._id] ? ' <span class="badge badge-2" style="font-size:11px">重複の候補</span>' : ""}${g.office && g.office.officeCode ? `<div style="font-size:12px;font-weight:400;color:var(--color-ink-muted)">事業所番号 ${esc(g.office.officeCode)}</div>` : ""}</td>
-      <td>${esc(g.pref) || '<span style="color:var(--color-ink-muted);font-size:12px">未登録</span>'}</td>
+      <td>${prefCell(g)}</td>
       <td>${esc(g.city) || '<span style="color:var(--color-ink-muted);font-size:12px">未登録</span>'}</td>
       <td>${g.cases.length}</td>
       <td>${g.latest ? `<span class="badge badge-${esc(g.latest.status)}">${esc(statusText(g.latest))}</span>` : "—"}</td>
@@ -201,24 +215,32 @@ function openMenu(btn) {
 function setModal(id, on) { $(id).classList.toggle("open", on); }
 
 // ===== 編集 =====
-let editId = null;
+let editId = null, editInferred = "";
 function openEdit(id) {
   const o = offices.find((x) => x._id === id); if (!o) return;
   editId = id;
   $("efOfficeName").value = o.officeName || ""; $("efCorpName").value = o.corpName || "";
   $("efPostalCode").value = o.postalCode || ""; $("efAddress").value = o.address || ""; $("efPhone").value = o.phone || "";
+  // 都道府県: 未入力のときは住所から推定した県を最初から選んでおく（正しければそのまま保存）
+  editInferred = !String(o.prefecture || "").trim() ? parseAddress(o.address || "").prefecture : "";
+  const cur = o.prefecture || editInferred || "";
+  $("efPrefecture").innerHTML = `<option value="">選んでください</option>` + PREFECTURES.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join("")
+    + (cur && !PREFECTURES.includes(cur) ? `<option value="${esc(cur)}">${esc(cur)}</option>` : "");
+  $("efPrefecture").value = cur; $("efCity").value = o.city || "";
   $("efError").style.display = "none";
   updateEditNotice(); setModal("editModal", true); $("efOfficeName").focus();
 }
 function editPatch() {
   const o = offices.find((x) => x._id === editId) || {};
-  const vals = { officeName: $("efOfficeName").value, corpName: $("efCorpName").value, postalCode: $("efPostalCode").value, address: $("efAddress").value, phone: normalizePhone($("efPhone").value) };
+  const vals = { officeName: $("efOfficeName").value, corpName: $("efCorpName").value, postalCode: $("efPostalCode").value, address: $("efAddress").value, phone: normalizePhone($("efPhone").value),
+    prefecture: $("efPrefecture").value, city: $("efCity").value };
   const patch = {};
   Object.keys(vals).forEach((k) => { if (vals[k].trim() !== String(o[k] || "").trim()) patch[k] = vals[k]; });
   return patch;
 }
 function updateEditNotice() {
   $("efError").style.display = "none"; // 入力し直したら前のエラーは消す
+  $("efPrefHint").style.display = editInferred && $("efPrefecture").value === editInferred ? "block" : "none";
   const p = editPatch(), n = cases.filter((c) => c.officeId === editId).length, el = $("efNotice");
   const lines = [];
   if (("officeName" in p || "corpName" in p) && n > 0) lines.push(`この事業所の案件 ${n} 件の表示名も変わります`);
@@ -409,7 +431,7 @@ onAuthStateChanged(auth, async (user) => {
   $("prefFilter").addEventListener("change", render);
   myEmail = user.email;
   canEdit = !isViewer(role);
-  for (const [id, key] of [["dupOnly", "offices.dupOnly"], ["showMerged", "offices.showMerged"]]) {
+  for (const [id, key] of [["dupOnly", "offices.dupOnly"], ["prefMissingOnly", "offices.prefMissingOnly"], ["showMerged", "offices.showMerged"]]) {
     $(id).checked = loadPref(key, "") === "1";
     $(id).addEventListener("change", () => { savePref(key, $(id).checked ? "1" : ""); render(); });
   }
@@ -434,7 +456,8 @@ onAuthStateChanged(auth, async (user) => {
     items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
   });
   document.addEventListener("click", (e) => { if (menuBtn && !e.target.closest("#rowMenu") && !e.target.closest(".row-menu-btn")) closeMenu(); });
-  ["efOfficeName", "efCorpName"].forEach((id) => $(id).addEventListener("input", updateEditNotice));
+  ["efOfficeName", "efCorpName", "efCity", "efAddress"].forEach((id) => $(id).addEventListener("input", updateEditNotice));
+  $("efPrefecture").addEventListener("change", updateEditNotice);
   $("editSaveBtn").addEventListener("click", saveEdit);
   $("newOfficeBtn").style.display = canEdit ? "" : "none";
   $("newOfficeBtn").addEventListener("click", () => openNewOffice(null));

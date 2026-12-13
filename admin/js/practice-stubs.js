@@ -16,7 +16,7 @@ import { deliveryModeOf, canPickup, shipStatusOf, senderForLabel, warehouseActio
 // 発送の5段（2026-11-12）。本物は functions/ship-steps.js（判定は同じ ship-steps-rules）
 import { stepOf, finalConfirmOn, requestMissing, requestMissingText, validateAccept, acceptPatchOf, canAccept, canComplete,
   completeBlockedText, sortByDesired, PACK_TYPES, packTypeOf, readerQty, ACCEPT_DECISIONS, isNewFlow } from "/js/ship-steps-rules.js";
-import { validatePatch, resolveKeep, buildAliases, checkMerge, pickRestorable, canRestoreTo, shipmentSyncPlan, shipmentSyncActivity, shipmentSyncActivityId } from "/js/office-merge.js";
+import { validatePatch, composeOfficeAddress, resolveKeep, buildAliases, checkMerge, pickRestorable, canRestoreTo, shipmentSyncPlan, shipmentSyncActivity, shipmentSyncActivityId } from "/js/office-merge.js";
 import { groupOf as joinGroupOf, pickLatest as joinPickLatest, checkJoinCandidates, planGroupAssignment, planLeave, canLeaveState, MAX_GROUP_SIZE as JOIN_MAX, TOO_MANY as JOIN_TOO_MANY, checkCreateCandidates, groupSizeAfterCreate, planCreateAssignment, carryGroupFields, isStamped as joinIsStamped } from "/js/quote-group-join-rules.js"; // まとめ見積もりに入れる・外す（2026-12-13 U9a・本物は functions/index.js の staffJoinQuoteGroup / staffLeaveQuoteGroup）
 import { checkSendRequest as sendCheckRequest, groupMailSubject as sendGroupSubject, isResendMail as sendIsResend } from "/js/quote-group-send-rules.js"; // まとめて事業所へ送付の判定（2026-12-13 U9c・本物は functions/index.js の staffSendQuoteGroupMail）
 import { replyMarkForSend } from "/js/reply-wait.js";
@@ -1530,6 +1530,12 @@ export const PRACTICE_STUBS = {
       const newName = "officeName" in p ? p.officeName : oldName;
       const newCorp = "corpName" in p ? p.corpName : oldCorp;
       const nameChanged = newName !== oldName, corpChanged = newCorp !== oldCorp;
+      // 住所と 都道府県・市区町村・番地 をそろえる（functions/index.js の updateOffice と同じ関数・U11）
+      const { prefecture: _pf, city: _ct, ...pBase } = p;
+      const comp = composeOfficeAddress(o, p);
+      if (!comp.ok) throw oErr("invalid-argument", comp.error);
+      const f = comp.fields;
+      if ("address" in f && f.address !== String(o.address || "").trim()) pBase.address = f.address;
       const u = me();
       let casesUpdated = 0;
       if (nameChanged || corpChanged) {
@@ -1548,10 +1554,9 @@ export const PRACTICE_STUBS = {
         }
         casesUpdated = targets.length;
       }
-      const ships = await syncOfficeShipmentsPractice(officeId, o, { ...o, ...p }); // 出荷の届け先の写し（2-2d）
-      const upd = { ...p, updatedAt: serverTimestamp(), updatedBy: u.email };
+      const ships = await syncOfficeShipmentsPractice(officeId, o, { ...o, ...pBase }); // 出荷の届け先の写し（2-2d）
+      const upd = { ...pBase, ...f, updatedAt: serverTimestamp(), updatedBy: u.email };
       if (nameChanged) upd.aliases = buildAliases({ aliases: o.aliases, officeName: oldName }, {}, newName);
-      if ("address" in p && p.address !== String(o.address || "").trim()) Object.assign(upd, splitOfficeAddress(p.address));
       await updateDoc(ref, { ...upd, opLock: deleteField() });
       const parts = [casesUpdated ? `案件 ${casesUpdated} 件の表示名` : "", ships.updated.length ? `下書きの出荷 ${ships.updated.length} 件の届け先` : ""].filter(Boolean);
       showPracticeNotice(parts.length ? `事業所を直しました（${parts.join("・")}も更新）` : "事業所を直しました");
