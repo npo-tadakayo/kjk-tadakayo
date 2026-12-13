@@ -467,4 +467,15 @@ t("composeOfficeAddress（レビュー指摘）: 郡部で町村名を入れて�
   const r2 = A.composeOfficeAddress({ address: "島尻郡八重瀬町字富盛1", prefecture: "" }, { prefecture: "沖縄県", city: "八重瀬町" });
   assert.equal(r2.fields.address, "沖縄県島尻郡八重瀬町字富盛1");
 });
+t("composeOfficeAddress: 町名に「市」が入る郡部の町（市川三郷町など）と、名前に「市」が入る郡（余市郡）を郡部として読む", () => {
+  const r = A.composeOfficeAddress({ address: "山梨県西八代郡市川三郷町岩間5000番地", prefecture: "", city: "西八代郡市" }, { prefecture: "山梨県", city: "西八代郡市川三郷町" });
+  assert.deepEqual(r.fields, { address: "山梨県西八代郡市川三郷町岩間5000番地", prefecture: "山梨県", city: "西八代郡市川三郷町", addressDetail: "岩間5000番地" });
+  for (const a of ["山梨県西八代郡市川三郷町岩間5000番地", "富山県中新川郡上市町横法音寺1", "北海道余市郡余市町黒川町1"]) {
+    const x = A.composeOfficeAddress({ address: "" }, { address: a });
+    assert.ok(!/市$/.test(x.fields.city), `${a} → ${x.fields.city}`); // 「西八代郡市」「中新川郡上市」「余市」で切らない
+  }
+  assert.equal(A.composeOfficeAddress({ address: "" }, { address: "奈良県大和郡山市北郡山町248" }).fields.city, "大和郡山市");
+  assert.equal(A.composeOfficeAddress({ address: "" }, { address: "福岡県小郡市小郡255" }).fields.city, "小郡市");
+  assert.equal(A.composeOfficeAddress({ address: "" }, { address: "千葉県市川市八幡1-1-1" }).fields.city, "市川市");
+});
 console.log(`OK test-office-merge: ${n} 件合格`);
