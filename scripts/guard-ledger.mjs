@@ -635,18 +635,22 @@ bool("org-phone-single-source", "T3-2", "代表電話番号の直書きが、正
   const PLACEHOLDER = ["admin/settings.html"]; // partnerContactPhone 欄の入力例（placeholder）。別の連絡先の欄なので、番号の例として残す
   const allowed = new Set([SRC, ...COPIES, ...FROZEN, ...PLACEHOLDER]);
   const adminHtml = fs.readdirSync(path.join(ROOT, "admin")).filter((f) => f.endsWith(".html")).map((f) => path.join("admin", f));
-  const files = [...walk("admin/js", [...TEXT_EXT]), ...walk("js", [...TEXT_EXT]), ...walk("functions", [...TEXT_EXT]), ...topFiles([".html"]), ...adminHtml];
-  const PHONE = /050[-‐ー−]?8894[-‐ー−]?9502/g;
-  const stray = grepFiles(files.filter((f) => !allowed.has(f)), PHONE, { skipComment: true });
+  const files = [...walk("admin/js", [...TEXT_EXT]), ...walk("js", [...TEXT_EXT]), ...walk("functions", [...TEXT_EXT]), ...topFiles([".html"]), ...adminHtml, ...walk("scripts/quote-cover")]; // 見積の表紙（社外に出す）も（3-2 レビュー低4）
   const m = fs.existsSync(path.join(ROOT, SRC)) ? read(SRC).match(/ORG_PHONE\s*=\s*["']([^"']+)["']/) : null;
-  if (!m) return { ok: false, detail: "org-contact.js に ORG_PHONE が無い", hits: stray };
+  if (!m) return { ok: false, detail: "org-contact.js に ORG_PHONE が無い", hits: [] };
   const src = m[1];
+  // 探す番号の型は正本の値から作る（区切りの揺れも拾う）。番号を変えたあとに新しい番号を直書きしても見逃さない（3-2 レビュー低1）。
+  // 今の番号（050-8894-9502）も、番号を変えたあとの取り残しとして探し続ける
+  const sepRe = (tel) => tel.replace(/\D/g, "").replace(/^(\d{3})(\d{4})(\d{4})$/, "$1[-‐ー−]?$2[-‐ー−]?$3");
+  const PHONE = new RegExp([...new Set([sepRe(src), sepRe("050-8894-9502")])].join("|"), "g");
+  const stray = grepFiles(files.filter((f) => !allowed.has(f)), PHONE, { skipComment: true });
   const wrong = [];
   for (const f of COPIES) {
     if (!fs.existsSync(path.join(ROOT, f))) { wrong.push({ file: f, line: 0 }); continue; }
-    // 写しに書いてある 050 の番号のうち、正本と違うものを拾う（正本の番号が1つも無いのも拾う）
-    for (const h of grepFiles([f], /050[-‐ー−]?\d{4}[-‐ー−]?\d{4}/g, { skipComment: true })) if (h.text !== src) wrong.push(h);
+    // 写しに正本の番号が無ければずれ。正本と違う「今の番号の取り残し」もずれ。
+    // 写しにある別の正当な番号（例: 別の保管場所の電話）は数えない（3-2 レビュー低2）
     if (!read(f).includes(src)) wrong.push({ file: f, line: 0 });
+    for (const h of grepFiles([f], PHONE, { skipComment: true })) if (h.text !== src) wrong.push(h);
   }
   const hits = [...stray, ...wrong];
   return { ok: hits.length === 0, detail: `${stray.length}件の直書き・${wrong.length}件の写しのずれ${hits.length ? `（${hits.slice(0, 3).map(at).join("・")}）` : ""}`, hits };
