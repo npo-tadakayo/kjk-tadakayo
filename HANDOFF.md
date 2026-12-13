@@ -3,6 +3,17 @@
 > 📁 **2026-09-13 に、9/11 までの完了済みの作業記録を `HANDOFF_ARCHIVE.md` へ移した**（承諾書・㉔セッション・メール送信元・Formspree・見積もり改修の一次/二次・申込モーダルの不具合）。
 > 経緯を追うときはそちらを見る。
 
+## 📝 2026-12-15 伴走実績・報酬 第1〜4段と住所の読み取りの直しを本番反映（次田さん「第１〜4まで一気に進めて本番まで出してください」）
+- **設計と決定**: 共有メモ `設計_第1段_振り分け担当と受付通知_20261214.md`（決定1〜4）・`設計_第2〜4段_伴走実績と報酬_20261214.md`（R1 見学は実施者だけ／R2 同じ人の複数の役は足す／R3 OJT は記録の月・3回超で印／R4 締めを外せるのは管理者・履歴を残す）
+- **中身**: #181 住所の読み取り（町名に「市」が入る郡部の町・名前に「市」が入る郡）／#184 第1段 振り分け担当（appConfig/settings.triageAssignees）・振り分けた人の記録（cases.triagedBy/triagedByName/triagedAt・onCaseAssigned が最初の担当で1回だけ書く・クライアントは書けない）・受付通知5種の2行・ホーム「振り分け待ち」と案件一覧 ?triage=wait・県の判定を画面と通知でそろえた（admin/js/area.js＝functions/area.mjs）／#185 第2〜4段 数え方（reward-core）・画面「伴走実績・報酬」・Callable getRewardReport・closeRewardMonth・reopenRewardMonth・rewardClosings（carried で締め後の差分を持ち越し）／#182・#183 偶発で落ちる画面テスト2件
+- **独立レビューで直したもの**: 第1段＝ルールのテスト不足・通知の文面のテスト不足・再発火のテストが弱い・県の判定のずれ／第2〜4段＝締め後の差分が直前の1か月しか出ず払い漏れになる（carried の台帳に）・取り消し→再発行で月が移ったときの印（movedTo）・読む量（select・1回）・当月は締められない・非管理者に締めた人のメールを返さない
+- **本番**: 12/15 02:55 Functions updateOffice・mergeOffices（#181）／03:24 Functions onCaseAssigned・webhookLpInquiry・webhookMitsumori・acceptQuote（更新）・getRewardReport・closeRewardMonth・reopenRewardMonth（新規・allUsers 確認）／firestore.rules／03:33 管理画面（version `35e1b728b9e3e7fe`）
+- **確かめたこと**: CI（test・emulator・ui）すべて合格で #181・#184・#185 をマージ／main で普通 96/96・写しの一致 14/14・見張り 赤0／プレビュー（`reward-1215`）と本番で 報酬の画面・設定の振り分け担当・ホームの振り分け待ち（16件）を表示／本番の配信物 rewards・settings・dashboard・cases が機械検査 PASS・JS 4本がハッシュ一致／出したあとの ERROR ログ 0件／本番データの日付の形（請求書の発行日 233件・記録の日付 99件）がすべて YYYY-MM-DD
+- **未確認**: 手元の画面テストとエミュレータの通し（ポート 8080 を残ったエミュレータがふさいでいて回せず。CI では合格）／本番で月を締める操作（本番データが変わるため押していない）
+- **判断待ち（次田さん）**: 12/1 以降の「振り分けた人」のさかのぼり — 一覧 `一覧_振り分けた人のさかのぼり_20261215.md`（書く77件・書かない13件）。OK のあとで1回だけ書く
+- **戻し先**: 管理画面 `aa9ebfca5aee8d9e`／Functions updateoffice-00005-pur・mergeoffices-00003-soz・oncaseassigned-00007-ruq・webhooklpinquiry-00028-moz・webhookmitsumori-00033-lux・acceptquote-00029-koh（新規3本は戻すなら削除）／rules `c165c807-2cd5-43d3-a8a3-8e3e1b545ac0`
+- **このあと**: #186 文字の色の濃さ（20画面を実測して直した）／動画（U1・U2 v1.5・U5 v1.4・単元11「12月の改修」）とマニュアルを確認用に作る → 次田さんの確認後に差し替え・SCREEN_CHANGE_NOTICE を消す・確認テストに1問／LP の x-robots-tag は設計どおり（直さない）
+
 ## 📝 2026-12-14 画面の改良 U11（事業所の都道府県が未入力）を本番反映
 - **手順書と決定**: 共有メモ `手順書_事業所の都道府県が未入力_20261214.md`（決定0 順番／1 未入力＝データの prefecture が空・推定は「（推定）」／2 編集の窓に都道府県・市区町村／3 住所に県が無ければ「県＋住所」にそろえ、違う県は止める）
 - **中身**: #179。一覧に「県が未入力」の印と「都道府県が未入力 N件」・絞り込み。編集の窓に都道府県（47）と市区町村（推定の県を先に選び、保存される県と住所を窓に出す）。`updateOffice` が prefecture・city を受け取る（`composeOfficeAddress`）。住所だけ直すと県が空で上書きされる不具合を修正。`EDITABLE_FIELDS`（統合・出荷同期）は変えていない
