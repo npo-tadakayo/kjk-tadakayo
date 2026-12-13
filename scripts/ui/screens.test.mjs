@@ -1147,7 +1147,10 @@ async function runRole(browser, roleKey) {
     await check(role, "出荷・請求", role === "admin"
       ? "パートナー管理タブに「編集」「停止」「削除」「認定パートナーを追加」が出る（管理者）"
       : "パートナー管理タブに「編集」「停止」「削除」「認定パートナーを追加」が出ない（「発注案内」「宛名」は出る）", async () => {
-      await page.click('button.tab[data-tab="partners"]');
+      // タブのボタンは画面の準備（initTabs）が終わる前に押すと効かず、パートナー管理の欄が隠れたままになる（CI でときどき）。
+      // ?tab=partners で開けば、準備の中でタブが開く
+      await page.goto(`${BASE}/supply.html?emu=1&tab=partners`);
+      await page.waitForFunction(() => document.getElementById("tab-partners")?.classList.contains("active"), null, { timeout: WAIT });
       await waitText(page, "#partnersBody", [PARTNER.partnerName]);
       // 行の文字が先に出て、ボタンが描き直しで後から出ることがある（CI で 12/13 に3回）。
       // 名前を含む行がほかのテストの登録で2行になると locator が1つに決まらず待ちが失敗していた（12/14）。名前が完全に一致する行を DOM で待つ
