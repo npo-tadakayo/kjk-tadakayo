@@ -31,6 +31,16 @@ const actCount = {};
 vals("activities").forEach((a) => { actCount[a.caseId] = (actCount[a.caseId] || 0) + 1; });
 for (const id of Object.keys(seed.cases)) ok(actCount[id] >= 1 && actCount[id] <= 3, `対応記録は案件ごとに1〜3件 ${id}`);
 
+// 返事待ちの練習用（2026-12-13 U10）: 発信の記録が2件だけ印つき。印のときの案件の状態が入り、ホームに出る日数（既定3日）を過ぎている
+const waiting = vals("activities").filter((a) => a.awaitReply === true);
+eq(waiting.length, 2, "返事待ちの練習用×2");
+for (const a of waiting) {
+  eq(a.replyState, "waiting", "replyState は waiting");
+  ok(["email_out", "phone_out", "gmail_sent"].includes(a.type), "印はこちらから連絡した記録だけ");
+  eq(a.caseStatusAtMark, seed.cases[a.caseId].status, "印のときの案件の状態＝いまの状態（練習の途中で状態を進めると外れる）");
+  ok(Math.floor((NOW - a.occurredAt) / 86400000) >= 3, "ホームに出る日数（3日）を過ぎている");
+}
+
 // ① ステータス内訳
 const byStatus = {};
 vals("cases").forEach((c) => { byStatus[c.status] = (byStatus[c.status] || 0) + 1; });

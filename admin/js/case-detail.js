@@ -18,6 +18,8 @@ import { STATUS_LABELS, SOURCE_LABELS, ARCHIVE_REASONS, dupKeys, pairKey,
 import { ACTIVITY_ICONS, ACTIVITY_LABELS, AI_TITLES, escHtml, formatDateTime, toDateInput, toYmdJst, calcExpectedDeposit, askLostReason,
   officeAddressText, mapsSearchUrl } from "/js/case-detail-util.js";
 import { visitSummary } from "/js/schedule-core.js";
+import { replyMarkForManual, resolveReplyWaitConfig, OUTBOUND_TYPES } from "/js/reply-wait.js"; // 返事待ち（2026-12-13 U10）
+import { replyBadgeHtml, replyActionsHtml, replyViewOf, bindReplyActions } from "/js/reply-wait-ui.js";
 // 事業種別（cases.serviceType）と「コピーして別の事業種別で作る」（2026-11-01）
 import { serviceTypeOptionsHtml, planHintText, isServiceType, isDupExcludedPair } from "/js/service-types.js";
 import { buildCopiedCase, copyActivityTexts } from "/js/case-copy.js";
@@ -88,6 +90,7 @@ fillStatusOptions(document.getElementById("statusSelect"));
 
 let currentCase = null;
 let latestActivities = [];
+let canReply = false; // 返事待ちのボタンを出すか（閲覧のみは出さない・2026-12-13 U10）
 let latestSessions = [];
 let isAdmin = false;
 // 統合（mergeInto）は取り消せないので「閲覧のみ（viewer）」には出さない。
@@ -607,8 +610,13 @@ function renderTimeline(activities) {
     el.innerHTML = `<div class="empty-state"><i class="ti ti-notes" aria-hidden="true"></i><p>まだ対応記録はありません。電話やメールでやり取りしたら、上の「記録を追加」から残します。</p></div>`;
     return;
   }
-  el.innerHTML = `<div class="timeline">${activities.map((a) => `
-    <div class="timeline-item">
+  const now = new Date();
+  const replyCfg = resolveReplyWaitConfig(appSettings);
+  const canAct = canReply; // 閲覧のみは見るだけ（練習生は練習DBで操作できる）
+  el.innerHTML = `<div class="timeline">${activities.map((a) => {
+    const rv = replyViewOf(a, currentCase, now);
+    return `
+    <div class="timeline-item" data-act-id="${escHtml(a._id)}" data-reply-status="${escHtml(rv.status)}">
       <div class="timeline-dot">
         <i class="ti ${ACTIVITY_ICONS[a.type] || "ti-notes"}" aria-hidden="true"></i>
       </div>
@@ -618,12 +626,13 @@ function renderTimeline(activities) {
           <span>${formatDateTime(a.occurredAt)}</span>
           <span>${escHtml(a.userName || a.userId || "")}</span>
         </div>
+        ${rv.status ? `<div style="margin-top:4px">${replyBadgeHtml(rv.status, rv.days, replyCfg.days)}${rv.status === "waiting" ? replyActionsHtml(a._id, canAct) : ""}</div>` : ""}
         ${a.subject ? `<div class="timeline-subject">${escHtml(a.subject)}</div>` : ""}
         ${a.body ? `<div class="timeline-body">${escHtml(a.body)}</div>` : ""}
         ${refLinkHtml(a)}
       </div>
     </div>
-  `).join("")}</div>`;
+  `; }).join("")}</div>`;
 }
 
 // 元の記録（伴走支援の記録・当日）への参照がある行に「〜を開く」を出す（2026-11-10・設計書 提案5）。
@@ -1636,10 +1645,13 @@ async function addActivity(userId, userName) {
       subject,
       body,
       attachmentUrls: [],
+      // 「返事を待つ」（メール送信・電話発信のときだけ・既定オフ）。印を付けたときの案件の状態も残す（状態が進んだら返事待ちから外れる）
+      ...replyMarkForManual(type, document.getElementById("activityAwaitReply")?.checked === true, currentCase?.status),
     });
     await updateDoc(doc(db, "cases", caseId), { updatedAt: serverTimestamp() });
     document.getElementById("activitySubject").value = "";
     document.getElementById("activityBody").value = "";
+    const awaitChk = document.getElementById("activityAwaitReply"); if (awaitChk) awaitChk.checked = false;
     showToast("記録を追加しました");
   } finally {
     btn.disabled = false;
@@ -2164,6 +2176,7 @@ onAuthStateChanged(auth, async (user) => {
   isAdmin = isAdminRole(myRole);
   canMerge = canEdit(myRole); // 閲覧のみでない人（以前の「管理者かスタッフ」と同じ。ルールの isEditor とそろえた・2026-12-12 2-1d）
   canCopy = !isViewer(myRole);
+  canReply = !isViewer(myRole); // 返事待ちの「返事があった」「対応不要にする」（U10）
   currentUser = user;
 
   document.getElementById("userEmail").textContent = user.displayName || user.email;
@@ -2411,6 +2424,7 @@ onAuthStateChanged(auth, async (user) => {
     }
     if (invUrl) { if (invTab) invTab.location.href = invUrl; else location.href = invUrl; }
     currentCase.status = Number(e.target.value);
+    renderTimeline(latestActivities); // 返事待ちの印は案件の状態が進むと外れる（U10）
     applyStatusGuard(currentCase);
     renderLostReason(currentCase);
     renderNextStep(); // 次の一手を即座に更新
@@ -2514,6 +2528,18 @@ onAuthStateChanged(auth, async (user) => {
     renderTimeline(latestActivities);
     supportChecklist?.setActivities?.(latestActivities); // 当日タブの「記録済み」の表示
   });
+  // 返事待ちの「返事があった」「対応不要にする」（一覧は描き直されるので親で受ける。書いたあとは購読が描き直す）
+  bindReplyActions(document.getElementById("timelineEl"), {
+    db,
+    getAct: (id) => latestActivities.find((a) => a._id === id),
+    getUser: () => ({ uid: currentUser?.uid || "", name: currentUser?.displayName || currentUser?.email || "" }),
+    onDone: (kind) => showToast(kind === "replied" ? "返事を記録して、返事待ちから外しました" : "対応不要にしました"),
+    onError: (m) => alert(m),
+  });
+  // 記録を追加する種別が、こちらから連絡するもの（メール送信・電話発信）のときだけ「返事を待つ」を出す
+  const typeSel = document.getElementById("activityType");
+  const syncAwait = () => { const row = document.getElementById("awaitReplyRow"); if (row) row.style.display = OUTBOUND_TYPES.includes(typeSel.value) && typeSel.value !== "gmail_sent" ? "" : "none"; };
+  typeSel?.addEventListener("change", syncAwait); syncAwait();
   // 対応記録の「当日の記録を開く」「伴走支援の記録を開く」（一覧は描き直されるので親で受ける）
   document.getElementById("timelineEl").addEventListener("click", (e) => {
     const b = e.target.closest && e.target.closest(".act-ref-open");

@@ -1357,3 +1357,11 @@ th.sortable .sort-ind { font-size: 10px; color: var(--color-primary); }
 .tabs-help { display: flex; justify-content: flex-end; align-items: center; margin: calc(-1 * var(--space-3)) 0 var(--space-3); font-size: 12px; color: var(--color-ink-muted); }
 /* 入力欄の下の1行説明（U5）。文字は --color-ink-muted（白地で 6:1 以上） */
 .field-hint { display: block; flex-basis: 100%; margin: 2px 0 0; font-size: 12px; line-height: 1.5; color: var(--color-ink-muted); font-weight: 400; }
+
+/* ========== 返事待ち（2026-12-13 U10・admin/js/reply-wait.js）========== */
+.badge-reply { background: #fdeec8; color: #7a4b0c; border: 1px solid #d9a441; }
+.badge-reply-late { background: #fde4e4; color: #9b1c1c; border: 1px solid #e0a0a0; } /* 設定の日数を過ぎた */
+.badge-reply-done { background: var(--color-bg); color: var(--color-ink-muted); font-weight: 500; }
+.reply-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; margin-left: 6px; vertical-align: middle; }
+.reply-actions .btn { font-size: 12px; padding: 4px 10px; }
+.reply-choice { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 14px; cursor: pointer; }

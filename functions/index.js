@@ -47,6 +47,9 @@ const loadQuoteGroupJoin = () => (_qgj ||= import("./quote-group-join-rules.mjs"
 // 合計見積書から「まとめて事業所へ送付」するときの判定（純粋 ESM・正本 admin/js/quote-group-send-rules.js のコピー・2026-12-13 U9c）
 let _qgs;
 const loadQuoteGroupSend = () => (_qgs ||= import("./quote-group-send-rules.mjs"));
+// 返事待ちの印の判定（純粋 ESM・正本 admin/js/reply-wait.js のコピー・2026-12-13 U10）
+let _rw;
+const loadReplyWait = () => (_rw ||= import("./reply-wait.mjs"));
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -1239,6 +1242,23 @@ async function alertQuoteMailTotalLimit(day) {
   }
 }
 
+// 見積メールの対応記録（gmail_sent）に付ける「返事待ち」の印の項目（2026-12-13 U10・次田さん決定 第4弾 決定4）。
+// kind は reply-wait.js の SEND_KINDS（見積書・見積もりの案内を事業所へ送ったものだけ印を付ける。受注確定の確認などは付けない）。
+// 案件のいまの状態を caseStatusAtMark に入れる（案件の状態がこれより進んだら、画面が返事待ちから外す）。
+// 読めなくてもメールの送信・記録は止めない（状態なしの印になる＝「状態が進んだ」では外れない）。
+async function replyMarkFor(kind, caseId) {
+  try {
+    const R = await loadReplyWait();
+    if (!R.isReplyMarkedSend(kind)) return {};
+    let st = null;
+    try {
+      const cs = await db.collection("cases").doc(String(caseId)).get();
+      if (cs.exists) st = cs.data().status;
+    } catch (e) { console.warn("replyMarkFor: 案件の状態を読めませんでした:", e.message); }
+    return R.replyMarkFields(st);
+  } catch (e) { console.error("replyMarkFor error:", e); return {}; }
+}
+
 exports.sendQuotePdf = onRequest(
   { region: "asia-northeast1", cors: true, timeoutSeconds: 120, memory: "512MiB", serviceAccount: SA_MAIL },
   async (req, res) => {
@@ -1322,6 +1342,7 @@ exports.sendQuotePdf = onRequest(
                 caseId: q.caseId, type: "gmail_sent", occurredAt: admin.firestore.FieldValue.serverTimestamp(),
                 userId: "system", userName: sent.sender,
                 subject: `メール送信: ${subject}`, body: `宛先: ${to}（見積書PDF添付・自動送付・${saves.length}事業所分）`, attachmentUrls: [saved.url],
+                ...(await replyMarkFor("quote_web_group", q.caseId)), // 返事待ちの印（U10）
               });
             }
           } catch (e) { mailError = e.message; console.error("sendQuotePdf(group) mail error:", e); }
@@ -1374,6 +1395,7 @@ exports.sendQuotePdf = onRequest(
             caseId: q.caseId, type: "gmail_sent", occurredAt: admin.firestore.FieldValue.serverTimestamp(),
             userId: "system", userName: sent.sender,
             subject: `メール送信: ${m.subject}`, body: `宛先: ${to}（見積書PDF添付・自動送付）`, attachmentUrls: [saved.url],
+            ...(await replyMarkFor("quote_web", q.caseId)), // 返事待ちの印（U10）
           });
         } catch (e) { mailError = e.message; console.error("sendQuotePdf mail error:", e); }
         if (!mailed) await releaseQuoteMailSlot(slot); // 送れなかった分は数えない
@@ -2601,6 +2623,7 @@ async function mailRevisedQuote({ base, quoteId, estNo, version, amounts, sendMa
       caseId: base.caseId, type: "gmail_sent", occurredAt: admin.firestore.FieldValue.serverTimestamp(),
       userId: request.auth.uid, userName: email,
       subject: `メール送信: 【変更後】お見積もり（${estNo} v${version}）`, body: `宛先: ${to}`, attachmentUrls: [],
+      ...(await replyMarkFor("quote_revised", base.caseId)), // 返事待ちの印（U10）
     });
     return true;
   } catch (e) { console.error("mailRevisedQuote error:", e); return false; }
@@ -2774,6 +2797,7 @@ exports.resendQuoteMail = onCall(
       await db.collection("activities").add({
         caseId: q.caseId, type: "gmail_sent", occurredAt: now, userId: request.auth.uid, userName: email,
         subject: `メール送信: ${plan.subject}`, body: `宛先: ${to}（見積書PDF添付）`, attachmentUrls: q.pdfUrl ? [q.pdfUrl] : [],
+        ...(await replyMarkFor("quote_staff_resend", q.caseId)), // 返事待ちの印（U10）
       });
       await db.collection("cases").doc(q.caseId).update({ updatedAt: now });
       return { ok: true, id: sent.id };
@@ -2884,6 +2908,7 @@ exports.staffSendQuoteGroupMail = onCall(
         subject: `メール送信: ${m.subject}`,
         body: `宛先: ${to}（見積書PDF・合計見積書PDF添付・スタッフ送付・まとめて${saves.length}事業所分${parts > 1 ? `・${part}/${parts}通目` : ""}）`,
         attachmentUrls: [saved.url],
+        ...(await replyMarkFor("quote_staff_group", q.caseId)), // 返事待ちの印（U10）
       });
       await db.collection("cases").doc(q.caseId).update({ updatedAt: now });
     }
@@ -3053,6 +3078,7 @@ exports.staffCreateQuote = onCall(
           caseId: kase.id, type: "gmail_sent", occurredAt: admin.firestore.FieldValue.serverTimestamp(),
           userId: request.auth.uid, userName: email,
           subject: `メール送信: お見積り内容のご案内（${estNo} v${version}）`, body: `宛先: ${contactEmail}`, attachmentUrls: [],
+          ...(await replyMarkFor("quote_staff_notice", kase.id)), // 返事待ちの印（U10）
         });
       } catch (e) { console.error("staffCreateQuote mail error:", e); }
     }
@@ -3392,6 +3418,7 @@ exports.saveQuotePdf = onCall(
           await db.collection("activities").add({
             caseId: q.caseId, type: "gmail_sent", occurredAt: now, userId: request.auth.uid, userName: sent.sender,
             subject: `メール送信: ${m.subject}`, body: `宛先: ${to}（見積書PDF添付・スタッフ送付）`, attachmentUrls: [saved.url],
+            ...(await replyMarkFor("quote_staff_pdf", q.caseId)), // 返事待ちの印（U10）
           });
         } catch (e) {
           console.error("saveQuotePdf mail error:", e);

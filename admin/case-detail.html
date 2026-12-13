@@ -225,6 +225,13 @@
                 <label class="form-label" for="activityBody">内容</label>
                 <textarea class="form-control" id="activityBody" rows="3" placeholder="対応内容を入力..."></textarea>
               </div>
+              <!-- 返事待ち（2026-12-13 U10）: こちらから連絡した記録（メール送信・電話発信）だけ。チェックすると返事が来るまで「返事待ち」に出る -->
+              <div id="awaitReplyRow" style="display:none;margin-bottom:var(--space-3)">
+                <label style="display:flex;align-items:center;gap:8px;min-height:40px;font-size:14px;cursor:pointer">
+                  <input type="checkbox" id="activityAwaitReply" style="width:18px;height:18px;flex:none"> 返事を待つ
+                </label>
+                <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 0 26px">チェックすると、返事が来るまで「やりとり」とホームの「返事待ち」に出ます。返事が来たら記録の横の「返事があった」を押します。</p>
+              </div>
               <div style="text-align:right">
                 <button class="btn btn-primary" id="addActivityBtn" data-tip="上の種別・件名・内容を、対応記録に1行追加します。メールや Chat は出ません。" type="button">
                   <i class="ti ti-plus" aria-hidden="true"></i>対応記録を追加

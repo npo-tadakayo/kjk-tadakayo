@@ -421,3 +421,54 @@ export async function deleteGroupSendCases() {
     await req("DELETE", `${DOCS()}/cases/${c.caseId}`).catch(() => {});
   }
 }
+
+// 「やりとり」と返事待ち（2026-12-13 U10）の確認用の対応記録。一覧・時間線の件数を変えないよう、seed には入れず、
+// 確かめる直前に足して直後に消す（返事があったで増える記録も、まとめて消す）。案件は種の A（状態3）と B（状態7）。担当はどちらもスタッフ。
+//   w1: A・見積書メール・5日前・返事待ち（ホームの既定3日を過ぎている）   w2: B・メール送信・5日前・返事待ち（同）
+//   w3: A・電話発信・1日前・返事待ち（まだホームには出ない）              n1: A・電話着信・印なし
+//   adv: A・6日前・印を付けたときの状態が2（いまは3＝進んだので外れている）
+export const REPLYW = {
+  w1: "ui-act-w1", w2: "ui-act-w2", w3: "ui-act-w3", n1: "ui-act-n1", adv: "ui-act-adv",
+  subjects: { w1: "メール送信: お見積書（UI-0001）", w2: "メールを送りました（UI確認）", w3: "電話で確認（UI確認）", n1: "電話を受けました（UI確認）", adv: "古い見積書メール（UI確認）" },
+};
+export async function putReplyWaitActivities() {
+  assertLocal();
+  const now = Date.now(), ago = (d) => new Date(now - d * 86400000);
+  const rows = [
+    [REPLYW.w1, CASES.A, "gmail_sent", "w1", 5, { awaitReply: true, replyState: "waiting", caseStatusAtMark: 3 }],
+    [REPLYW.w2, CASES.B, "email_out", "w2", 5, { awaitReply: true, replyState: "waiting", caseStatusAtMark: 7 }],
+    [REPLYW.w3, CASES.A, "phone_out", "w3", 1, { awaitReply: true, replyState: "waiting", caseStatusAtMark: 3 }],
+    [REPLYW.n1, CASES.A, "phone_in", "n1", 2, {}],
+    [REPLYW.adv, CASES.A, "gmail_sent", "adv", 6, { awaitReply: true, replyState: "waiting", caseStatusAtMark: 2 }],
+  ];
+  for (const [id, c, type, key, d, mark] of rows) {
+    await req("PATCH", `${DOCS()}/activities/${id}`, { fields: fields({
+      caseId: c.id, type, subject: REPLYW.subjects[key], body: "", occurredAt: ago(d),
+      userId: USERS.staff.email, userName: USERS.staff.name, attachmentUrls: [], ...mark,
+    }) });
+  }
+}
+/** 対応記録を全部読む（画面の書き込みの確かめ用）: [{ id, type, replyState, replyToActivityId, body }] */
+export async function readActivities() {
+  assertLocal();
+  const r = await req("GET", `${DOCS()}/activities?pageSize=100`);
+  const j = await r.json();
+  return (j.documents || []).map((d) => ({
+    id: d.name.split("/").pop(), type: d.fields?.type?.stringValue || "", replyState: d.fields?.replyState?.stringValue || "",
+    awaitReply: d.fields?.awaitReply?.booleanValue === true, replyToActivityId: d.fields?.replyToActivityId?.stringValue || "",
+    body: d.fields?.body?.stringValue || "", subject: d.fields?.subject?.stringValue || "", caseId: d.fields?.caseId?.stringValue || "",
+  }));
+}
+/** 対応記録を全部消す・設定（appConfig/settings）も消す（種に対応記録・settings は無いので、元の状態に戻る） */
+export async function deleteReplyWaitData() {
+  assertLocal();
+  for (const a of await readActivities()) await req("DELETE", `${DOCS()}/activities/${a.id}`).catch(() => {});
+  await req("DELETE", `${DOCS()}/appConfig/settings`).catch(() => {});
+}
+export async function readReplyWaitDays() {
+  assertLocal();
+  const r = await fetch(`${DOCS()}/appConfig/settings`, { headers: { Authorization: "Bearer owner" } });
+  if (!r.ok) return null;
+  const f = (await r.json()).fields || {};
+  return f.replyWaitDays?.integerValue != null ? Number(f.replyWaitDays.integerValue) : (f.replyWaitDays?.stringValue ?? null);
+}
