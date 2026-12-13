@@ -140,7 +140,7 @@ async function initTraineeCard(email) {
     <p class="trainee-step">${esc(head)}</p>
     <p class="trainee-meta">${c.reached ? `STEP${c.reached} まで済` : "これから STEP1"} ／ 全${c.total}ステップ（STEP6 は任意）</p>
     <p class="trainee-next"><strong>次にやること：</strong>${esc(c.next)}</p>
-    ${c.practiceLeft != null ? `<p class="trainee-left">練習モードの課題：残り <strong>${c.practiceLeft}</strong> つ</p>` : ""}
+    <!-- 練習モードの課題の残りは「次にやること」の文に入っている（nextAction）ので、ここで二重に出さない -->
     <a class="btn btn-primary" href="/learning.html" data-viewer-ok>育成コースを開く</a>`;
   card.style.display = "block";
 }
