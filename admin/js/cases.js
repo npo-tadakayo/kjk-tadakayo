@@ -483,7 +483,7 @@ function visibleCases(f, now = new Date()) {
     && (!f.staleFilter || (!c.archived && staleFilterMatch(progressOf(c, now).level, f.staleFilter))));
 }
 function getFilteredCases() {
-  return visibleCases(currentFilters());
+  return sortCases(visibleCases(currentFilters())); // 並び順も画面と同じ
 }
 
 function csvCell(v) {

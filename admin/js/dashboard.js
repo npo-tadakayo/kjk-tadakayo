@@ -2,7 +2,9 @@ import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正�
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { jstParts, jstMonthKey, shiftMonth } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
-import { gateRole, applyViewerMode } from "/js/role.js";
+import { gateRole, applyViewerMode, hasRole, ROLE } from "/js/role.js";
+import { homeCardInfo } from "/js/learning-core.js"; // 練習生のホームの育成コースのカード（2026-12-13 U2b）
+import { QUIZZES } from "/js/learning-quiz.js";
 import { getAuth, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, getProdFirestore, collection, query, orderBy, onSnapshot, doc, getDoc, getDocs, setDoc, serverTimestamp }
@@ -115,6 +117,32 @@ function renderTodo() {
   const shared = (href) => href.includes("assigned=none") || href.includes("status=1");
   el.innerHTML = rows.map((r) => ({ ...r, href: shared(r.href) ? r.href : withMe(r.href) }))
     .map(todoRowHtml).join("");
+}
+
+// ===== 練習生だけ: 育成コースの進み具合（2026-12-13 U2b・決定9） =====
+// 練習生はロール（ROLE.TRAINEE）で出し分ける（練習モードかどうかではない）。読むのは本番DBの learningProgress/{自分}。
+// 読めない・まだ無いときも STEP1 と次にやることを出す（カードを隠さない）。
+// ctx に badge を渡さない: 練習生は本番のバッジを読めず（ルール）、バッジが付くとスタッフに変わるので、練習生に独り立ちは無い。
+async function initTraineeCard(email) {
+  const card = document.getElementById("traineeCard");
+  const body = document.getElementById("traineeBody");
+  if (!card || !body) return;
+  let progress = null;
+  try {
+    const snap = await getDoc(doc(prodDb, "learningProgress", email));
+    progress = snap.exists() ? snap.data() : null;
+  } catch (e) {
+    console.warn("learningProgress の読み取りに失敗:", e.message);
+  }
+  const c = homeCardInfo(progress, {}, QUIZZES);
+  const head = c.stepNo ? `いまは STEP${c.stepNo}「${c.stepTitle}」` : "すべてのステップが済みました";
+  body.innerHTML = `
+    <p class="trainee-step">${esc(head)}</p>
+    <p class="trainee-meta">${c.reached ? `STEP${c.reached} まで済` : "これから STEP1"} ／ 全${c.total}ステップ（STEP6 は任意）</p>
+    <p class="trainee-next"><strong>次にやること：</strong>${esc(c.next)}</p>
+    <!-- 練習モードの課題の残りは「次にやること」の文に入っている（nextAction）ので、ここで二重に出さない -->
+    <a class="btn btn-primary" href="/learning.html" data-viewer-ok>育成コースを開く</a>`;
+  card.style.display = "block";
 }
 
 // ===== はじめての方へ（3ステップ・初回のみ表示） =====
@@ -299,7 +327,8 @@ onAuthStateChanged(auth, async (user) => {
   document.getElementById("userEmail").textContent = user.displayName || user.email;
   document.getElementById("logoutBtn").addEventListener("click",
     () => signOut(auth).then(() => location.href = "/index.html"));
-  initOnboarding(user.email);
+  // 練習生には「はじめての方へ」の代わりに育成コースの進み具合を出す。スタッフ以上は今までどおり
+  if (hasRole(myRole, ROLE.TRAINEE)) initTraineeCard(user.email); else initOnboarding(user.email);
   myEmail = user.email;
   // 統計とファネルも「自分の分」に合わせる（担当営業が決まっていない案件の行だけは全員分）
   // 一度も選んだことがない人は「自分の分」で始める。選んだ人は今までどおり覚えた値（loadPref の既定値が ME になる）

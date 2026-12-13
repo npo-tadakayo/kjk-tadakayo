@@ -585,4 +585,71 @@ t("一覧の読み込み: 案件は伴走支援実施済以降だけ・画面は
   for (const id of ["memberFilters", "memberHint", "memberCsvBtn", "trainerBody"]) assert.match(html, new RegExp(`id="${id}"`), id);
 });
 
+// ---- 練習生のホームのカード（2026-12-13 U2b）----
+t("homeCardInfo: まだ何もない（null）でも STEP1 と次にやること。カードは隠さない", () => {
+  const c = L.homeCardInfo(null, {}, QZ);
+  assert.equal(c.stepNo, 1); assert.equal(c.stepTitle, "はじめに");
+  assert.equal(c.reached, 0); assert.equal(c.total, 7);
+  assert.equal(c.next, nextAction(null, {}, QZ));
+  assert.equal(c.practiceLeft, null); assert.equal(c.ojt, false); assert.equal(c.solo, false); assert.equal(c.allDone, false);
+});
+t("homeCardInfo: STEP3 の途中（動画が未了）", () => {
+  let p = progressThrough(2);
+  p = applyVideo(p, ME, "G1", { maxPos: 618, duration: 618, doneAt: NOW }, NOW, QZ).next;
+  const c = L.homeCardInfo(p, {}, QZ);
+  assert.equal(c.stepNo, 3); assert.equal(c.stepTitle, "伴走支援の手順"); assert.equal(c.reached, 2);
+  assert.equal(c.next, nextAction(p, {}, QZ)); assert.match(c.next, /動画/);
+  assert.equal(c.practiceLeft, null);
+});
+t("homeCardInfo: STEP5 で課題が2つ残り（残りの数は nextAction と同じ数え方）", () => {
+  const p = progressThrough(4);
+  const keys = PRACTICE_TASKS.map((x) => x.key);
+  const items = Object.fromEntries(keys.slice(0, keys.length - 2).map((k) => [k, true]));
+  const q = mergePatch(p, { practice: { items } });
+  const c = L.homeCardInfo(q, {}, QZ);
+  assert.equal(c.stepNo, 5); assert.equal(c.reached, 4);
+  assert.equal(c.practiceLeft, 2); assert.equal(L.practiceLeft(q), 2);
+  assert.match(c.next, /残り2つ/);
+  assert.equal(L.homeCardInfo(progressThrough(4), {}, QZ).practiceLeft, PRACTICE_TASKS.length); // 1つもできていない
+});
+t("homeCardInfo: STEP1〜5 が済んだら OJT（残りの課題は出さない）", () => {
+  const r = applyPractice(progressThrough(4), ME, judgePractice(practiceInput()), NOW, QZ);
+  const c = L.homeCardInfo(r.next, {}, QZ);
+  assert.equal(c.stepNo, 7); assert.equal(c.ojt, true); assert.equal(c.reached, 5);
+  assert.equal(c.practiceLeft, null); assert.match(c.next, /^OJTに入れます/);
+});
+t("homeCardInfo: 独り立ち（バッジあり）", () => {
+  const badge = { userId: ME.email, grantedDate: "2026-11-10" };
+  const c = L.homeCardInfo(progressThrough(5), { badge }, QZ);
+  assert.equal(c.solo, true); assert.equal(c.allDone, true); assert.equal(c.stepNo, null); assert.equal(c.reached, 7);
+  assert.match(c.next, /^独り立ちしました/);
+});
+t("ホームのカード: 練習生だけ（ロールで判定）・本番DBの learningProgress を読む・ctx に badge を渡さない／スタッフは今のカード", () => {
+  const js = src("../admin/js/dashboard.js"), html = src("../admin/dashboard.html");
+  assert.match(js, /hasRole\(myRole, ROLE\.TRAINEE\)\) initTraineeCard\(user\.email\); else initOnboarding\(user\.email\)/);
+  assert.match(js, /getDoc\(doc\(prodDb, "learningProgress", email\)\)/);
+  assert.match(js, /homeCardInfo\(progress, \{\}, QUIZZES\)/);
+  assert.doesNotMatch(js, /isPracticeMode/);
+  for (const id of ["traineeCard", "traineeBody", "onboardingCard"]) assert.match(html, new RegExp(`id="${id}"`), id);
+  assert.match(js, /href="\/learning\.html"/);
+});
+const V = await import("../admin/js/video-catalog.js");
+t("「画面が新しくなりました」: 文面と対象は video-catalog.js の1か所・U1/U2 と STEP4 だけに出る", () => {
+  const N = V.SCREEN_CHANGE_NOTICE;
+  assert.deepEqual(N.videos, ["U1", "U2"]); assert.deepEqual(N.steps, ["S4"]);
+  assert.equal(N.items.length, 3);
+  assert.match(N.items[0], /今日やること・受付・担当・見積・発注・訪問・伴走支援・出荷・請求・入金・申請・完了・調べる・管理/);
+  const esc = (x) => String(x);
+  for (const id of ["U1", "U2"]) { const h = V.screenChangeNoticeHtml("video", id, esc); assert.match(h, /画面が新しくなりました/); assert.match(h, /止まっている案件/); }
+  assert.equal(V.screenChangeNoticeHtml("video", "U3", esc), "");
+  assert.match(V.screenChangeNoticeHtml("step", "S4", esc), /自分の分/);
+  assert.equal(V.screenChangeNoticeHtml("step", "S3", esc), "");
+  // S4 の動画は U1・U2 を含む（お知らせの対象と目録が食い違わない）
+  for (const sid of N.steps) for (const vid of N.videos) assert.ok(findStep(sid).videos.includes(vid), `${sid} に ${vid} が無い`);
+  assert.match(src("../admin/js/video-catalog.js"), /動画 U1・U2 を撮り直したら/);
+  assert.match(src("../admin/js/learning.js"), /screenChangeNoticeHtml\("step", id, esc\)/);
+  assert.match(src("../admin/js/videos.js"), /screenChangeNoticeHtml\("video", v\.id, esc\)/);
+  assert.match(src("../admin/videos.html"), /id="screenNotice"/);
+});
+
 console.log(`test-learning-core: ${n} 件 OK`);

@@ -139,6 +139,9 @@ export async function seed() {
     put(`users/${u.email}`, "active" in u ? { role: u.role, active: u.active, name: u.name } : { role: u.role, name: u.name });
   }
   // トレーナー名簿（2026-12-13 2-4a）: 管理者・スタッフ・練習生。練習生は名簿にいてもトレーナーの候補に出ないことを見る
+  // 練習生の育成コースの進み具合（2026-12-13 U2b）: STEP1 の動画 L-A だけ見終わり＝ホームのカードは「STEP1 はじめに」・次は動画 L-B
+  put(`learningProgress/${USERS.trainee.email}`, { name: USERS.trainee.name, startedAt: now.getTime(),
+    videos: { "L-A": { maxPos: 100, duration: 100, doneAt: now.getTime() } } });
   put("appConfig/supportTrainers", { ids: [USERS.admin.email, USERS.staff.email, USERS.trainee.email] });
   for (const o of Object.values(OFFICES)) {
     put(`offices/${o.id}`, {
