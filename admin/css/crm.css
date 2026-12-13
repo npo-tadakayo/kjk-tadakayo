@@ -1136,6 +1136,7 @@ th.sortable .sort-ind { font-size: 10px; color: var(--color-primary); }
   white-space: nowrap;
 }
 .todo-count-active { background: var(--color-danger-soft); color: var(--color-danger); }
+.todo-count-warn { background: #fdeec8; color: #7a4b0c; border: 1px solid #d9a441; } /* 黄（止まりかけ）。案件一覧の .cp-lv-warn と同じ配色 */
 .todo-count-zero { background: var(--color-bg); color: var(--color-ink-muted); font-weight: 500; }
 .todo-count-muted { background: var(--color-bg); color: var(--color-ink-muted); font-weight: 500; }
 .todo-count-error { background: var(--color-danger-soft); color: var(--color-danger); font-weight: 500; }

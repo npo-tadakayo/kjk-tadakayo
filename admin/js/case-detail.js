@@ -1,3 +1,4 @@
+import { assigneeLabel, userNameMap } from "/js/assignee-label.js"; // 担当の名前の出し方の正本（2026-12-13 U2a）
 import { normalizeEmail } from "/js/normalize.js";
 import { jstJaDate } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
@@ -283,7 +284,7 @@ function renderAssigneeSelect() {
 }
 
 async function saveAssignee(value) {
-  const prevName = currentCase.assignedUserName || "未割当";
+  const prevName = assigneeLabel(currentCase, userNameMap(usersList)); // 変更前の表示名（ID からユーザー一覧で引く・2026-12-13 U2a）
   const id = value || null;
   let name = null;
   if (id) {

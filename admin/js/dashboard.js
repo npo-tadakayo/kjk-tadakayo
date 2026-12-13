@@ -12,6 +12,7 @@ import { STATUS_LABELS, STATUS_COLORS, SOURCE_LABELS, PHASES, LOST, ENGAGED_STAT
 import { matchAssignee, bindPrefSelect, ASSIGNEE_ME } from "/js/assignee-filter.js";
 import { todoCounts, TODO_LABELS } from "/js/ship-flow.js";
 import { todayYmdJst, todayVisitsSummary, buildUserNames, timeLabel, FORMAT_LABELS } from "/js/schedule-core.js";
+import { countStale, resolveStaleConfig } from "/js/case-progress.js"; // 止まっている案件（案件一覧の進み具合の帯と同じ関数・2026-12-13 U2a）
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -32,6 +33,7 @@ let todoShipments = null;
 let todoShipmentsError = false;
 let myEmail = "";
 let allCasesCache = []; // 担当の切替で集計し直すために持っておく（対象外を除く）
+let appSettings = {};   // appConfig/settings（止まっている案件の日数 stageStale を読む。届くまでは既定値）
 let caseOwners = {};    // caseId → 担当。出荷の担当照合用なので対象外の案件も含める（出荷画面と同じ範囲）
 
 // 「担当：自分の分」のとき、案件は担当営業が自分のもの、出荷は元の案件の担当営業が自分のものだけを数える。
@@ -51,12 +53,12 @@ function countRow(data, error, fn) {
   return { state: "ok", count: data.filter(fn).length };
 }
 
-function todoRowHtml({ icon, label, href, state, count }) {
+function todoRowHtml({ icon, label, href, state, count, countText, tone }) {
   let right;
   if (state === "loading") right = `<span class="todo-count todo-count-muted">集計中…</span>`;
   else if (state === "error") right = `<span class="todo-count todo-count-error">取得できませんでした</span>`;
   else right = count > 0
-    ? `<span class="todo-count todo-count-active">${count}件</span>`
+    ? `<span class="todo-count ${tone === "warn" ? "todo-count-warn" : "todo-count-active"}">${countText || `${count}件`}</span>`
     : `<span class="todo-count todo-count-zero">なし</span>`;
   return `<div class="todo-row">
     <div class="todo-icon"><i class="ti ${icon}" aria-hidden="true"></i></div>
@@ -82,11 +84,18 @@ function renderTodo() {
   const shipData = shipPending ? null : todoShipmentsV;
   const shipTc = shipData && !shipError ? todoCounts(shipData) : null;
   const shipRow = (key) => shipError ? { state: "error" } : !shipTc ? { state: "loading" } : { state: "ok", count: shipTc[key] };
+  const st = todoCasesV ? countStale(todoCasesV, new Date(), resolveStaleConfig(appSettings)) : null;
+  const stale = { icon: "ti-hourglass", label: "止まっている案件", href: "/cases.html?stale=warn",
+    ...(todoCasesError ? { state: "error" } : !st ? { state: "loading" }
+      : { state: "ok", count: st.total, tone: st.alert > 0 ? "alert" : "warn",
+          countText: st.alert > 0 && st.warn > 0 ? `赤${st.alert}件・黄${st.warn}件` : st.alert > 0 ? `赤${st.alert}件` : `黄${st.warn}件` }) };
   const rows = [
     { icon: "ti-inbox", label: "新しく届いた問い合わせ", href: "/cases.html?status=1",
       ...countRow(allTodo, todoCasesError, (c) => c.status === 1) },
     { icon: "ti-user-question", label: "担当営業が決まっていない案件", href: "/cases.html?assigned=none",
       ...countRow(allTodo, todoCasesError, (c) => ENGAGED.includes(c.status) && !c.assignedUserId) },
+    // 止まっている案件: 進み具合の帯で黄・赤のもの。赤があれば赤、黄だけなら黄（案件一覧の ?stale=warn と同じ数）
+    stale,
     { icon: "ti-users", label: "伴走支援待ち", href: "/cases.html?status=7",
       ...countRow(todoCasesV, todoCasesError, (c) => c.status === 7) },
     // リンクは ?todo= でその区分だけを開く（件数と同じ ship-flow.js の todoKeyOf・2026-12-13 2-6c・W5）
@@ -269,6 +278,7 @@ function renderVisits(cases) {
     body.innerHTML = `<p class="todo-hint">今日の訪問予定はありません。訪問が決まったら、案件詳細の「訪問予定日」を入れると、ここと「予定」画面に出ます。</p>`;
     return;
   }
+  // 予定の担当名は schedule-core の assigneeNameOf が users 優先で解決済み（担当なしの予定だけ「担当未割当」）
   body.innerHTML = `<p class="todo-hint"><strong>あなたの訪問 ${r.mine}件</strong> ／ 全体 ${r.all}件</p>
     <div class="todo-list">${r.rows.map((e) => `
       <div class="todo-row">
@@ -292,12 +302,15 @@ onAuthStateChanged(auth, async (user) => {
   initOnboarding(user.email);
   myEmail = user.email;
   // 統計とファネルも「自分の分」に合わせる（担当営業が決まっていない案件の行だけは全員分）
-  bindPrefSelect(document.getElementById("assigneeFilter"), "home.assignee", () => {
+  // 一度も選んだことがない人は「自分の分」で始める。選んだ人は今までどおり覚えた値（loadPref の既定値が ME になる）
+  const assigneeSel = document.getElementById("assigneeFilter");
+  if (assigneeSel) assigneeSel.value = ASSIGNEE_ME;
+  bindPrefSelect(assigneeSel, "home.assignee", () => {
     if (todoCases) render(myCases(allCasesCache));
     renderTodo();
   });
   updateDeadlineBanner();
-  try { const ss = await getDoc(doc(db, "appConfig", "settings")); if (ss.exists()) { deadline = resolveDeadline(ss.data()); updateDeadlineBanner(); } } catch (_) {}
+  try { const ss = await getDoc(doc(db, "appConfig", "settings")); if (ss.exists()) { appSettings = ss.data(); deadline = resolveDeadline(appSettings); updateDeadlineBanner(); renderTodo(); } } catch (_) {}
 
   // 担当者名の補完用（読めなければ案件の名前だけで補う）
   try { usersList = (await getDocs(collection(db, "users"))).docs.map((d) => ({ _id: d.id, ...d.data() })); } catch (_) { usersList = []; }

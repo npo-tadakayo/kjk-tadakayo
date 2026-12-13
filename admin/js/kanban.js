@@ -21,6 +21,7 @@ import { orderConsentNoticeOf } from "/js/record-gaps.js"; // 承諾書の取り
 // 見積もり必須・承諾書のサイン＝発注（2026-11-12・設定 appConfig/settings.orderByConsent がオンのときだけ）
 import { orderByConsentOn, statusChangeGuard, blockedStatusOptions, manualStatusNote } from "/js/order-consent.js";
 import { matchAssignee, fillAssigneeSelect, bindPrefSelect, toMs } from "/js/assignee-filter.js";
+import { assigneeLabel, userNameMap } from "/js/assignee-label.js"; // 担当の名前は ID からユーザー一覧で引く（2026-12-13 U2a）
 // 完了(13)にするときの警告（案件詳細と同じ判定。設計 §6 W）
 import { matchesSearch, caseSearchFields } from "/js/search-rules.js"; // 文字のゆれを吸収する検索（2026-12-13 2-5b・S5・S6）
 import { attachSelectFilterById } from "/js/select-filter.js"; // 打って絞れる入力欄（2-5b・S7）
@@ -90,6 +91,7 @@ function updateDeadlineBanner() {
 }
 
 let allCases = [];
+let userNames = new Map(); // 担当の表示名（users から）
 let officesById = {}; // 検索で事業所番号・電話・市町村を見るため（2026-12-13 2-5b・S6）
 let currentUser = null;
 let isAdminUser = false; // 承諾書のサイン＝発注の例外（理由を書けば受注前の案件を進められる）は管理者だけ
@@ -165,7 +167,7 @@ function cardHtml(c, col) {
       ${lostInfo}
       ${orderConsentNoticeOf(c) ? `<div class="kanban-card-sub" style="font-size:12px;color:#8a5a1f"><i class="ti ti-alert-triangle" aria-hidden="true"></i> 承諾書の取り直しが要ります</div>` : ""}
       <div class="kanban-card-meta">
-        <span><i class="ti ti-user" aria-hidden="true"></i> ${escHtml(c.assignedUserName || "未割当")}</span>
+        <span><i class="ti ti-user" aria-hidden="true"></i> ${escHtml(assigneeLabel(c, userNames))}</span>
         ${visit ? `<span title="訪問予定日 ${escHtml(c.visitDate)}"><i class="ti ti-calendar-event" aria-hidden="true"></i> 訪問 ${visit}</span>` : ""}
         ${referral ? `<span><i class="ti ti-share" aria-hidden="true"></i> ${escHtml(referral)}</span>` : ""}
         ${since !== null ? `<span class="${stale ? "stale-flag" : ""}">${stale ? "停滞 " : ""}${since}日前</span>` : ""}
@@ -345,6 +347,12 @@ onAuthStateChanged(auth, async (user) => {
     const ss = await getDoc(doc(db, "appConfig", "settings"));
     if (ss.exists()) { appSettings = ss.data(); deadline = resolveDeadline(appSettings); updateDeadlineBanner(); }
   } catch (_) {}
+
+  // 担当の表示名（users。読めなければ案件の写しの名前で出す）。待たずに読み、届いたら描き直す
+  getDocs(collection(db, "users")).then((s) => {
+    userNames = userNameMap(s.docs.map((d) => ({ _id: d.id, ...d.data() })));
+    if (allCases.length) renderBoard();
+  }).catch(() => { userNames = new Map(); });
 
   // 事業所（検索の対象を足すためだけ・読めなくても案件は出す）
   onSnapshot(collection(db, "offices"), (snap) => {

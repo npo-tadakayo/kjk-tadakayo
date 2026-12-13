@@ -728,6 +728,33 @@ async function runRole(browser, roleKey) {
   if (role === "viewer" || role === "staff") {
     screen = "others";
     const viewerBarOk = async () => { if (role === "viewer") await waitText(page, "body", [VIEWER_BAR]); };
+    // ホームの既定は「自分の分」（2026-12-13 U2a）。種の案件B（担当=スタッフ・状態7に40日）が「止まっている案件」の赤になる
+    await check(role, "ほかの画面", "ホーム: 初めて開くと「自分の分」・「止まっている案件」の行が自分の分で数えられ、全員分に切り替えると変わる", async () => {
+      await page.goto(`${BASE}/dashboard.html?emu=1`);
+      await viewerBarOk();
+      await page.locator("#todoList .todo-row", { hasText: "止まっている案件" }).waitFor({ timeout: WAIT });
+      assert((await page.locator("#assigneeFilter").inputValue()) === "__me", "既定が「自分の分」でない");
+      const row = page.locator("#todoList .todo-row", { hasText: "止まっている案件" });
+      // 自分の分: スタッフは担当なので赤1件・閲覧のみの人は担当の案件が無いので「なし」
+      await page.waitForFunction((want) => {
+        const t = [...document.querySelectorAll("#todoList .todo-row")].find((x) => x.innerText.includes("止まっている案件"))?.innerText || "";
+        return t.includes(want);
+      }, role === "staff" ? "赤1件" : "なし", { timeout: WAIT }).catch(() => { throw new Error("自分の分の件数が違う"); });
+      assert((await row.locator("a.todo-open").getAttribute("href")) === "/cases.html?stale=warn&assignee=me", "リンクが違う（自分の分）");
+      await page.selectOption("#assigneeFilter", "");
+      await page.waitForFunction(() => {
+        const t = [...document.querySelectorAll("#todoList .todo-row")].find((x) => x.innerText.includes("止まっている案件"))?.innerText || "";
+        return t.includes("赤1件");
+      }, null, { timeout: WAIT }).catch(() => { throw new Error("全員分で赤1件にならない"); });
+      assert((await row.locator("a.todo-open").getAttribute("href")) === "/cases.html?stale=warn&assignee=all", "リンクが違う（全員分）");
+      if (role === "staff") {
+        await page.selectOption("#assigneeFilter", "__me");
+        await page.goto(`${BASE}/cases.html?emu=1&stale=warn&assignee=me`);
+        await waitText(page, "#casesBody", [OFFICES.B.officeName, "テスト職員"]);
+        assert(!(await page.locator("#casesBody").innerText()).includes(OFFICES.A.officeName), "止まっていない案件Aが出ている");
+        assert((await page.locator("#staleFilter").inputValue()) === "warn", "?stale=warn が選択欄に入っていない");
+      }
+    });
     await check(role, "ほかの画面", "ホーム: 「誰の分を表示するか」が使える", async () => {
       await page.goto(`${BASE}/dashboard.html?emu=1`);
       await viewerBarOk();

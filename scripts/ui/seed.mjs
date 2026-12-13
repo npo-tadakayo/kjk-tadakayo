@@ -46,7 +46,8 @@ export const OFFICES = {
 // A は訪問予定日あり（2026-12-12 2-1c: 案件詳細が訪問の時刻・形式の欄を「使える」に戻す道を通し、閲覧のみで止め直せるかを確かめる）
 export const CASES = {
   A: { id: "ui-case-a", caseNumber: 1, office: OFFICES.A, status: 3, visitInDays: 7 },
-  B: { id: "ui-case-b", caseNumber: 2, office: OFFICES.B, status: 7 },
+// B は状態7に40日いる（既定の赤は30日以上）＝ホームの「止まっている案件」と ?stale= の確認用（2026-12-13 U2a）
+  B: { id: "ui-case-b", caseNumber: 2, office: OFFICES.B, status: 7, stuckDays: 40 },
 };
 
 export const SHIPMENT = { id: "ui-ship-1", case: CASES.A };
@@ -152,6 +153,7 @@ export async function seed() {
       source: "manual", status: c.status, assignedUserId: USERS.staff.email, assignedUserName: USERS.staff.name,
       referralSource: null, receivedAt: daysAgo(5 + c.caseNumber), updatedAt: daysAgo(1), cardReaders: [],
       subsidyCategory: null, expectedSubsidyAmount: null, lostReason: null, orderedAt: null, completedAt: null,
+      ...(c.stuckDays != null ? { statusChangedAt: daysAgo(c.stuckDays), statusChangedTo: c.status } : {}),
       ...(c.visitInDays != null ? { visitDate: ymdJst(daysAgo(-c.visitInDays)) } : {}),
     });
   }

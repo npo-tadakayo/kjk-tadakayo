@@ -177,6 +177,29 @@ export function staleLevel(status, days, cfg = STALE_DEFAULTS) {
   return "ok";
 }
 
+/**
+ * 案件1件の止まり具合（案件一覧の進み具合の帯・ホームの「止まっている案件」が同じ関数で出す）。
+ * 日数は案件の項目（statusChangedAt）だけで数える。cfg は resolveStaleConfig(settings) の結果。
+ */
+export function caseStaleLevel(kase, now = new Date(), cfg = STALE_DEFAULTS) {
+  const since = stageSince(kase);
+  const days = since.at ? stageDays(since.at, now) : null;
+  return { days, level: staleLevel(kase && kase.status, days, cfg) };
+}
+
+/** 止まっている案件（黄・赤）の件数。archived（対象外）は数えない。{ warn, alert, total } */
+export function countStale(cases, now = new Date(), cfg = STALE_DEFAULTS) {
+  const r = { warn: 0, alert: 0, total: 0 };
+  for (const c of cases || []) {
+    if (!c || c.archived) continue;
+    const { level } = caseStaleLevel(c, now, cfg);
+    if (level === "alert") r.alert++;
+    else if (level === "warn") r.warn++;
+  }
+  r.total = r.warn + r.alert;
+  return r;
+}
+
 /** 一覧の絞り込み（"" すべて／"warn" 黄色以上／"alert" 赤） */
 export function staleFilterMatch(level, filter) {
   if (!filter) return true;

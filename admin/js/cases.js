@@ -4,7 +4,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, collection, query, orderBy, onSnapshot,
-  addDoc, setDoc, serverTimestamp, doc, getDoc, runTransaction }
+  addDoc, setDoc, serverTimestamp, doc, getDoc, getDocs, runTransaction }
   from "/js/fs.js";
 import { gateRole, applyViewerMode } from "/js/role.js";
 import {
@@ -16,13 +16,14 @@ import {
 } from "/js/constants.js";
 import { matchWork, workInfo } from "/js/work-filters.js";
 import { matchAssignee, fillAssigneeSelect, bindPrefSelect, savePref, loadPref } from "/js/assignee-filter.js";
+import { assigneeLabel, userNameMap } from "/js/assignee-label.js"; // 担当の名前は ID からユーザー一覧で引く（2026-12-13 U2a）
 import { areaOf, REGIONS } from "/js/area.js";
 import { visitFull, FORMAT_LABELS } from "/js/schedule-core.js";
 import { countBusinessDaysOver, FIRST_CONTACT_LIMIT } from "/js/first-contact.js";
 // 事業種別（cases.serviceType・2026-11-01）。同じ事業所の案件が並んだとき、どの事業かをラベルで見分ける
 import { serviceTypeBadge, serviceTypeOptionsHtml, planHintText, isServiceType } from "/js/service-types.js";
 // 進み具合の帯（2026-11-12・CRM改善2 §3.5）。一覧は案件の文書の値だけで出す（出荷・対応記録は読まない）
-import { caseProgress, stageSince, stageDays, staleLevel, resolveStaleConfig, staleFilterMatch,
+import { caseProgress, caseStaleLevel, resolveStaleConfig, staleFilterMatch,
   progressDotsHtml, progressAriaLabel, statusChangePatch } from "/js/case-progress.js";
 import { matchesSearch, caseSearchFields } from "/js/search-rules.js"; // 文字のゆれを吸収する検索（2026-12-13 2-5b・S5・S6）
 import { attachSelectFilterById } from "/js/select-filter.js"; // 打って絞れる入力欄（2-5b・S7）
@@ -123,6 +124,7 @@ function updateDeadlineBanner() {
 let allCases = [];
 let sortState = { field: "receivedAt", dir: "desc" };
 let myEmail = ""; // 「担当：自分」の照合に使う（ログイン中の人のアドレス）
+let userNames = new Map(); // 担当の表示名（users から。読めなければ空で、案件の写しの名前を使う）
 
 // URLパラメータでの初期絞り込み（ダッシュボード「今日やること」からの遷移用）。
 // ?status=N は既存の statusFilter セレクトへそのまま反映（init 内）。
@@ -170,7 +172,7 @@ function sortValue(c, f) {
   if (NUMERIC_FIELDS.includes(f)) return Number(c[f]) || 0;
   if (f === "source") return SOURCE_LABELS[c.source] || c.source || "";
   if (f === "referralSource") return referralLabel(c.referralSource, appSettings) || "";
-  if (f === "assignedUserName") return c.assignedUserName || "";
+  if (f === "assignedUserName") return assigneeLabel(c, userNames);
   // 住所系は案件の項目ではなく事業所から導出した値（_area）で並べる。
   // 未登録は空文字なので、昇順なら先頭・降順なら末尾に固まる（意図どおり）。
   if (AREA_FIELDS.includes(f)) return c._area?.[f] || "";
@@ -312,9 +314,7 @@ function progressOf(c, now) {
   const cfg = resolveStaleConfig(appSettings);
   try {
     const p = caseProgress(c, { orderByConsent: orderByConsentOn(appSettings) });
-    const since = stageSince(c);
-    const days = since.at ? stageDays(since.at, now) : null;
-    const level = staleLevel(c.status, days, cfg);
+    const { days, level } = caseStaleLevel(c, now, cfg); // ホームの「止まっている案件」と同じ関数
     return { p, days, level, cfg };
   } catch (e) { // 帯を出せなくても一覧は出す
     console.warn("進み具合を出せませんでした", c && c._id, e);
@@ -373,7 +373,7 @@ function renderCases() {
       <td>${SOURCE_LABELS[c.source] || c.source || "—"}${intentBadge(c)}</td>
       <td>${escHtml(referralLabel(c.referralSource, appSettings)) || "—"}</td>
       <td><span class="badge badge-${c.status}"${Number(c.status) === LOST ? ` title="失注の理由: ${escHtml(lostReasonLabel(c))}${c.lostReasonNote ? `（${escHtml(c.lostReasonNote)}）` : ""}"` : ""}>${STATUS_LABELS[c.status] || "—"}</span>${Number(c.status) === LOST ? `<div style="font-size:11px;color:var(--color-ink-muted);margin-top:2px">${escHtml(lostReasonLabel(c))}</div>` : ""}${over > 0 ? ` <span style="display:inline-block;font-size:11px;font-weight:700;color:#fff;background:#c02828;border-radius:10px;padding:1px 8px;white-space:nowrap" title="申込から${FIRST_CONTACT_LIMIT}営業日を超えています">初期連絡 超過${over}日</span>` : ""}${progressDotsHtml(pg.p, pg.days, pg.level, pg.cfg)}</td>
-      <td>${escHtml(c.assignedUserName || "未割当")}</td>
+      <td>${escHtml(assigneeLabel(c, userNames))}</td>
       <td>${c.visitDate ? escHtml(visitFull(c.visitDate, c.visitTimeFrom)) : "—"}</td>
       <td>${formatDate(c.receivedAt)}</td>
       <td>${formatDate(c.updatedAt)}</td>
@@ -505,7 +505,7 @@ function exportCsv() {
       INQUIRY_INTENT_LABELS[c.inquiryIntent] || c.inquiryIntent || "",
       referralLabel(c.referralSource, appSettings),
       STATUS_LABELS[c.status] || "", Number(c.status) === LOST ? lostReasonLabel(c) + (c.lostReasonNote ? `（${c.lostReasonNote}）` : "") : "",
-      c.assignedUserName || "未割当", c.visitDate || "",
+      assigneeLabel(c, userNames), c.visitDate || "",
       c.visitTimeFrom || "", c.visitTimeTo || "", FORMAT_LABELS[c.visitFormat] || "",
       c.subsidyCategory || "", c.expectedSubsidyAmount || "",
       fmtFull(c.receivedAt), fmtFull(c.updatedAt),
@@ -623,6 +623,12 @@ onAuthStateChanged(auth, async (user) => {
     const sel = document.getElementById("statusFilter");
     if (sel.querySelector(`option[value="${urlStatus}"]`)) sel.value = urlStatus;
   }
+  // ?stale=warn|alert（ホーム「止まっている案件」からの遷移）を既存の「止まり具合」の選択欄へ反映
+  const urlStale = urlParams.get("stale");
+  if (urlStale) {
+    const sel = document.getElementById("staleFilter");
+    if (sel && sel.querySelector(`option[value="${urlStale}"]`)) sel.value = urlStale;
+  }
 
   document.getElementById("logoutBtn").addEventListener("click", () => signOut(auth).then(() => location.href = "/index.html"));
   document.getElementById("newCaseBtn").addEventListener("click", openModal);
@@ -696,7 +702,7 @@ onAuthStateChanged(auth, async (user) => {
   bindPrefSelect(assigneeSel, "cases.assignee", renderCases);
   // ホームを「自分の分」で見ていたときは ?assignee=me が付いてくる
   const urlAssignee = urlParams.get("assignee") === "me" ? "__me" : "";
-  if (urlAssignee || urlParams.get("assignee") === "all" || urlAssignedNone || urlStatus || workKey) { assigneeSel.value = urlAssignee; assigneeSel.dataset.pref = urlAssignee; }
+  if (urlAssignee || urlParams.get("assignee") === "all" || urlAssignedNone || urlStatus || urlStale || workKey) { assigneeSel.value = urlAssignee; assigneeSel.dataset.pref = urlAssignee; }
   document.getElementById("workClear")?.addEventListener("click", clearWork);
   updateWorkBanner();
   updateSortIndicators();
@@ -711,6 +717,13 @@ onAuthStateChanged(auth, async (user) => {
       if (allCases.length) renderCases(); // 一覧描画後に届いた場合だけ再描画
     }
   } catch (_) {}
+
+  // 担当の表示名（users は登録職員なら読める。練習モードの DB には無いので、その間は案件の写しの名前を使う）
+  // 一覧の表示を待たせないよう、待たずに読んで届いたら描き直す
+  getDocs(collection(db, "users")).then((s) => {
+    userNames = userNameMap(s.docs.map((d) => ({ _id: d.id, ...d.data() })));
+    if (allCases.length) renderCases();
+  }).catch(() => { userNames = new Map(); });
 
   // 「重複ではない」確定ペアを購読（重複候補から除外する）
   onSnapshot(collection(db, "notDuplicates"), (snap) => {

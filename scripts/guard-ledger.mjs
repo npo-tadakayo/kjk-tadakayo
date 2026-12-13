@@ -198,6 +198,25 @@ bool("tax-calc-single", "M1/M2", "税の計算（1.1・10/110・0.1・11/10 な�
   return { ok: hits.length === 0, detail: `${hits.length}件${hits.length ? `（${hits.slice(0, 3).map(at).join("・")}）` : ""}`, hits };
 });
 
+// 決め事: 担当営業の名前は assigneeLabel（assignee-label.js）で出す。案件の写し（assignedUserName）を
+// `x.assignedUserName || "未割当"` のように直接の表示に使わない（ユーザー管理で名前を直しても古いまま残るため）。 U2a（2026-12-13）
+// 緑の条件: admin/js の中で、`assignedUserName ||` の直後が「未割当」「（不明）」の文字列になる行が assignee-label.js 以外に無い。
+//   ※ 予定（予定の画面・ホームの今日の訪問）は assigneeNameOf が users 優先で解決した名前を使い、「担当未割当」を出す別の文脈なので対象外。
+bool("assignee-label-single", "U2a", "担当の名前の表示で `assignedUserName || \"未割当\"` と直書きしていない（assignee-label.js の assigneeLabel を使う）", async () => {
+  const re = /assignedUserName\s*\|\|\s*["'`](未割当|（不明）)["'`]/;
+  const hits = [];
+  for (const f of codeFiles()) {
+    if (f === path.join("admin", "js", "assignee-label.js")) continue;
+    if (!f.startsWith(path.join("admin", "js"))) continue;
+    read(f).split("\n").forEach((ln, i) => {
+      const tr = ln.trim();
+      if (tr.startsWith("//") || tr.startsWith("*")) return;
+      if (re.test(ln.replace(/\/\/.*$/, ""))) hits.push({ file: f, line: i + 1 });
+    });
+  }
+  return { ok: hits.length === 0, detail: `${hits.length}件`, hits };
+});
+
 // 決め事: 都道府県の並びは localeCompare（五十音）でなく、北から南の公式順（area.js の PREFECTURES）。 ズレID: S1
 // 緑にするには: cases.js の都道府県リストと schedule-core.js の prefecturesOf を PREFECTURES の添字順で並べる。
 bool("prefecture-order", "S1", "都道府県の並びを localeCompare で決めていない（cases.js・schedule-core.js）", async () => {
