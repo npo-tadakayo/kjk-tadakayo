@@ -81,7 +81,7 @@ eq(S.filterEvents(evs, {}).length, 4);
 // 都道府県の取り出し
 eq(S.toEvents([{ _id: "z", visitDate: "2026-10-28", status: 3, address: "〒870-0000 大分県大分市1-1" }])[0].prefecture, "大分県");
 eq(S.toEvents([{ _id: "z", visitDate: "2026-10-28", status: 3 }])[0].prefecture, "", "住所が無ければ空");
-eq(S.prefecturesOf(evs), ["大分県", "東京都"]);
+eq(S.prefecturesOf(evs), ["東京都", "大分県"]); // 北から（2026-12-13 2-5a・S1）
 
 // 期間・日ごと・担当別件数
 eq(S.inRange(evs, "2026-10-29", "2026-10-31"), []);

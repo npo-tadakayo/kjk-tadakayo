@@ -1065,6 +1065,13 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - 見張り: `scripts/test-badge-flow.mjs`（13件）・`scripts/test-badge-role-emu.mjs`（エミュレータ・17件・test-all の2段目）・`scripts/test-support-evaluation.mjs`（相手を練習生に）・`scripts/test-role-rules.mjs`（2-4 に回した行は空・`badges.js`・`support-evaluation.js` を書き換えた画面に）・guard の `new-user-trainee`（P5・既知から外した）・`badge-target-trainee`（P3）・`badge-role-watch`（P4）・`role-literal-count` の上限 9→6・画面テスト（バッジ台帳の候補・ロールの列・確認と付けたあとの文言／ユーザー管理の既定と「独り立ち」の列）
 - 出すもの: Functions の `onSupportBadgeCreated`（新規・`--only "functions:onSupportBadgeCreated"` で列挙）と、`trainer-rules.mjs` を読む `trainer.js` の Callable 7本（`trainerSaveCriteria`・`trainerRecordTalk`・`trainerCourseSubmit`・`trainerCertify`・`trainerRevoke`・`trainerAssign`・`trainerMyAssignment`）。Hosting admin（`badges.js`・`badges.html`・`users.js`・`users.html`・`support-checklist.js`・`support-evaluation.js`・`people-pick.js`・`role-rules.js`・`trainer-rules.js`・`learning.js`・`manual.html`）。ルールは変えていない
 
+**2026-12-13 並び順の決まり（CRM改良 2-5a・ズレ一覧 S1〜S4・決め事台帳 D-SORT-01・02）**
+- 正本: `admin/js/sort-rules.js`（純粋関数）。`sortPrefsNorth`（都道府県は `area.js` の `PREFECTURES` の順＝北から・知らない名前は末尾）／`sortCitiesByPref`（市町村は都道府県の北から順・県の中は名前順・同じ名前は北の県の位置に1つ）／`sortByName`（名前順・名前なしは末尾）／`defaultOrderer`（発注者一覧にログインした人がいればその人・いなければ先頭。名前は NFKC＋空白除去で照合）
+- 使う場所: 案件一覧の都道府県・市町村（`cases.js` の `populateAreaFilters`）、予定表の都道府県（`schedule-core.js` の `prefecturesOf`）、出荷の画面の認定パートナーのプルダウン3か所（`supply.js` の `partnerOptionsHtml`）、発注の発注者（`supply.js`・ログインした人の名前は `gateRole` が返す users の `name` と Google の表示名）
+- 次田さんの決定（12/13）: 2-5 は並び順（2-5a）と検索（2-5b）に分ける／都道府県を選ぶ前の市町村は県名を添えない／発注者は一覧にいなければ先頭／打って絞れる選択欄は「今のプルダウン＋絞り込みの入力欄」（2-5b）
+- テスト: `scripts/test-sort-rules.mjs`（18件）。`test-schedule.mjs` の都道府県の期待値を北からに直した
+- 出すもの: Hosting admin だけ（Functions・ルールは変えていない）
+
 ## §C16 マニュアルに「よくある質問（伴走支援）」の節（2026-11-15・ブランチ `feat/support-faq`）
 
 - `admin/manual.html` に章 `ch-sfaq`（目次・検索・開閉・印刷は既存の仕組みのまま）。**正本は `02_ケアプー事業/_共通/伴走支援FAQ/` の Markdown**（更新はそこ・CRM は写し）。載せるのは「回答あり／一部回答あり」の14件と「最近の注意」（証明書）だけ。要確認の10件は載せない。個人名・事業所名・地名は一般化。テスト `scripts/test-manual-support-faq.mjs`（6）。ケアプー記録・社内ポータルはリンクだけ（写しを持たない）

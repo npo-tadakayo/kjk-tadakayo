@@ -168,8 +168,8 @@ function renderCounts(events) {
 
 function fillPrefSelect() {
   const sel = $("prefFilter");
-  const prefs = S.prefecturesOf(allEvents);
-  if (state.pref && !prefs.includes(state.pref)) prefs.push(state.pref); // 選んだ県が今は無くても保つ
+  // 選んだ県が今は無くても保つ。足したあとも北から（2026-12-13 2-5a レビュー低）
+  const prefs = S.prefecturesOf([...allEvents, ...(state.pref ? [{ prefecture: state.pref }] : [])]);
   sel.innerHTML = `<option value="">すべての都道府県</option>`
     + prefs.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join("");
   sel.value = state.pref;
