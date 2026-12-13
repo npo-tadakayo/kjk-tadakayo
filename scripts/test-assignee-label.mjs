@@ -38,3 +38,16 @@ eq(countStale(cases, now, { warnDays: 5, alertDays: 25 }).alert, 1, "設定の�
 eq(countStale(null, now, cfg).total, 0);
 
 console.log(`assignee-label: ${n} 件 OK`);
+
+// ===== 担当の選択欄の名前もユーザー一覧から引く（2026-12-13 U2a レビュー）=====
+{
+  const AF = await import("../admin/js/assignee-filter.js");
+  const L = await import("../admin/js/assignee-label.js");
+  const sel = { value: "", dataset: {}, innerHTML: "" };
+  const cases = [{ assignedUserId: "Sato@Example.jp", assignedUserName: "旧い名前" }, { assignedUserId: "me@example.jp", assignedUserName: "自分" }];
+  AF.fillAssigneeSelect(sel, cases, "me@example.jp", L.userNameMap([{ _id: "sato@example.jp", name: "佐藤 新" }]));
+  if (!sel.innerHTML.includes("担当：佐藤 新") || sel.innerHTML.includes("旧い名前")) throw new Error("選択欄の名前がユーザー一覧から引かれていない");
+  AF.fillAssigneeSelect(sel, cases, "me@example.jp"); // 一覧が無ければ写しの名前
+  if (!sel.innerHTML.includes("担当：旧い名前")) throw new Error("一覧が無いときに写しの名前に戻らない");
+  console.log("OK 担当の選択欄の名前");
+}

@@ -134,7 +134,7 @@ function render() {
   sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
 
   // 担当は「その事業所の案件のどれかの担当営業」で見る（未割当＝どの案件にも担当がいない）
-  fillAssigneeSelect($("assigneeFilter"), cases, myEmail);
+  fillAssigneeSelect($("assigneeFilter"), cases, myEmail, userNames);
   const asg = $("assigneeFilter").value;
   const cmp = SORTS[$("sortSelect").value] || SORTS.updatedDesc;
   const q = $("searchInput").value.trim(), pf = sel.value;

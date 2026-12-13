@@ -172,7 +172,8 @@ function sortValue(c, f) {
   if (NUMERIC_FIELDS.includes(f)) return Number(c[f]) || 0;
   if (f === "source") return SOURCE_LABELS[c.source] || c.source || "";
   if (f === "referralSource") return referralLabel(c.referralSource, appSettings) || "";
-  if (f === "assignedUserName") return assigneeLabel(c, userNames);
+  // 担当が決まっていない案件は空文字（今までどおり昇順で先頭・降順で末尾に固まる）。名前は users から引く
+  if (f === "assignedUserName") return c.assignedUserId ? assigneeLabel(c, userNames) : "";
   // 住所系は案件の項目ではなく事業所から導出した値（_area）で並べる。
   // 未登録は空文字なので、昇順なら先頭・降順なら末尾に固まる（意図どおり）。
   if (AREA_FIELDS.includes(f)) return c._area?.[f] || "";
@@ -328,9 +329,7 @@ function renderCases() {
   const now = new Date();
   // 件数は他の絞り込み条件に関わらず、全案件のうちの超過数（見落とし防止）
   updateFirstContactBanner(allCases.filter((c) => firstContactOver(c, now) > 0).length);
-  const filtered = sortCases(allCases.filter((c) => matchFilters(c, f) && matchAssignedNone(c) && matchWork(c, workKey)
-    && (!firstContactOnly || firstContactOver(c, now) > 0)
-    && (!f.staleFilter || (!c.archived && staleFilterMatch(progressOf(c, now).level, f.staleFilter)))));
+  const filtered = sortCases(visibleCases(f, now));
 
   const tbody = document.getElementById("casesBody");
   const table = document.getElementById("casesTable");
@@ -477,9 +476,14 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+// 画面に出す案件（絞り込みの帯・URL の ?work= ?assigned= ?stale=・超過のみ表示を含む）。CSV も同じ範囲を出す（2026-12-13 U1 レビュー）
+function visibleCases(f, now = new Date()) {
+  return allCases.filter((c) => matchFilters(c, f) && matchAssignedNone(c) && matchWork(c, workKey)
+    && (!firstContactOnly || firstContactOver(c, now) > 0)
+    && (!f.staleFilter || (!c.archived && staleFilterMatch(progressOf(c, now).level, f.staleFilter))));
+}
 function getFilteredCases() {
-  const f = currentFilters();
-  return allCases.filter((c) => matchFilters(c, f));
+  return visibleCases(currentFilters());
 }
 
 function csvCell(v) {
@@ -722,7 +726,7 @@ onAuthStateChanged(auth, async (user) => {
   // 一覧の表示を待たせないよう、待たずに読んで届いたら描き直す
   getDocs(collection(db, "users")).then((s) => {
     userNames = userNameMap(s.docs.map((d) => ({ _id: d.id, ...d.data() })));
-    if (allCases.length) renderCases();
+    if (allCases.length) { fillAssigneeSelect(document.getElementById("assigneeFilter"), allCases, myEmail, userNames); renderCases(); }
   }).catch(() => { userNames = new Map(); });
 
   // 「重複ではない」確定ペアを購読（重複候補から除外する）
@@ -741,7 +745,7 @@ onAuthStateChanged(auth, async (user) => {
   onSnapshot(q, (snap) => {
     casesLoadedOnce = true; casesLoadFailed = false;
     allCases = snap.docs.map((d) => ({ _id: d.id, ...d.data() }));
-    fillAssigneeSelect(assigneeSel, allCases, myEmail);
+    fillAssigneeSelect(assigneeSel, allCases, myEmail, userNames);
     applyAreas();
     populateAreaFilters();
     renderCases();

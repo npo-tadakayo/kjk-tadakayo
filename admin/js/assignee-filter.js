@@ -38,8 +38,9 @@ export function matchAnyAssignee(ids, value, myEmail) {
  * 担当の絞り込みセレクトに選択肢を入れる。
  * cases: assignedUserId / assignedUserName を持つ配列（案件そのもの）。
  * いま選ばれている値は、候補から消えても保つ（読み込みのたびに「全員」へ戻らないように）。
+ * namesById（任意・assignee-label.js の userNameMap）があれば、名前はユーザー一覧から引く（表の担当名と揃える・2026-12-13 U2a）。
  */
-export function fillAssigneeSelect(sel, cases, myEmail) {
+export function fillAssigneeSelect(sel, cases, myEmail, namesById = null) {
   if (!sel) return;
   const cur = sel.value;
   const me = norm(myEmail);
@@ -47,7 +48,8 @@ export function fillAssigneeSelect(sel, cases, myEmail) {
   (cases || []).forEach((c) => {
     const id = norm(c.assignedUserId);
     if (!id || id === me) return;
-    if (!names.has(id) || !names.get(id)) names.set(id, c.assignedUserName || "");
+    const fromUsers = namesById && typeof namesById.get === "function" ? namesById.get(id) : "";
+    if (!names.has(id) || !names.get(id)) names.set(id, fromUsers || c.assignedUserName || "");
   });
   const people = [...names.entries()]
     .map(([id, name]) => ({ id, name: name || id }))

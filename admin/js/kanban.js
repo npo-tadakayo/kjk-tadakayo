@@ -351,7 +351,7 @@ onAuthStateChanged(auth, async (user) => {
   // 担当の表示名（users。読めなければ案件の写しの名前で出す）。待たずに読み、届いたら描き直す
   getDocs(collection(db, "users")).then((s) => {
     userNames = userNameMap(s.docs.map((d) => ({ _id: d.id, ...d.data() })));
-    if (allCases.length) renderBoard();
+    if (allCases.length) { fillAssigneeSelect(document.getElementById("assigneeFilter"), allCases, user.email, userNames); renderBoard(); }
   }).catch(() => { userNames = new Map(); });
 
   // 事業所（検索の対象を足すためだけ・読めなくても案件は出す）
@@ -365,7 +365,7 @@ onAuthStateChanged(auth, async (user) => {
     allCases = snap.docs.map((d) => ({ _id: d.id, ...d.data() })).filter((c) => !c.archived);
     document.getElementById("loadingEl").style.display = "none";
     document.getElementById("kanbanBoard").style.display = "flex";
-    fillAssigneeSelect(document.getElementById("assigneeFilter"), allCases, user.email);
+    fillAssigneeSelect(document.getElementById("assigneeFilter"), allCases, user.email, userNames);
     renderAlerts();
     renderBoard();
   }, (e) => showLoadFailed("案件", e));
