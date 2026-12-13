@@ -1,4 +1,5 @@
 import { normalizeEmail } from "/js/normalize.js";
+import { jstJaDate } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { gateRole, applyViewerMode, isViewer, isAdmin as isAdminRole, canEdit } from "/js/role.js";
@@ -840,7 +841,7 @@ function updateExpectedDeposit() {
   if (d) {
     group.style.display = "block";
     document.getElementById("expectedDepositDate").textContent =
-      `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日（申請月翌々月末）`;
+      `${jstJaDate(d)}（申請月翌々月末）`;
   } else {
     group.style.display = "none";
   }

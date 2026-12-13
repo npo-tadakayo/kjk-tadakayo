@@ -1,5 +1,6 @@
 import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { normalizeEmail, normalizePhone } from "/js/normalize.js";
+import { jstDateTimeStr } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { PURPOSE, peopleChoices } from "./people-pick.js"; // 人を選ぶ候補の決まり（2026-12-13 2-4a）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -2964,11 +2965,7 @@ function crossCreditSourcesFor(s){
 function crossCreditBalanceFor(s){ return crossCreditSourcesFor(s).reduce((a,x)=>a+creditBalanceOf(x),0); }
 // 支払期限（dueDateOf）は supply-rules.js に移した（印刷画面のメール送付後の「請求済にする」と共通・2026-11-10）
 // ISO文字列（UTC）を日本時間の「YYYY-MM-DD HH:MM」にする（追跡写真の登録時刻の表示用）
-function jstDateTime(iso){
-  const d=new Date(iso||"");
-  if(Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString("sv-SE",{timeZone:"Asia/Tokyo"}).slice(0,16);
-}
+function jstDateTime(iso){ return jstDateTimeStr(iso); } // 組み立ては jst-date.js（読めなければ ""）
 // 期限超過の日数（未超過・期限不明は0）
 function overdueDays(s){
   const due=dueDateOf(s);

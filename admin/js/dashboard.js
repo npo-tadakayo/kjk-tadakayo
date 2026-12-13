@@ -1,5 +1,6 @@
 import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { jstParts, jstMonthKey, shiftMonth } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { gateRole, applyViewerMode } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut }
@@ -158,19 +159,18 @@ function barRow(label, count, total, color) {
 
 // 月次の新規案件推移（直近6か月・receivedAt 基準）— B3
 function monthlyTrend(cases) {
-  const now = new Date();
+  const now = jstParts(new Date()); // 月の区切りは JST（端末の時計の地域に左右されない・2026-12-13 3-3）
   const months = [];
   const idx = {};
   for (let i = 5; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const t = shiftMonth(now.y, now.m, -i);
+    const key = `${t.y}-${String(t.m).padStart(2, "0")}`;
     idx[key] = months.length;
-    months.push({ key, label: `${d.getMonth() + 1}月`, count: 0 });
+    months.push({ key, label: `${t.m}月`, count: 0 });
   }
   cases.forEach((c) => {
     const ts = c.receivedAt; if (!ts) return;
-    const d = ts.toDate ? ts.toDate() : new Date(ts);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const key = jstMonthKey(ts); // ts は Timestamp・Date・ISO 文字列のどれでも読める
     if (key in idx) months[idx[key]].count++;
   });
   return months;
