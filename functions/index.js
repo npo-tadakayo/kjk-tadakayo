@@ -41,6 +41,10 @@ const loadPm = async () => (_pmMod ||= await (_pm ||= import("./pm-discount.mjs"
 let _os;
 const loadOrderShip = () => (_os ||= import("./order-ship-rules.mjs"));
 
+// 1件ずつ作った見積もりを「まとめ見積もり」に入れる・外すときの判定（純粋 ESM・正本 admin/js/quote-group-join-rules.js のコピー・2026-12-13 U9a）
+let _qgj;
+const loadQuoteGroupJoin = () => (_qgj ||= import("./quote-group-join-rules.mjs"));
+
 admin.initializeApp();
 const db = admin.firestore();
 
@@ -2893,6 +2897,171 @@ exports.staffCreateQuote = onCall(
     }
 
     return { ok: true, quoteId: quoteRef.id, estNo, version, totalIncl: calc.totalIncl, mailed };
+  }
+);
+
+// ===== 1件ずつ作った見積もりを「まとめ見積もり」に入れる／外す（2026-12-13 画面の改良 第4弾 U9a）=====
+// 入れる（staffJoinQuoteGroup）: 版は作り直さず・金額も変えず・メールも送らない。
+//   各案件の「最新の見積もり」に groupId・groupIndex・groupSize を、案件に quoteGroupId を、どの事業所にもそろえて書く
+//   （まとめの所属は 合計見積書・重複候補＝案件の quoteGroupId／承諾書・申込の全員一括＝見積もりの groupId が見るため）。
+//   判定は quote-group-join-rules.mjs（正本 admin/js/quote-group-join-rules.js）。画面の判定は信用せず、ここで読み直して確かめる。
+// 外す（staffLeaveQuoteGroup）: 間違えて入れたときの取り消し。1事業所だけ残ったらまとめそのものをなくす。
+
+// 案件1件ぶんの材料（案件＋その案件の見積もり全版）をトランザクションの中で読む。案件が無ければ null
+async function loadGroupJoinEntry(tx, caseId) {
+  const cs = await tx.get(db.collection("cases").doc(String(caseId)));
+  if (!cs.exists) return null;
+  const k = cs.data();
+  const qs = await tx.get(db.collection("quotes").where("caseId", "==", cs.id));
+  return {
+    caseId: cs.id, corpName: k.corpName || "", officeName: k.officeName || "", caseNumber: k.caseNumber || null,
+    quoteGroupId: k.quoteGroupId || "", latestQuoteId: k.latestQuoteId || "",
+    quotes: qs.docs.map((d) => ({ id: d.id, ...d.data() })),
+  };
+}
+// いまそのまとめに入っている事業所（案件の quoteGroupId か、最新の見積もりの groupId がそのIDのもの）。excludeCaseId は除く
+async function loadGroupMembers(tx, R, groupId, excludeCaseId) {
+  const ids = new Set();
+  const [cs, qs] = await Promise.all([
+    tx.get(db.collection("cases").where("quoteGroupId", "==", groupId)),
+    tx.get(db.collection("quotes").where("groupId", "==", groupId)),
+  ]);
+  cs.docs.forEach((d) => ids.add(d.id));
+  qs.docs.forEach((d) => { if (d.data().caseId) ids.add(d.data().caseId); });
+  ids.delete(excludeCaseId);
+  const out = [];
+  for (const id of ids) {
+    const e = await loadGroupJoinEntry(tx, id);
+    if (e && R.groupOf(e).id === groupId) out.push(e);
+  }
+  return out;
+}
+const memberPlanRow = (R, e) => { const l = R.pickLatest(e); return l ? { caseId: e.caseId, quoteId: l.id, groupIndex: l.groupIndex } : null; };
+
+exports.staffJoinQuoteGroup = onCall(
+  { region: "asia-northeast1", timeoutSeconds: 60, memory: "512MiB", serviceAccount: SA_MAIL },
+  async (request) => {
+    await requireStaff(request, { allow: "editor" }); // 登録・有効・ロール＋練習生の拒否を1か所で
+    const email = request.auth?.token?.email || "";
+    if (!email.endsWith("@tadakayo.jp")) throw new HttpsError("permission-denied", "このアプリの利用権限がありません");
+    const { baseCaseId, caseIds } = request.data || {};
+    if (!baseCaseId || typeof baseCaseId !== "string") throw new HttpsError("invalid-argument", "baseCaseId は必須です");
+    if (!Array.isArray(caseIds) || !caseIds.length || caseIds.some((x) => !x || typeof x !== "string")) {
+      throw new HttpsError("invalid-argument", "まとめに入れる案件を選んでください");
+    }
+    const R = await loadQuoteGroupJoin();
+    const ids = [...new Set(caseIds)].filter((x) => x !== baseCaseId);
+    if (!ids.length) throw new HttpsError("invalid-argument", "まとめに入れる案件を選んでください");
+    if (ids.length >= R.MAX_GROUP_SIZE) throw new HttpsError("invalid-argument", R.TOO_MANY);
+
+    let out = null;
+    await db.runTransaction(async (tx) => {
+      // --- 読む（書く前にすべて） ---
+      const base = await loadGroupJoinEntry(tx, baseCaseId);
+      if (!base) throw new HttpsError("not-found", "案件が見つかりません");
+      const cands = [];
+      for (const id of ids) { const e = await loadGroupJoinEntry(tx, id); cands.push(e || { caseId: id, quotes: [] }); }
+      const baseG = R.groupOf(base);
+      const mates = baseG.id ? await loadGroupMembers(tx, R, baseG.id, baseCaseId) : [];
+      const chk = R.checkJoinCandidates({ base, candidates: cands, members: mates, nowMs: Date.now() });
+      if (!chk.ok) {
+        const why = chk.joinIds.length ? "" : chk.results.filter((r) => !r.ok && !r.already).map((r) => {
+          const e = cands.find((c) => c.caseId === r.caseId);
+          return `${(e && e.officeName) || r.caseId}: ${r.reason}`;
+        }).join("／");
+        throw new HttpsError("failed-precondition", chk.message + (why ? `（${why}）` : ""));
+      }
+
+      // --- 計画 ---
+      const groupId = baseG.id || newToken();
+      const byId = new Map([[base.caseId, base], ...mates.map((m) => [m.caseId, m]), ...cands.map((c) => [c.caseId, c])]);
+      const existingRows = [base, ...mates].map((e) => memberPlanRow(R, e)).filter(Boolean);
+      const joinerRows = chk.joinIds.map((id) => memberPlanRow(R, byId.get(id)));
+      const plan = R.planGroupAssignment(existingRows, joinerRows);
+      const newlyJoined = [...(baseG.id ? [] : [base.caseId]), ...chk.joinIds];
+      const names = plan.map((p) => ({ caseId: p.caseId, name: (byId.get(p.caseId).officeName || `案件${byId.get(p.caseId).caseNumber || ""}`) }));
+
+      // --- 書く（見積もりの版・金額・メールには触れない） ---
+      const now = admin.firestore.FieldValue.serverTimestamp();
+      for (const p of plan) {
+        tx.update(db.collection("quotes").doc(p.quoteId), { groupId, groupIndex: p.groupIndex, groupSize: p.groupSize });
+        const e = byId.get(p.caseId);
+        const isNew = newlyJoined.includes(p.caseId);
+        if (isNew) tx.update(db.collection("cases").doc(p.caseId), { quoteGroupId: groupId, updatedAt: now });
+        else if (e.quoteGroupId !== groupId) tx.update(db.collection("cases").doc(p.caseId), { quoteGroupId: groupId }); // 案件側だけ欠けていた分を補う（更新日時は動かさない）
+      }
+      for (const cid of newlyJoined) {
+        const others = names.filter((n) => n.caseId !== cid).map((n) => n.name);
+        tx.set(db.collection("activities").doc(), {
+          caseId: cid, type: "memo", occurredAt: now, userId: request.auth.uid, userName: email,
+          subject: "まとめ見積もりに入れました",
+          body: `同じ法人の ${plan.length} 事業所を1つのまとめ見積もりにしました（ほかの事業所: ${others.join("、")}）。\n見積もりの版・金額は変わりません。メールは送っていません。`,
+          attachmentUrls: [],
+        });
+      }
+      out = {
+        ok: true, groupId, size: plan.length, joined: newlyJoined,
+        skipped: chk.results.filter((r) => !r.ok).map((r) => ({ caseId: r.caseId, reason: r.reason })),
+      };
+    });
+    return out;
+  }
+);
+
+exports.staffLeaveQuoteGroup = onCall(
+  { region: "asia-northeast1", timeoutSeconds: 60, memory: "512MiB", serviceAccount: SA_MAIL },
+  async (request) => {
+    await requireStaff(request, { allow: "editor" });
+    const email = request.auth?.token?.email || "";
+    if (!email.endsWith("@tadakayo.jp")) throw new HttpsError("permission-denied", "このアプリの利用権限がありません");
+    const { caseId } = request.data || {};
+    if (!caseId || typeof caseId !== "string") throw new HttpsError("invalid-argument", "caseId は必須です");
+    const R = await loadQuoteGroupJoin();
+    let out = null;
+    await db.runTransaction(async (tx) => {
+      const self = await loadGroupJoinEntry(tx, caseId);
+      if (!self) throw new HttpsError("not-found", "案件が見つかりません");
+      const g = R.groupOf(self);
+      if (!g.id) throw new HttpsError("failed-precondition", "この案件はまとめに入っていません");
+      const st = R.canLeaveState(self);
+      if (!st.ok) throw new HttpsError("failed-precondition", st.reason);
+      const mates = await loadGroupMembers(tx, R, g.id, caseId);
+      const rows = [self, ...mates].map((e) => memberPlanRow(R, e)).filter(Boolean);
+      const plan = R.planLeave(rows, caseId);
+      if (!plan.ok) throw new HttpsError("failed-precondition", plan.message);
+      const del = admin.firestore.FieldValue.delete();
+      const now = admin.firestore.FieldValue.serverTimestamp();
+      const byId = new Map([[self.caseId, self], ...mates.map((m) => [m.caseId, m])]);
+      const clearAll = (e) => { // その案件の見積もりのうち、このまとめのIDを持つ版（旧版も）から、まとめの印を外す（合計見積書に残らないように）
+        for (const q of e.quotes) if (q.groupId === g.id) tx.update(db.collection("quotes").doc(q.id), { groupId: del, groupIndex: del, groupSize: del });
+      };
+      clearAll(self);
+      tx.update(db.collection("cases").doc(caseId), { quoteGroupId: del, updatedAt: now });
+      const nameOf = (e) => e.officeName || `案件${e.caseNumber || ""}`;
+      tx.set(db.collection("activities").doc(), {
+        caseId, type: "memo", occurredAt: now, userId: request.auth.uid, userName: email,
+        subject: "まとめ見積もりから外しました",
+        body: `この事業所をまとめ見積もりから外しました。見積もりの版・金額は変わりません。メールは送っていません。${plan.dissolve ? "\n残りが1事業所になったため、まとめ見積もりはなくなりました。" : ""}`,
+        attachmentUrls: [],
+      });
+      if (plan.dissolve) {
+        for (const r of plan.remaining) {
+          const e = byId.get(r.caseId);
+          clearAll(e);
+          tx.update(db.collection("cases").doc(r.caseId), { quoteGroupId: del });
+          tx.set(db.collection("activities").doc(), {
+            caseId: r.caseId, type: "memo", occurredAt: now, userId: request.auth.uid, userName: email,
+            subject: "まとめ見積もりをなくしました",
+            body: `「${nameOf(self)}」が外れて1事業所だけになったため、まとめ見積もりをなくしました。見積もりの版・金額は変わりません。`,
+            attachmentUrls: [],
+          });
+        }
+      } else {
+        for (const r of plan.remaining) tx.update(db.collection("quotes").doc(r.quoteId), { groupIndex: r.groupIndex, groupSize: r.groupSize });
+      }
+      out = { ok: true, dissolved: plan.dissolve, remaining: plan.remaining.map((r) => r.caseId) };
+    });
+    return out;
   }
 );
 

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
@@ -721,6 +721,64 @@ async function runRole(browser, roleKey) {
       page.off("request", onReq);
       await page.unroute(/\/resendQuoteMail(\?|$)/).catch(() => {});
       await deleteSendQuoteCase();
+    }
+  }
+  screen = "detail";
+
+  // ===== 同じ法人の事業所とまとめる（2026-12-13 U9a）: 同じ法人の案件を足して確かめ、直後に消す。入れる操作そのものは Functions が要るのでここでは押さない（サーバー側は emulator テスト） =====
+  screen = "group-join";
+  if (role === "staff" || role === "viewer") {
+    const writes = []; // 入れる・外す Callable の呼び出し
+    const onReq2 = (r) => { if (/\/(staffJoinQuoteGroup|staffLeaveQuoteGroup)(\?|$)/.test(r.url()) && r.method() === "POST") writes.push(r.url()); };
+    page.on("request", onReq2);
+    try {
+      await putGroupJoinCases();
+      await page.goto(`${BASE}/case-detail.html?id=${GRPJ.base.caseId}&emu=1`);
+      await page.locator("#quoteCard").waitFor({ state: "visible", timeout: WAIT });
+      await page.waitForTimeout(1500); // 同じ法人の検索（非同期）が終わるのを待つ
+      if (role === "viewer") {
+        await check(role, "案件詳細", "まとめる: 閲覧のみには「同じ法人の事業所とまとめる」が出ない", async () => {
+          assert((await page.locator("#groupJoinBtn").count()) === 0 && (await page.locator("#groupLeaveBtn").count()) === 0, "ボタンが出ている");
+        });
+      } else {
+        const btn = page.locator("#groupJoinBtn");
+        await check(role, "案件詳細", "まとめる: 同じ法人の他の案件があり、最新の見積もりが発行中なら「同じ法人の事業所とまとめる」が出る（外すは出ない）", async () => {
+          await btn.waitFor({ state: "visible", timeout: WAIT });
+          assert((await textOf(page, "#groupJoinBtn")).includes("同じ法人の事業所とまとめる"), "文言");
+          assert((await page.locator("#groupLeaveBtn").count()) === 0, "まとめに入っていないのに「まとめから外す」が出ている");
+        });
+        await check(role, "案件詳細", "まとめる: 押すと画面が開く（dialog・警告2文・一覧・理由つきで選べない行・フォーカス）。何も送らず・何も書かない", async () => {
+          await btn.click({ timeout: WAIT });
+          await page.locator("#qgjList").waitFor({ state: "visible", timeout: WAIT });
+          const dlg = page.locator('#qgjOverlay [role="dialog"]');
+          assert((await dlg.getAttribute("aria-modal")) === "true" && !!(await dlg.getAttribute("aria-labelledby")), "dialog の属性");
+          const t = await textOf(page, "#qgjOverlay");
+          for (const w of ["まとめると、申し込みは全事業所で1件の承諾書になります。どれか1件でも承諾書が通らないと、どの事業所も受注確定になりません。", "まとめに入れても、メールは送りません。金額と版も変わりません。", GRPJ.cands[0].office, "やめる", "まとめに入れる"]) assert(t.includes(w), `「${w}」が出ていない`);
+          const rowOf = (c) => page.locator(`#qgjList .qgj-row:has-text("${c.office}")`);
+          const [b, c, d] = GRPJ.cands;
+          assert(!(await rowOf(b).locator("input").isDisabled()), "入れられる行が選べない");
+          assert((await rowOf(c).locator("input").isDisabled()) && (await textOf(page, `#qgjList .qgj-row:has-text("${c.office}")`)).includes("申し込み済みのため入れられません"), "申し込み済みの行");
+          assert((await rowOf(d).locator("input").isDisabled()) && (await textOf(page, `#qgjList .qgj-row:has-text("${d.office}")`)).includes("有効期限が切れています"), "期限切れの行");
+          assert((await page.locator("#qgjGo").isDisabled()), "何も選んでいないのに「まとめに入れる」が押せる");
+          await rowOf(b).locator("input").check({ timeout: WAIT });
+          assert(!(await page.locator("#qgjGo").isDisabled()), "選んだのに押せない");
+          assert(writes.length === 0, "開いただけで書く道が呼ばれた");
+        });
+        await check(role, "案件詳細", "まとめる: Esc で閉じて、フォーカスが元のボタンへ戻る。何も書かれていない", async () => {
+          await page.keyboard.press("Escape");
+          await page.locator("#qgjOverlay").waitFor({ state: "detached", timeout: WAIT });
+          assert((await page.evaluate(() => document.activeElement?.id)) === "groupJoinBtn", "フォーカスが元のボタンへ戻らない");
+          await btn.click({ timeout: WAIT });
+          await page.locator("#qgjCancel").click({ timeout: WAIT });
+          await page.locator("#qgjOverlay").waitFor({ state: "detached", timeout: WAIT });
+          await page.waitForTimeout(300);
+          const g = await readGroupJoinBase();
+          assert(writes.length === 0 && g.groupId === null && g.quoteGroupId === null, `書かれた: ${JSON.stringify(g)} ${writes.join(",")}`);
+        });
+      }
+    } finally {
+      page.off("request", onReq2);
+      await deleteGroupJoinCases();
     }
   }
   screen = "detail";

@@ -283,3 +283,46 @@ export async function deleteSendQuoteCase() {
   await req("DELETE", `${DOCS()}/quotes/${SENDQ.quoteId}`).catch(() => {});
   await req("DELETE", `${DOCS()}/cases/${SENDQ.caseId}`).catch(() => {});
 }
+
+// 「同じ法人の事業所とまとめる」（2026-12-13 U9a）の確認用。基準の案件 A と、同じ法人の B（入れられる）・C（申し込み済み）・D（期限切れ）。
+// 一覧の件数などを変えないよう、seed には入れず、確かめる直前に足して直後に消す
+export const GRPJ = {
+  base: { caseId: "ui-case-grpj-a", quoteId: "ui-quote-grpj-a", caseNumber: 91, office: "【確認用】まとめA" },
+  cands: [
+    { caseId: "ui-case-grpj-b", quoteId: "ui-quote-grpj-b", caseNumber: 92, office: "【確認用】まとめB", status: "issued", days: 30 },
+    { caseId: "ui-case-grpj-c", quoteId: "ui-quote-grpj-c", caseNumber: 93, office: "【確認用】まとめC", status: "accepted", days: 30 },
+    { caseId: "ui-case-grpj-d", quoteId: "ui-quote-grpj-d", caseNumber: 94, office: "【確認用】まとめD", status: "issued", days: -2 },
+  ],
+  corp: OFFICES.A.corpName,
+};
+export async function putGroupJoinCases() {
+  assertLocal();
+  const now = new Date();
+  for (const c of [{ ...GRPJ.base, status: "issued", days: 30 }, ...GRPJ.cands]) {
+    await req("PATCH", `${DOCS()}/cases/${c.caseId}`, { fields: fields({
+      caseNumber: c.caseNumber, officeId: OFFICES.A.id, officeName: c.office, corpName: GRPJ.corp,
+      contactName: "テスト 担当", contactEmail: "contact@example.com", contactPhone: "050-0000-0000",
+      source: "manual", status: 3, assignedUserId: USERS.staff.email, assignedUserName: USERS.staff.name,
+      referralSource: null, receivedAt: now, updatedAt: now, cardReaders: [], serviceType: "訪問介護", latestQuoteId: c.quoteId,
+    }) });
+    await req("PATCH", `${DOCS()}/quotes/${c.quoteId}`, { fields: fields({
+      caseId: c.caseId, officeId: OFFICES.A.id, caseNumber: c.caseNumber, estNo: `EST-UI-${c.caseNumber}`, version: 1, status: c.status,
+      plan: "houmon", planLabel: "訪問・通所・短期滞在系", items: [], amounts: { totalIncl: 64000, selfPay: 0, grantAmt: 64000 },
+      contactEmail: "contact@example.com", corpName: GRPJ.corp, officeName: c.office, contactName: "テスト 担当",
+      pdfPath: null, pdfUrl: null, createdAt: now, validUntil: new Date(Date.now() + c.days * 86400000), accessToken: "0".repeat(32),
+    }) });
+  }
+}
+export async function readGroupJoinBase() {
+  assertLocal();
+  const q = (await (await req("GET", `${DOCS()}/quotes/${GRPJ.base.quoteId}`)).json()).fields || {};
+  const k = (await (await req("GET", `${DOCS()}/cases/${GRPJ.base.caseId}`)).json()).fields || {};
+  return { groupId: q.groupId?.stringValue || null, quoteGroupId: k.quoteGroupId?.stringValue || null };
+}
+export async function deleteGroupJoinCases() {
+  assertLocal();
+  for (const c of [GRPJ.base, ...GRPJ.cands]) {
+    await req("DELETE", `${DOCS()}/quotes/${c.quoteId}`).catch(() => {});
+    await req("DELETE", `${DOCS()}/cases/${c.caseId}`).catch(() => {});
+  }
+}

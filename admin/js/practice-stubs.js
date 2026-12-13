@@ -17,6 +17,7 @@ import { deliveryModeOf, canPickup, shipStatusOf, senderForLabel, warehouseActio
 import { stepOf, finalConfirmOn, requestMissing, requestMissingText, validateAccept, acceptPatchOf, canAccept, canComplete,
   completeBlockedText, sortByDesired, PACK_TYPES, packTypeOf, readerQty, ACCEPT_DECISIONS, isNewFlow } from "/js/ship-steps-rules.js";
 import { validatePatch, resolveKeep, buildAliases, checkMerge, pickRestorable, canRestoreTo, shipmentSyncPlan, shipmentSyncActivity, shipmentSyncActivityId } from "/js/office-merge.js";
+import { groupOf as joinGroupOf, pickLatest as joinPickLatest, checkJoinCandidates, planGroupAssignment, planLeave, canLeaveState, MAX_GROUP_SIZE as JOIN_MAX, TOO_MANY as JOIN_TOO_MANY } from "/js/quote-group-join-rules.js"; // まとめ見積もりに入れる・外す（2026-12-13 U9a・本物は functions/index.js の staffJoinQuoteGroup / staffLeaveQuoteGroup）
 import { TRAINER_PRACTICE_STUBS } from "/js/practice-stubs-trainer.js"; // トレーナー認定の代役（2026-11-12・別ファイル）
 // 承諾書のサイン＝発注（2026-11-12）。判定は本番（functions/accept-rules.js）の写し、条文は現行の版（functions/consent-document.js と同じ）
 import { orderByConsentOn, checkOrderConsent, checkOrderReconsent, buildOrderConsentRecord, orderConsentStaleAfterRevise, reviseConsentStale,
@@ -609,6 +610,25 @@ async function practiceReconsent(quoteId, consent) {
   });
 }
 
+// まとめ見積もりに入れる・外すの材料（練習DB）。案件1件ぶん＝案件＋その案件の見積もり全版
+async function practiceJoinEntry(caseId) {
+  const cs = await getDoc(doc(db(), "cases", String(caseId)));
+  if (!cs.exists()) return null;
+  const k = cs.data();
+  const qs = await getDocs(query(collection(db(), "quotes"), where("caseId", "==", cs.id)));
+  return { caseId: cs.id, corpName: k.corpName || "", officeName: k.officeName || "", caseNumber: k.caseNumber || "",
+    quoteGroupId: k.quoteGroupId || "", latestQuoteId: k.latestQuoteId || "", quotes: qs.docs.map((d) => ({ _id: d.id, ...d.data() })) };
+}
+async function practiceJoinMembers(groupId, excludeCaseId) {
+  const ids = new Set();
+  (await getDocs(query(collection(db(), "cases"), where("quoteGroupId", "==", groupId)))).docs.forEach((d) => ids.add(d.id));
+  (await getDocs(query(collection(db(), "quotes"), where("groupId", "==", groupId)))).docs.forEach((d) => { if (d.data().caseId) ids.add(d.data().caseId); });
+  ids.delete(excludeCaseId);
+  const out = [];
+  for (const id of ids) { const e = await practiceJoinEntry(id); if (e && joinGroupOf(e).id === groupId) out.push(e); }
+  return out;
+}
+
 export const PRACTICE_STUBS = {
   ...TRAINER_PRACTICE_STUBS, // trainerSaveCriteria・trainerRecordTalk・trainerCourseSubmit・trainerCertify・trainerRevoke
   // AI アシスタント（Vertex AI）は動かさない
@@ -830,6 +850,92 @@ export const PRACTICE_STUBS = {
     }
     showPracticeNotice(mailed ? `見積もりを作りました。案内メールは送っていません（宛先 ${contactEmail}）` : "見積もりを作りました（練習用のデータです）");
     return { ok: true, quoteId: quoteRef.id, estNo, version, totalIncl: calc.totalIncl, mailed };
+  },
+
+  // 1件ずつ作った見積もりを「まとめ見積もり」に入れる（functions/index.js の staffJoinQuoteGroup と同じ記録。版・金額・メールには触れない）
+  async staffJoinQuoteGroup({ baseCaseId, caseIds }) {
+    if (!baseCaseId || typeof baseCaseId !== "string") throw fail("baseCaseId は必須です");
+    if (!Array.isArray(caseIds) || !caseIds.length) throw fail("まとめに入れる案件を選んでください");
+    const ids = [...new Set(caseIds)].filter((x) => x !== baseCaseId);
+    if (!ids.length) throw fail("まとめに入れる案件を選んでください");
+    if (ids.length >= JOIN_MAX) throw fail(JOIN_TOO_MANY);
+    const base = await practiceJoinEntry(baseCaseId);
+    if (!base) throw fail("案件が見つかりません");
+    const cands = [];
+    for (const id of ids) cands.push((await practiceJoinEntry(id)) || { caseId: id, quotes: [] });
+    const baseG = joinGroupOf(base);
+    const mates = baseG.id ? await practiceJoinMembers(baseG.id, baseCaseId) : [];
+    const chk = checkJoinCandidates({ base, candidates: cands, members: mates, nowMs: Date.now() });
+    if (!chk.ok) throw fail(chk.message);
+    const groupId = baseG.id || newToken();
+    const byId = new Map([[base.caseId, base], ...mates.map((m) => [m.caseId, m]), ...cands.map((c) => [c.caseId, c])]);
+    const row = (e) => { const l = joinPickLatest(e); return l ? { caseId: e.caseId, quoteId: l._id, groupIndex: l.groupIndex } : null; };
+    const plan = planGroupAssignment([base, ...mates].map(row).filter(Boolean), chk.joinIds.map((id) => row(byId.get(id))));
+    const newlyJoined = [...(baseG.id ? [] : [base.caseId]), ...chk.joinIds];
+    const names = plan.map((p) => ({ caseId: p.caseId, name: byId.get(p.caseId).officeName || `案件${byId.get(p.caseId).caseNumber || ""}` }));
+    const u = me();
+    const now = serverTimestamp();
+    const b = writeBatch(db());
+    for (const p of plan) {
+      b.update(doc(db(), "quotes", p.quoteId), { groupId, groupIndex: p.groupIndex, groupSize: p.groupSize });
+      const isNew = newlyJoined.includes(p.caseId);
+      if (isNew) b.update(doc(db(), "cases", p.caseId), { quoteGroupId: groupId, updatedAt: now });
+      else if (byId.get(p.caseId).quoteGroupId !== groupId) b.update(doc(db(), "cases", p.caseId), { quoteGroupId: groupId });
+    }
+    for (const cid of newlyJoined) {
+      b.set(doc(collection(db(), "activities")), {
+        caseId: cid, type: "memo", occurredAt: now, userId: u.uid, userName: u.email,
+        subject: "まとめ見積もりに入れました",
+        body: `同じ法人の ${plan.length} 事業所を1つのまとめ見積もりにしました（ほかの事業所: ${names.filter((n) => n.caseId !== cid).map((n) => n.name).join("、")}）。\n見積もりの版・金額は変わりません。メールは送っていません。`,
+        attachmentUrls: [],
+      });
+    }
+    await b.commit();
+    showPracticeNotice("まとめ見積もりに入れました（練習用のデータです。メールは送っていません）");
+    return { ok: true, groupId, size: plan.length, joined: newlyJoined, skipped: chk.results.filter((r) => !r.ok).map((r) => ({ caseId: r.caseId, reason: r.reason })) };
+  },
+
+  // まとめ見積もりから外す（functions/index.js の staffLeaveQuoteGroup と同じ記録）
+  async staffLeaveQuoteGroup({ caseId }) {
+    if (!caseId || typeof caseId !== "string") throw fail("caseId は必須です");
+    const self = await practiceJoinEntry(caseId);
+    if (!self) throw fail("案件が見つかりません");
+    const g = joinGroupOf(self);
+    if (!g.id) throw fail("この案件はまとめに入っていません");
+    const st = canLeaveState(self);
+    if (!st.ok) throw fail(st.reason);
+    const mates = await practiceJoinMembers(g.id, caseId);
+    const row = (e) => { const l = joinPickLatest(e); return l ? { caseId: e.caseId, quoteId: l._id, groupIndex: l.groupIndex } : null; };
+    const plan = planLeave([self, ...mates].map(row).filter(Boolean), caseId);
+    if (!plan.ok) throw fail(plan.message);
+    const byId = new Map([[self.caseId, self], ...mates.map((m) => [m.caseId, m])]);
+    const u = me();
+    const now = serverTimestamp();
+    const b = writeBatch(db());
+    const clearAll = (e) => { for (const q of e.quotes) if (q.groupId === g.id) b.update(doc(db(), "quotes", q._id), { groupId: deleteField(), groupIndex: deleteField(), groupSize: deleteField() }); };
+    clearAll(self);
+    b.update(doc(db(), "cases", caseId), { quoteGroupId: deleteField(), updatedAt: now });
+    const nameOf = (e) => e.officeName || `案件${e.caseNumber || ""}`;
+    b.set(doc(collection(db(), "activities")), {
+      caseId, type: "memo", occurredAt: now, userId: u.uid, userName: u.email, subject: "まとめ見積もりから外しました",
+      body: `この事業所をまとめ見積もりから外しました。見積もりの版・金額は変わりません。メールは送っていません。${plan.dissolve ? "\n残りが1事業所になったため、まとめ見積もりはなくなりました。" : ""}`,
+      attachmentUrls: [],
+    });
+    if (plan.dissolve) {
+      for (const r of plan.remaining) {
+        clearAll(byId.get(r.caseId));
+        b.update(doc(db(), "cases", r.caseId), { quoteGroupId: deleteField() });
+        b.set(doc(collection(db(), "activities")), {
+          caseId: r.caseId, type: "memo", occurredAt: now, userId: u.uid, userName: u.email, subject: "まとめ見積もりをなくしました",
+          body: `「${nameOf(self)}」が外れて1事業所だけになったため、まとめ見積もりをなくしました。見積もりの版・金額は変わりません。`, attachmentUrls: [],
+        });
+      }
+    } else {
+      for (const r of plan.remaining) b.update(doc(db(), "quotes", r.quoteId), { groupIndex: r.groupIndex, groupSize: r.groupSize });
+    }
+    await b.commit();
+    showPracticeNotice("まとめ見積もりから外しました（練習用のデータです）");
+    return { ok: true, dissolved: plan.dissolve, remaining: plan.remaining.map((r) => r.caseId) };
   },
 
   // 見積もりの改版（functions/index.js の reviseQuote と同じ記録）
