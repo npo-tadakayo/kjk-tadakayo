@@ -65,6 +65,7 @@ export function validatePatch(patch) {
 
 // 住所の先頭から「都道府県」「市区町村」を拾う（functions/index.js の regionFromAddress と同じ。郵便番号・空白は除いて読む）。
 // 政令市は「大阪市北区」まで、郡部は「八重瀬町」（郡名を除く）。取れなければ空オブジェクト
+const GUN_TOWNS_WITH_SHI = ["市川三郷町", "市貝町", "市川町", "上市町"]; // 郡部の町で、名前に「市」が入るもの
 function regionOfAddress(addr) {
   const a = String(addr || "").replace(/^\s*〒?\s*\d{3}-?\d{4}\s*/, "").replace(/\s+/g, "");
   const m = /^(東京都|北海道|(?:京都|大阪)府|.{2,3}?県)/.exec(a);
@@ -72,9 +73,13 @@ function regionOfAddress(addr) {
   const rest = a.slice(m[1].length);
   const iShi = rest.indexOf("市"), iGun = rest.indexOf("郡");
   let city = "";
-  if (iGun > 0 && (iShi < 0 || iGun < iShi)) {
+  // 郡の名前に「市」が入る郡（余市郡・高市郡）と、郡のあとの町名に「市」が入る町（市川三郷町など）は先に拾う（2026-12-14 清珠荘で「西八代郡市」と切れていた）
+  const gs = /^(?:余市郡|高市郡)(.+?[町村])/.exec(rest);
+  if (gs) city = gs[1];
+  else if (iGun > 0 && (iShi < 0 || iGun < iShi)) {
     const g = /^.+?郡(.+?[町村])/.exec(rest);
-    if (g && !g[1].includes("市")) city = g[1];
+    // 「大和郡山市…町」を郡として読まない。ただし町名そのものに「市」が入る町は郡部として読む
+    if (g && (!g[1].includes("市") || GUN_TOWNS_WITH_SHI.includes(g[1]))) city = g[1];
   }
   if (!city) {
     const c = /^(.+?市.+?区|.+?[市区町村])/.exec(rest);
