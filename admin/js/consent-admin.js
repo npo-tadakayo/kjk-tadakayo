@@ -12,6 +12,7 @@
 //   ・条文は発行時に全文を焼き込む（consent-document.js の注記を参照）
 //   ・署名そのものは公開ページ（consent.html）が行う。ここでは作成・取消・閲覧だけ
 
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { normalizeEmail } from "/js/normalize.js";
 import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteField, query, where,
@@ -27,7 +28,6 @@ import { isOrderConsent, orderConsentLine, ORDER_RECEIVED_VIA, supportConsentBlo
 import { bindMailSend, restoreUnloadGuard, reconcilePending } from "/js/mail-send-guard.js";
 import { PENDING_RELEASED_CARD_TEXT, PENDING_RELEASED_LOGGED_CARD_TEXT, PENDING_TL_KEPT_CARD_TEXT } from "/js/record-gaps-case.js";
 
-const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 let ctx = null;          // { db, caseId, getCase, sendMail, logActivity, toast, userName, orderByConsent?: () => boolean }
 let pendingNotice = "";   // 記録待ちを解除したときにカードへ出す1行（PENDING_RELEASED_CARD_TEXT）

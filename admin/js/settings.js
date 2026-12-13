@@ -1,3 +1,4 @@
+import { esc as escAttr, esc as escHtml } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { gateRole } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -23,7 +24,6 @@ function toast(m){const t=$("toast");t.textContent=m;t.style.display="block";cle
 
 // サイドメニューは sidebar.js（SSOT・非module）が #nav に描画する。ここでは扱わない。
 
-function escAttr(s){ return String(s||"").replace(/"/g,"&quot;").replace(/</g,"&lt;"); }
 function addSenderRow(d){
   const wrap=document.createElement("div");
   wrap.className="sender-row";
@@ -180,7 +180,6 @@ const previewDailyFn = httpsCallable(functions, "previewDailyFollowup");
 
 // ===== 日次まとめのプレビュー（投稿しない）=====
 // サーバ（previewDailyFollowup・管理者のみ）が本番データで本文を作って返す。ここは表示するだけ。
-function escHtml(s){ return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 let previewBusy = false;
 async function runDailyPreview(){
   if (previewBusy) return;

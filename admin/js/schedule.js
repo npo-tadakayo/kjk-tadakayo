@@ -1,6 +1,7 @@
 // admin/js/schedule.js — 予定（訪問カレンダー）。表示専用（書き込みは一切しない）。
 // 日付・時刻は案件詳細の「訪問予定日」で入れる（cases.visitDate / visitTimeFrom / visitTimeTo / visitFormat）。
 // 日付計算・絞り込み・並び順は schedule-core.js（純粋な関数・scripts/test-schedule.mjs でテスト）。
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { gateRole, applyViewerMode } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut }
@@ -18,8 +19,6 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
-  .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 let me = "";
 let allCases = [];

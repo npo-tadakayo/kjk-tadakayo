@@ -8,6 +8,7 @@
 // ・送信は既存の sendCaseEmail（タイムラインに自動記録）
 // ・送付済みかどうかは cases.preGuideMailedAt で持ち、カードに表示する
 
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { normalizeEmail } from "/js/normalize.js";
 import {
   doc, updateDoc, serverTimestamp,
@@ -15,7 +16,6 @@ import {
 import { bindMailSend, restoreUnloadGuard } from "/js/mail-send-guard.js";
 import { jstDateOf } from "/js/record-gaps-case.js";
 
-const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 let ctx = null; // { db, caseId, getCase, sendMail, logActivity, toast }
 

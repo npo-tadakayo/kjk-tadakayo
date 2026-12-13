@@ -6,6 +6,7 @@
 // ・表示する条文は依頼発行時に焼き込まれた全文（document フィールド）。
 //   壊れていたら現行版で代替せず、エラーにする（承諾していない文面に署名させない）
 
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import "/js/emu.js"; // ローカルのエミュレーター接続（localhost かつ ?emu=1 のときだけ。本番では何もしない）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -23,7 +24,6 @@ const isPracticeLink = new URLSearchParams(location.search).get("p") === "1";
 const db = isPracticeLink ? getFirestore(app, "practice") : getFirestore(app);
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 const token = new URLSearchParams(location.search).get("t") || "";
 

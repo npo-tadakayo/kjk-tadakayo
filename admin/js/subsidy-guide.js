@@ -12,7 +12,6 @@
 // 領収証の金額（対象A・対象B・台数・型名）を差し込み、申請画面の「どの欄に何を入れるか」を示す。
 // 金額はここで計算しない。領収証画面に表示中の値（aIncl / bIncl）をそのまま受け取る。
 
-function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 
 const IMG = "/images/subsidy-guide/";
 const SRC = "国民健康保険中央会「助成金申請の手引き（令和8年度）」";
@@ -32,6 +31,7 @@ function foot() {
 // 入力する値の吹き出し
 function val(label, v) { return `<div class="sg-val"><div class="k">${label}</div><div class="v">${v}</div></div>`; }
 
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { SUPPORT_FEE_LABEL, SUPPORT_FEE_GUIDE_FIELD, SUPPORT_FEE_TOTAL_LABEL } from "./support-fee-names.js"; // 事業所向けの呼び名（2026-11-15）
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 export function renderSubsidyGuideHtml(g) {

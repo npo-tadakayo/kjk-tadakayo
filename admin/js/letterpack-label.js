@@ -1,6 +1,7 @@
 // レターパックの宛名ラベル（縦14.5cm×横12.5cm の宛名枠＋梱包の確認）を描く部品（2026-11-01 倉庫の統合で共通化）。
 // 出荷の宛名印刷（letterpack-print.js）と倉庫の宛名印刷（warehouse-print.js）が同じものを使う。
 // 見た目は /css/letterpack-label.css。宛名枠の中の並びは郵便局の依頼で お届け先 → ご依頼主 → 品名（台数）。
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { shipQtySummary, letterPackOrDefault } from "/js/ship-flow.js";
 
 // yupack … 倉庫が発送のときに「ゆうパック（元払い）」を選んだ出荷（shipments.packType・2026-11-12 発送の5段）。
@@ -11,7 +12,6 @@ export function labelTypeOf(s) {
   return s && s.packType === "yupack" ? "yupack" : letterPackOrDefault(s && s.letterPackType);
 }
 
-function esc(s){ return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 
 export function renderLabel(s, sender, type){
   sender = sender || {};

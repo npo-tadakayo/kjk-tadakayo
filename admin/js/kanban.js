@@ -1,3 +1,4 @@
+import { esc as escHtml } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { gateRole, applyViewerMode, isAdmin } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut }
@@ -44,10 +45,6 @@ function columnOf(status) {
   return ph ? `p${ph.id}` : null;
 }
 
-function escHtml(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
 function toast(msg) {
   const t = document.getElementById("toast");
   t.textContent = msg; t.style.display = "block";
@@ -68,7 +65,7 @@ function showLoadFailed(what, e) {
     el.style.display = "block";
     el.setAttribute("role", "alert");
     el.setAttribute("aria-busy", "false");
-    el.innerHTML = `<p style="margin:12px 0;color:#8a1c1c;font-weight:600">案件を読み込めませんでした。画面を読み込み直してください（${String(reason).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])}）</p>`;
+    el.innerHTML = `<p style="margin:12px 0;color:#8a1c1c;font-weight:600">案件を読み込めませんでした。画面を読み込み直してください（${escHtml(reason)}）</p>`;
   } else if (what === "案件") {
     toast("案件の更新を読み込めませんでした（表示は古いままです）。画面を読み込み直してください");
   } else {

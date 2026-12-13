@@ -20,6 +20,7 @@
 //   ・品番→表示名は products コレクション（doc id = sku）を一度だけ読み込み、name と
 //     connectionLabel(product) を併記する。取得できない品番はそのまま sku を出す
 
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { normalizeEmail } from "/js/normalize.js";
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 // 案件の事業種別 → プランの既定値（2026-12-04・#539。見積もりページと同じ区分。スタッフが手で変える道は残す）
@@ -46,7 +47,6 @@ import { ownReaderNoteText } from "/js/support-fee-names.js";
 import { SIGNED_FILE_ACCEPT, NO_FILE_NOTE, FILE_HELP, PRACTICE_NOTE, MISSING_FILE_TEXT, validateSignedFiles, signedFileLine } from "/js/consent-signed-files-rules.js";
 import { loadSignedFiles, uploadSignedFiles, openSignedFile } from "/js/consent-signed-files.js";
 
-const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 let ctx = null;         // { db, caseId, getCase, toast, userName, functions, orderByConsent?: () => boolean, onSettingsChanged?: () => void, isAdmin?: () => boolean, storage?, userEmail?, userId?, canEdit?: () => boolean }
 let orderConsentRec = null; // この案件の発注の承諾書（cases.orderConsentToken が指す consentRequests。無ければ null）

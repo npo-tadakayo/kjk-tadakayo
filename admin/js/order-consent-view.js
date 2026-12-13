@@ -5,10 +5,10 @@
 // ・発注の承諾書は、受注確定と同じ処理の中でサーバーが「署名済み」で作る（Web の同意 web_order・紙の受け取り paper_order）。
 //   このページは**読むだけ**（署名のボタンは出さない）。焼き込んだ見積もりの内容（見積番号・版・事業所・品目・台数・金額）と署名の情報を出す。
 // ・伴走支援だけの承諾書（v1.1・kind なし）の署名ページの動きは consent-sign.js のまま変えない。
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { itemsText, ORDER_RECEIVED_VIA } from "./order-consent.js";
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 
-const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 function toDate(v) {
   try {

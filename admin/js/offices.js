@@ -3,6 +3,7 @@
 // 編集・統合・統合の取り消しは「…」メニューから（閲覧のみの人には出さない）。書き込みは必ず Callable
 // （updateOffice / mergeOffices / unmergeOffice）経由。画面から offices・cases を直接書かない。
 // officeId の無い案件は事業所名の文字列でまとめ、「（マスター未登録）」として出す。
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { normalizePhone } from "/js/normalize.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -29,7 +30,6 @@ const mergeOfficesFn = httpsCallable(functions, "mergeOffices");
 const unmergeOfficeFn = httpsCallable(functions, "unmergeOffice");
 
 function $(id) { return document.getElementById(id); }
-function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 function ms(ts) { return !ts ? 0 : ts.toMillis ? ts.toMillis() : (ts.seconds ? ts.seconds * 1000 : new Date(ts).getTime() || 0); }
 function ymd(t) { return t ? new Date(t).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }) : "—"; }
 

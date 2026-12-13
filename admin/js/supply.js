@@ -1,3 +1,4 @@
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { normalizeEmail, normalizePhone } from "/js/normalize.js";
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { PURPOSE, peopleChoices } from "./people-pick.js"; // 人を選ぶ候補の決まり（2026-12-13 2-4a）
@@ -112,7 +113,6 @@ function partnerOptionsHtml(){
   return sortByName(activePartners, p=>p.partnerName||p._id)
     .map(p=>`<option value="${esc(p._id)}">${esc(p.partnerName||p._id)}</option>`).join("");
 }
-function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
 function today(){return new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Tokyo"});} // YYYY-MM-DD（日本時間）
 function fmtDate(ts){ if(!ts) return "—"; const d=ts.toDate?ts.toDate():new Date(ts); return d.toLocaleDateString("ja-JP",{timeZone:"Asia/Tokyo",year:"2-digit",month:"numeric",day:"numeric"});}
 function toast(m){const t=document.getElementById("toast");t.textContent=m;t.style.display="block";clearTimeout(t._t);t._t=setTimeout(()=>t.style.display="none",2500);}

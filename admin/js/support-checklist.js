@@ -14,6 +14,7 @@
 //     supportEvaluations に保存。独り立ち可ならトレーナーがバッジを付与（supportBadges）。
 //     判定・検証の純粋関数は support-evaluation.js（scripts/test-support-evaluation.mjs）
 
+import { esc as escapeHtml } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { doc, setDoc, updateDoc, addDoc, getDoc, getDocs, collection, query, where, onSnapshot, serverTimestamp, getProdFirestore, runTransaction, isPracticeMode }
   from "/js/fs.js";
 import { ref as storageRef, uploadBytes, getDownloadURL, deleteObject }
@@ -34,10 +35,6 @@ import { copyCandidates, copyUnavailableReason, buildCopiedOnsite, hasCopyableCo
 import { STATUS_LABELS } from "./constants.js";
 import { serviceTypeLabel } from "./service-types.js";
 
-function escapeHtml(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
 
 const STATUS_OPTS = [
   { v: "", t: "未確認" },

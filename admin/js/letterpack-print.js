@@ -6,6 +6,7 @@
 //     出荷元が無い古い出荷は既定の保管場所、直送（AB Circle から直接）は保管場所を通らないので使わない
 //   ・@tadakayo.jp でログインした職員だけ（supply-print.js と同じ認証ガード）
 //   ・出荷データには利用者・被保険者の情報は無い。載せるのは事業所側の宛名だけ
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { gateRole, isViewer } from "/js/role.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -20,7 +21,6 @@ const db = getFirestore(app);
 
 const id = new URLSearchParams(location.search).get("id");
 
-function esc(s){ return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 
 // 依頼主の既定（supply-print.js の PO_DEFAULT と同じ発行者。電話は振込の案内と同じ代表番号）
 const SENDER_DEFAULT = {

@@ -10,6 +10,7 @@
 // 選んだ状態はブラウザに覚えさせる（画面の設定だけ。利用者・事業所の情報は保存しない）。
 // プライベートウィンドウ等で使えないときは、覚えないだけで画面は普通に動く。
 
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 export const ASSIGNEE_ALL = "";
 export const ASSIGNEE_ME = "__me";
 export const ASSIGNEE_NONE = "__none";
@@ -51,7 +52,6 @@ export function fillAssigneeSelect(sel, cases, myEmail) {
   const people = [...names.entries()]
     .map(([id, name]) => ({ id, name: name || id }))
     .sort((a, b) => a.name.localeCompare(b.name, "ja"));
-  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
   let html = `<option value="${ASSIGNEE_ALL}">担当：全員</option>`
     + `<option value="${ASSIGNEE_ME}">担当：自分</option>`
     + `<option value="${ASSIGNEE_NONE}">担当：未割当</option>`;

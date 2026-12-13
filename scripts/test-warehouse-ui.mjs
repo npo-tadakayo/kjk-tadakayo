@@ -35,7 +35,7 @@ ok(/from "\/js\/warehouse-rules\.js"/.test(js), "warehouse-rules を使ってい
 
 // 画面の挙動
 ok(/localStorage/.test(js) && /try \{ return localStorage/.test(js), "保管場所の記憶が try/catch でない");
-ok(/function esc\(/.test(js), "esc が無い");
+ok(/import \{ esc \} from "\.\/html-escape\.js"/.test(js), "esc（正本 html-escape.js）を読み込んでいない"); // 2026-12-13 2-7
 ok(/other/.test(js) && /くわしい内容を書いてください/.test(js), "「その他」の必須チェックが無い");
 ok(/発送済にする/.test(js) && /受け渡し済にする/.test(js) && /出荷できない/.test(js) && /追跡番号を直す/.test(js), "ボタンの文言が足りない");
 ok(/code === "internal"/.test(js), "internal の言い換えが無い");

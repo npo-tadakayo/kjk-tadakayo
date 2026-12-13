@@ -13,6 +13,7 @@
 //
 // 都道府県名の一覧は area.js の PREFECTURES、地方の名前は area.js の REGIONS（8地方区分）を使う。
 // 判定・表示文字列はここに集め、scripts/test-service-areas.mjs で確かめる。
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { PREFECTURES, REGIONS } from "./area.js";
 
 export { PREFECTURES };
@@ -83,7 +84,6 @@ export function countByRegion(areas) {
   return AREA_GROUPS.map((g) => ({ region: g.region, selected: g.prefs.filter((p) => set.has(p)).length, total: g.prefs.length }));
 }
 
-function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
 /**
  * 地方ごとにまとめたチェックボックスの HTML。cls はチェックボックスに付けるクラス（読み取りに使う）。

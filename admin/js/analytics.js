@@ -1,3 +1,4 @@
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -17,9 +18,6 @@ function toast(msg) {
   if (!t) return;
   t.textContent = msg; t.style.display = "block";
   clearTimeout(t._t); t._t = setTimeout(() => { t.style.display = "none"; }, 3000);
-}
-function esc(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 const nf = (n) => Number(n || 0).toLocaleString("ja-JP");
 const pct = (n) => `${(Number(n || 0) * 100).toFixed(1)}%`;

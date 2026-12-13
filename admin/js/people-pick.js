@@ -12,6 +12,7 @@
 //   練習モード … 練習用の名簿（自分と架空の人。ロールも名簿も無い）なので、ロール・トレーナー名簿では絞らない
 //
 // Firebase に依存しない（node で読める・scripts/test-people-pick.mjs）。画面からは "/js/people-pick.js" で読む。
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { ROLE, roleOf, hasRole, isActiveUser } from "./role-rules.js";
 
 export const PURPOSE = Object.freeze({
@@ -104,9 +105,6 @@ export function peopleChoices(users, purpose, opts) {
   }
   return out;
 }
-
-const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /**
  * <select> の中身（option の並び）。opts は peopleChoices と同じ＋ blankLabel（先頭の空の行の文言・無ければ空の行を出さない）。
