@@ -12,7 +12,7 @@ import { getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObjec
 import { getFunctions, httpsCallable }
   from "/js/fn.js";
 import { STATUS_LABELS, SOURCE_LABELS, ARCHIVE_REASONS, dupKeys, pairKey,
-  referralOptions, referralLabel, NEXT_ACTION, nextActionFor, INQUIRY_INTENT_LABELS, LOST, LOST_REASONS, lostReasonLabel } from "/js/constants.js";
+  referralOptions, referralLabel, NEXT_ACTION, nextActionFor, INQUIRY_INTENT_LABELS, LOST, LOST_REASONS, lostReasonLabel, PHASES } from "/js/constants.js";
 import { ACTIVITY_ICONS, ACTIVITY_LABELS, AI_TITLES, escHtml, formatDateTime, toDateInput, toYmdJst, calcExpectedDeposit, askLostReason,
   officeAddressText, mapsSearchUrl } from "/js/case-detail-util.js";
 import { visitSummary } from "/js/schedule-core.js";
@@ -59,6 +59,26 @@ const functions = getFunctions(app, "asia-northeast1");
 
 const caseId = new URLSearchParams(location.search).get("id");
 if (!caseId) { location.href = "/cases.html"; }
+
+// ステータスの選択肢は constants.js（PHASES・STATUS_LABELS）から作る。HTML に直書きしない（2026-12-13 CRM改良 2-6a・M9）。
+// 段ごとに見出し（① 受付・受注 …）を付け、失注は「その他」に置く。値を入れる前（読み込みの最初）に作る
+function fillStatusOptions(sel) {
+  if (!sel) return;
+  const mark = ["", "①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨"];
+  const group = (label, statuses) => {
+    const g = document.createElement("optgroup");
+    g.label = label;
+    for (const st of statuses) {
+      const o = document.createElement("option");
+      o.value = String(st);
+      o.textContent = STATUS_LABELS[st];
+      g.appendChild(o);
+    }
+    return g;
+  };
+  sel.replaceChildren(...PHASES.map((p) => group(`${mark[p.id] || p.id} ${p.label}`, p.statuses)), group("その他", [LOST]));
+}
+fillStatusOptions(document.getElementById("statusSelect"));
 
 // STATUS_LABELS / SOURCE_LABELS は constants.js、ACTIVITY定数・ユーティリティ（escHtml/日付/振込予定日）は case-detail-util.js から import（C2 / C1重複排除）
 

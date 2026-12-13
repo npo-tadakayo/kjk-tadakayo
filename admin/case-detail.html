@@ -79,32 +79,7 @@
           <div style="margin-top:var(--space-4);display:flex;gap:var(--space-3);flex-wrap:wrap;align-items:center">
             <div style="display:flex;align-items:center;gap:var(--space-2)">
               <label style="font-size:13px;font-weight:500;color:var(--color-ink-muted)" for="statusSelect">ステータス</label>
-              <select class="form-control" id="statusSelect" data-tip="選ぶとすぐ保存され、対応記録に「ステータス変更」が1行残ります（メール・Chat は出ません）。失注・案件完了・伴走支援実施済以降にするときは、先に確認が出ます。" style="width:auto;min-width:220px">
-                <optgroup label="① 受付・受注">
-                  <option value="1">新規受信</option>
-                  <option value="2">確認中</option>
-                  <option value="3">受注確定</option>
-                </optgroup>
-                <optgroup label="② 準備">
-                  <option value="5">担当者決定</option>
-                  <option value="6">事前準備中</option>
-                </optgroup>
-                <optgroup label="③ 伴走支援">
-                  <option value="7">伴走支援待ち</option>
-                  <option value="8">伴走支援実施済</option>
-                </optgroup>
-                <optgroup label="④ 申請・採択">
-                  <option value="9">書類準備完了・申請ガイド中</option>
-                  <option value="10">申請完了・採択待ち</option>
-                  <option value="11">採択・入金待ち</option>
-                </optgroup>
-                <optgroup label="⑤ 完了・フォロー">
-                  <option value="12">アフターフォロー中</option>
-                  <option value="13">案件完了</option>
-                </optgroup>
-                <optgroup label="その他">
-                  <option value="4">失注</option>
-                </optgroup>
+              <select class="form-control" id="statusSelect" data-tip="選ぶとすぐ保存され、対応記録に「ステータス変更」が1行残ります（メール・Chat は出ません）。失注は理由を選びます。伴走支援実施済より前から伴走支援実施済〜アフターフォロー中へ進めるときは、請求書・発送の漏れがあれば確認が出ます。案件完了も、出荷・請求・入金などの取りこぼしがあれば確認が出ます。承諾書の流れがオンのとき、受注前の案件は承諾書の受け取りで受注確定に進みます（手では進められません。管理者は理由を書けば進められます）。" style="width:auto;min-width:220px"><!-- 選択肢は case-detail.js の fillStatusOptions が constants.js から作る（2026-12-13 CRM改良 2-6a・M9） -->
               </select>
               <span id="lostReasonInfo" style="display:none;font-size:13px;color:var(--color-ink-muted)"></span>
             </div>

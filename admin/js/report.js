@@ -1,6 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { yenOrDash as yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { gateRole, applyViewerMode } from "/js/role.js";
+import { STATUS_LABELS } from "./constants.js"; // ステータス名の正本（2026-12-13 CRM改良 2-6a・M9）
 import { getAuth, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, collection, query, where, orderBy, getDocs }
@@ -15,11 +16,6 @@ const caseId = new URLSearchParams(location.search).get("id");
 // 請求書メールに同封するときは、この画面を裏で開いてPDFにしている（supply-print.js）。
 const CLIENT_MODE = new URLSearchParams(location.search).get("mode") === "client";
 
-const STATUS_LABELS = {
-  1: "新規受信", 2: "確認中", 3: "受注確定", 4: "失注", 5: "担当者決定",
-  6: "事前準備中", 7: "伴走支援待ち", 8: "伴走支援実施済", 9: "書類準備完了・申請ガイド中",
-  10: "申請完了・採択待ち", 11: "採択・入金待ち", 12: "アフターフォロー中", 13: "案件完了",
-};
 const SOURCE_LABELS = { lp_inquiry: "LP問い合わせ", mitsumori_quote: "見積もり作成", manual: "手動登録" };
 const SUBSIDY_CAT = { houmon: "訪問・通所・短期滞在系（上限¥64,000）", kyojyu: "居住・入所系（上限¥55,000）", other: "その他（上限¥42,000）" };
 const ACTIVITY_LABELS = {
@@ -44,12 +40,12 @@ function esc(s) {
 function fmt(ts) {
   if (!ts) return "—";
   const d = ts.toDate ? ts.toDate() : new Date(ts);
-  return d.toLocaleString("ja-JP", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 function fmtDate(ts) {
   if (!ts) return "—";
   const d = ts.toDate ? ts.toDate() : new Date(ts);
-  return d.toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric" });
+  return d.toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "long", day: "numeric" });
 }
 
 function kvRows(rows) {
@@ -60,7 +56,7 @@ function renderReport(c, subsidy, sessions, activities) {
   const crs = (c.cardReaders || []).map((r) =>
     `${r.type === "BT" ? "Bluetooth(CIR415A)" : r.type === "USB" ? "USB(CIR315A)" : r.type} 補助対象${r.subsidyQty || 0}台${r.extraQty ? ` ＋対象外${r.extraQty}台` : ""}`).join("<br>") || "—";
 
-  const today = new Date().toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric" });
+  const today = new Date().toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "long", day: "numeric" });
 
   const sessionsHtml = sessions.length
     ? sessions.map((s) => `

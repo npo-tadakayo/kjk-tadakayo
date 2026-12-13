@@ -128,7 +128,7 @@ function render(s) {
   document.getElementById("content").style.display = "block";
   if (s.updatedAt?.toDate) {
     document.getElementById("updatedAt").textContent =
-      "最終更新: " + s.updatedAt.toDate().toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+      "最終更新: " + s.updatedAt.toDate().toLocaleString("ja-JP", { timeZone: "Asia/Tokyo", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
   }
   renderKpis(s);
   renderPvChart(s.daily);

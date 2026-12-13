@@ -377,6 +377,65 @@ bool("status-labels-single", "M9", "report.js が独自のステータス名の�
   return { ok: !own && imp, detail: own ? "独自の表を持っている" : (imp ? "" : "constants.js から import していない"), hits: own ? [{ file: f, line: lineOf(src, own.index) }] : [] };
 });
 
+// 決め事: 案件詳細のステータスの選択肢も constants.js（STATUS_LABELS・PHASES）から作る（HTML に直書きしない）。 ズレID: M9（2-6a）
+// 崩れたら: case-detail.html の #statusSelect の <option> を消し、case-detail.js の fillStatusOptions に任せる。
+bool("status-options-single", "M9", "案件詳細のステータスの選択肢を HTML に直書きしていない（case-detail.html #statusSelect）", async () => {
+  const f = "admin/case-detail.html"; const src = read(f);
+  const m = /<select[^>]*id="statusSelect"[^>]*>([\s\S]*?)<\/select>/.exec(src);
+  if (!m) return { ok: false, detail: "#statusSelect が見つからない", hits: [] };
+  const opt = /<option\b/.exec(m[1]);
+  return { ok: !opt, detail: opt ? "選択肢を直書きしている" : "", hits: opt ? [{ file: f, line: lineOf(src, m.index) }] : [] };
+});
+
+// 決め事: 日付・時刻の表示は日本時間（timeZone: "Asia/Tokyo"）。端末の時計の設定に左右されない。 ズレID: M11（2-6a）
+// 崩れたら: toLocaleDateString / toLocaleTimeString と、年月日・時刻を出す toLocaleString に timeZone: "Asia/Tokyo" を足す。
+//   （数値の桁区切りの toLocaleString は対象外。functions は日付の整形が0件＝12/13 の洗い出し）
+//   見ないもの: 書式を変数で渡す toLocaleString("ja-JP", OPTS)・書式なしの toLocaleString("ja-JP")（数値と見分けられない）・HTML の中の script・
+//   getFullYear / getDate で組み立てる日付（constants.js deadlineLabel・case-detail-util.js calcExpectedDeposit・dashboard.js ほか5か所。端末の時計のまま＝第3段の候補）
+bool("date-jst", "M11", "画面のコード（admin/js・js）の日付・時刻の整形に timeZone: \"Asia/Tokyo\" がある", async () => {
+  const hits = [];
+  for (const f of [...walk("admin/js"), ...walk("js")]) {
+    const src = read(f);
+    const re = /\.toLocale(DateString|TimeString|String)\(/g; let m;
+    while ((m = re.exec(src))) {
+      const args = callArgs(src, m.index + m[0].length - 1).join(",");
+      if (m[1] === "String" && !/\b(year|month|day|hour|minute|weekday)\s*:/.test(args)) continue; // 数値の桁区切り
+      if (!/timeZone\s*:\s*["']Asia\/Tokyo["']/.test(args)) hits.push({ file: f, line: lineOf(src, m.index), text: m[0] });
+    }
+  }
+  return { ok: hits.length === 0, detail: `${hits.length}件`, hits };
+});
+
+// 決め事: 認定パートナー向けの書類（partner-doc.js）も「接続サポート等経費（伴走支援費）」と書く（D-MONEY-18・12/13 決定4）。 ズレID: M12（2-6a）
+// 崩れたら: 「伴走支援費」を単独で書かず、「接続サポート等経費（伴走支援費）」にする（コメントは対象外）。
+bool("partner-doc-fee-name", "M12", "認定パートナー向けの書類（partner-doc.js）で「伴走支援費」を単独で使っていない", async () => {
+  const hits = grepFiles(["admin/js/partner-doc.js"], /(?<!（)伴走支援費(?!）)/g, { skipComment: true });
+  return { ok: hits.length === 0, detail: `${hits.length}件`, hits };
+});
+
+// 決め事: マニュアルは画面の実際のタブ名で書く。出荷の画面に「在庫・発注」というタブは無い（タブは「在庫・商品」「発注（→AB Circle）」）。 ズレID: W2（2-6a・12/13 決定5）
+bool("manual-supply-tabs", "W2", "マニュアル2本に「「在庫・発注」タブ」と書いていない（実際のタブ名で書く）", async () => {
+  const hits = grepFiles(["MANUAL.md", "admin/manual.html"], /「在庫・発注」タブ/g);
+  return { ok: hits.length === 0, detail: `${hits.length}件`, hits };
+});
+
+// 決め事: ステータス欄の説明（data-tip）は実際の動きのとおり（失注は理由を選ぶ・完了は取りこぼしの確認・8〜12 は請求書の確認・承諾書の流れの止め）。 ズレID: W6（2-6a）
+bool("status-tip", "W6", "案件詳細のステータス欄の説明が、承諾書の流れの止めと請求書の確認に触れている", async () => {
+  const f = "admin/case-detail.html"; const src = read(f);
+  const m = /id="statusSelect"[^>]*data-tip="([^"]*)"|data-tip="([^"]*)"[^>]*id="statusSelect"/.exec(src);
+  const tip = m ? (m[1] || m[2]) : "";
+  const ok = /承諾書/.test(tip) && /請求書/.test(tip) && /理由/.test(tip) && !/伴走支援実施済以降/.test(tip);
+  return { ok, detail: ok ? "" : "説明が実際の動きと合っていない", hits: ok ? [] : [{ file: f, line: m ? lineOf(src, m.index) : 1 }] };
+});
+
+// 決め事: 画面内マニュアル（admin/manual.html）と MANUAL.md は片方だけ直さない（1本化は改修後に決める・12/13 決定9）。 ズレID: W7（2-6a）
+// 崩れたら: 両方の「最終更新:」の先頭の日付をそろえる（直した日・直した中身を両方に書く）。
+bool("manual-twin-date", "W7", "MANUAL.md と画面内マニュアルの「最終更新」の先頭の日付が同じ", async () => {
+  const d = (f) => (/最終更新:\s*(\d{4}-\d{2}-\d{2})/.exec(read(f)) || [])[1] || "";
+  const a = d("MANUAL.md"), b = d("admin/manual.html");
+  return { ok: !!a && a === b, detail: `MANUAL.md ${a || "なし"}／manual.html ${b || "なし"}`, hits: a === b ? [] : [{ file: "admin/manual.html", line: 1 }] };
+});
+
 // 決め事: シミュレーターに料金を直書きしない（定価・上限・最大台数は estimate-pricing.js、仕入は商品マスタの卸値）。 ズレID: M3（2-2c で直した・決定24・25）
 // 崩れたら: simulator.js・simulator-model.js・simulator.html に足した料金の数字を消し、正本から読む（scripts/test-simulator-model.mjs も赤になる）。
 // 対象の数字: 定価 14,500・6,500／上限 64,000・55,000・42,000／仕入の段 BT 7,650・7,520・7,050・USB-A 3,580・3,490・2,950

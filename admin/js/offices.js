@@ -31,7 +31,7 @@ const unmergeOfficeFn = httpsCallable(functions, "unmergeOffice");
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 function ms(ts) { return !ts ? 0 : ts.toMillis ? ts.toMillis() : (ts.seconds ? ts.seconds * 1000 : new Date(ts).getTime() || 0); }
-function ymd(t) { return t ? new Date(t).toLocaleDateString("ja-JP", { year: "numeric", month: "2-digit", day: "2-digit" }) : "—"; }
+function ymd(t) { return t ? new Date(t).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" }) : "—"; }
 
 let offices = null, cases = null; // どちらも届いてから描画
 let myEmail = "";

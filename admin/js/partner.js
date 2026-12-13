@@ -20,7 +20,7 @@ function show(view){
   document.body.classList.toggle("po-app", view==="appView"); // モバイルヘッダーは appView 時のみ表示
 }
 function toast(m){const t=$("toast");t.textContent=m;t.style.display="block";clearTimeout(t._t);t._t=setTimeout(()=>t.style.display="none",2500);}
-function fmt(ts){ if(!ts) return "—"; const d=ts.toDate?ts.toDate():new Date(ts); return d.toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});}
+function fmt(ts){ if(!ts) return "—"; const d=ts.toDate?ts.toDate():new Date(ts); return d.toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});}
 
 const STATUS_LABELS = { received:"受付済", confirmed:"受注確定", shipped:"出荷済", canceled:"キャンセル" };
 
