@@ -406,11 +406,11 @@ function signedFilesHtml() {
         <i class="ti ti-file${l.kind === "PDF" ? "-type-pdf" : l.kind === "画像" ? "-type-jpg" : ""}" aria-hidden="true"></i> ${esc(l.name)} を開く
       </button>
       <span style="font-size:12px;color:var(--color-ink-muted)">${esc(l.kind)}${l.sizeText ? `・${esc(l.sizeText)}` : ""}／追加 ${esc(l.by)}／${esc(l.at)}</span>
-      ${l.missing ? `<span role="alert" style="font-size:12px;color:var(--color-primary);font-weight:600"><i class="ti ti-alert-triangle" aria-hidden="true"></i> ${esc(MISSING_FILE_TEXT)}</span>` : ""}
+      ${l.missing ? `<span role="alert" style="font-size:12px;color:var(--color-primary-dark);font-weight:600"><i class="ti ti-alert-triangle" aria-hidden="true"></i> ${esc(MISSING_FILE_TEXT)}</span>` : ""}
     </li>`;
   }).join("");
   const msg = signedFilesMsg
-    ? `<p role="${signedFilesMsg.ok ? "status" : "alert"}" style="font-size:12.5px;margin:4px 0 0;white-space:pre-wrap;color:${signedFilesMsg.ok ? "#1F7A4F" : "var(--color-primary)"}">${esc(signedFilesMsg.text)}</p>` : "";
+    ? `<p role="${signedFilesMsg.ok ? "status" : "alert"}" style="font-size:12.5px;margin:4px 0 0;white-space:pre-wrap;color:${signedFilesMsg.ok ? "#1F7A4F" : "var(--color-primary-dark)"}">${esc(signedFilesMsg.text)}</p>` : "";
   const add = canEditFiles()
     ? (isPracticeMode()
       ? `<span style="font-size:12px;color:var(--color-ink-muted)">${esc(PRACTICE_NOTE)}</span>`
@@ -425,7 +425,7 @@ function signedFilesHtml() {
       <span style="font-size:12px;color:var(--color-ink-muted)">${signedFiles.length ? `${signedFiles.length}件` : "まだありません"}</span>
       <span style="margin-left:auto">${add}</span>
     </div>
-    ${signedFilesError ? `<p role="alert" style="font-size:12.5px;color:var(--color-primary);margin:4px 0 0">${esc(signedFilesError)}</p>` : ""}
+    ${signedFilesError ? `<p role="alert" style="font-size:12.5px;color:var(--color-primary-dark);margin:4px 0 0">${esc(signedFilesError)}</p>` : ""}
     ${rows ? `<ul style="list-style:none;margin:6px 0 0;padding:0">${rows}</ul>` : ""}
     ${canEditFiles() && !isPracticeMode() ? `<p style="font-size:12px;color:var(--color-ink-muted);margin:4px 0 0">${esc(FILE_HELP)}</p>` : ""}
     ${msg}
@@ -597,7 +597,7 @@ async function resend(quoteId) {
 function mailToLineHtml(email) {
   const to = normalizeEmail(email);
   const ok = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to);
-  return `<p class="mail-to-line" data-mail-to style="font-size:12.5px;margin:-6px 0 0;line-height:1.7;color:${ok ? "var(--color-ink-muted)" : "var(--color-primary)"}">${ok ? `宛先: <b>${esc(to)}</b>` : "宛先が未登録です"}</p>`;
+  return `<p class="mail-to-line" data-mail-to style="font-size:12.5px;margin:-6px 0 0;line-height:1.7;color:${ok ? "var(--color-ink-muted)" : "var(--color-primary-dark)"}">${ok ? `宛先: <b>${esc(to)}</b>` : "宛先が未登録です"}</p>`;
 }
 
 // ---- 内容の変更（改版）----
@@ -614,7 +614,7 @@ function ownReaderBlockHtml(prefix, own, basis = "") {
               <input type="checkbox" id="${prefix}Own" ${on ? "checked" : ""}> カードリーダーは事業所が自分で購入（0台・伴走支援費だけを請求）
             </label>
             <div id="${prefix}OwnBody" style="display:${on ? "grid" : "none"};gap:6px">
-              <label class="form-label" for="${prefix}OwnAmt" style="margin:0">事業所が購入したカードリーダーの金額（税込・円）<span style="color:var(--color-primary)">必須</span></label>
+              <label class="form-label" for="${prefix}OwnAmt" style="margin:0">事業所が購入したカードリーダーの金額（税込・円）<span style="color:var(--color-primary-dark)">必須</span></label>
               <input class="form-control" id="${prefix}OwnAmt" inputmode="numeric" placeholder="例: 11800" value="${on ? esc(own) : ""}">
               <label class="form-label" for="${prefix}OwnBasis" style="margin:0">購入額の根拠<span id="${prefix}OwnBasisReq" style="color:var(--color-ink-muted)">（任意）</span></label>
               <input class="form-control" id="${prefix}OwnBasis" maxlength="200" placeholder="例: 自費で購入 11,800円・領収書あり" value="${esc(on ? basis : "")}">
@@ -702,7 +702,7 @@ function updateOwnReaderFloor(prefix) {
     box.style.display = "block";
     box.textContent = `伴走支援費は ${yen(st.fee)} になり、${yen(st.floor)} を下回ります。この見積もりは管理者だけが作成・変更できます（購入額の根拠が必須）。`
       + (isAdminNow() ? "" : "購入額をもう一度確かめるか、管理者に依頼してください。");
-    req.textContent = "必須"; req.style.color = "var(--color-primary)";
+    req.textContent = "必須"; req.style.color = "var(--color-primary-dark)";
   } else {
     box.style.display = "none"; box.textContent = "";
     req.textContent = "（任意）"; req.style.color = "var(--color-ink-muted)";
@@ -785,14 +785,14 @@ function openRevise(quoteId) {
             </select>
           </div>
           <div>
-            <label class="form-label" for="rvReason">変更の理由<span style="color:var(--color-primary)">必須</span></label>
+            <label class="form-label" for="rvReason">変更の理由<span style="color:var(--color-primary-dark)">必須</span></label>
             <input class="form-control" id="rvReason" placeholder="例: 支援日程の相談でUSB Type-Cへ変更（〇月〇日 電話）">
           </div>
           <label style="display:flex;align-items:center;gap:8px;font-size:13px;min-height:44px">
             <input type="checkbox" id="rvMail" checked> 変更後の内容を事業所へメールで知らせる
           </label>
           ${mailToLineHtml(q.contactEmail)}
-          <p id="rvError" style="display:none;color:var(--color-primary);font-size:12.5px;margin:0;line-height:1.7"></p>
+          <p id="rvError" style="display:none;color:var(--color-primary-dark);font-size:12.5px;margin:0;line-height:1.7"></p>
         </div>
         <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
           <button class="btn btn-secondary" id="reviseCancel" data-tip="やめて閉じます。見積もりは変わりません。">やめる</button>
@@ -883,7 +883,7 @@ function openPmDiscount(quoteId) {
           </div>
           <div id="pmPreview" style="font-size:13px"></div>
           <div>
-            <label class="form-label" for="pmReason">理由<span style="color:var(--color-primary)">必須</span></label>
+            <label class="form-label" for="pmReason">理由<span style="color:var(--color-primary-dark)">必須</span></label>
             <textarea class="form-control" id="pmReason" rows="3" maxlength="${MAX_REASON}" placeholder="例: 同一法人で3事業所まとめての導入のため（11/19 PM 判断）"></textarea>
           </div>
           <label id="pmAckWrap" style="display:none;align-items:center;gap:8px;font-size:13px;min-height:44px;color:#8a5a1f">
@@ -893,7 +893,7 @@ function openPmDiscount(quoteId) {
             <input type="checkbox" id="pmMail"> 変更後の金額を事業所へメールで知らせる
           </label>
           ${mailToLineHtml(q.contactEmail)}
-          <p id="pmError" role="alert" style="display:none;color:var(--color-primary);font-size:12.5px;margin:0;line-height:1.7;white-space:pre-wrap"></p>
+          <p id="pmError" role="alert" style="display:none;color:var(--color-primary-dark);font-size:12.5px;margin:0;line-height:1.7;white-space:pre-wrap"></p>
         </div>
         <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
           ${cur ? `<button class="btn btn-secondary" id="pmRemove" data-viewer-lock data-tip="値引きを外した新しい版を作ります（理由が要ります）。" style="margin-right:auto">値引きを外す</button>` : ""}
@@ -1001,7 +1001,7 @@ function openCreate() {
               <option value="kyojyu"${sel("kyojyu")}>居住・入所系（最大2台）</option>
               <option value="other"${sel("other")}>その他（最大1台）</option>
             </select>
-            <p id="cqPlanHint" style="font-size:12px;margin:6px 0 0;line-height:1.7;color:${defPlan.warn ? "var(--color-primary)" : "var(--color-ink-muted)"}">${esc(defPlan.hint)}</p>
+            <p id="cqPlanHint" style="font-size:12px;margin:6px 0 0;line-height:1.7;color:${defPlan.warn ? "var(--color-primary-dark)" : "var(--color-ink-muted)"}">${esc(defPlan.hint)}</p>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
             <div>
@@ -1039,8 +1039,8 @@ function openCreate() {
             <input type="checkbox" id="cqMail" ${hasEmail ? "checked" : "disabled"}> 見積もりの内容を事業所へメールで知らせる
           </label>
           ${mailToLineHtml(kase?.contactEmail || kase?.email)}
-          ${!hasEmail ? `<p style="font-size:12.5px;color:var(--color-primary);margin:0">案件にメールアドレスがありません（送付するには先に案件へ登録してください）</p>` : ""}
-          <p id="cqError" style="display:none;color:var(--color-primary);font-size:12.5px;margin:0;line-height:1.7"></p>
+          ${!hasEmail ? `<p style="font-size:12.5px;color:var(--color-primary-dark);margin:0">案件にメールアドレスがありません（送付するには先に案件へ登録してください）</p>` : ""}
+          <p id="cqError" style="display:none;color:var(--color-primary-dark);font-size:12.5px;margin:0;line-height:1.7"></p>
         </div>
         <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
           <button class="btn btn-secondary" id="createCancel" data-tip="やめて閉じます。見積もりは作りません。">やめる</button>
@@ -1086,12 +1086,12 @@ function wireCreateServiceType() {
       document.getElementById("cqPlan").value = d.plan;
       const hint = document.getElementById("cqPlanHint");
       hint.textContent = d.hint;
-      hint.style.color = d.warn ? "var(--color-primary)" : "var(--color-ink-muted)";
+      hint.style.color = d.warn ? "var(--color-primary-dark)" : "var(--color-ink-muted)";
       msg.style.color = "var(--color-ink-muted)";
       msg.textContent = `案件の事業種別を「${v}」にしました。` + (logError ? "（対応記録は書けませんでした。あとで案件詳細から確かめてください）" : "");
       btn.disabled = false;
     } catch (e) {
-      msg.style.color = "var(--color-primary)";
+      msg.style.color = "var(--color-primary-dark)";
       msg.textContent = `保存できませんでした。通信を確かめて、もう一度選んでください。（${e.message || e}）`;
       sel.value = "";
     } finally {
@@ -1210,7 +1210,7 @@ async function openAccept(quoteId, opts = {}) {
           </p>
           ${isExpired(q) ? `<p style="font-size:12.5px;color:#8a5a1f;margin:0;line-height:1.7">この見積もりは有効期限（${esc(ymdJst(q.validUntil))}）を過ぎています。受付日が有効期限内のときだけ確定できます。</p>` : ""}
           <div>
-            <label class="form-label" for="acName">申込者のお名前<span style="color:var(--color-primary)">必須</span></label>
+            <label class="form-label" for="acName">申込者のお名前<span style="color:var(--color-primary-dark)">必須</span></label>
             <input class="form-control" id="acName" placeholder="例: 山田 花子（管理者）" maxlength="100">
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
@@ -1244,7 +1244,7 @@ async function openAccept(quoteId, opts = {}) {
           </label>
           ${!hasEmail ? `<p style="font-size:12.5px;color:var(--color-ink-muted);margin:0">案件・見積もりにメールアドレスがないため、確認メールは送れません。</p>` : ""}
           <div id="acGroup"></div>
-          <p id="acError" role="alert" style="display:none;color:var(--color-primary);font-size:12.5px;margin:0;line-height:1.7;white-space:pre-wrap"></p>
+          <p id="acError" role="alert" style="display:none;color:var(--color-primary-dark);font-size:12.5px;margin:0;line-height:1.7;white-space:pre-wrap"></p>
         </div>
         <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end" id="acFooter">
           <button class="btn btn-secondary" id="acceptCancel" data-tip="やめて閉じます。受注確定にはしません。" type="button">やめる</button>
@@ -1265,7 +1265,7 @@ async function openAccept(quoteId, opts = {}) {
     const choices = await loadGroupChoices(q);
     if (accepting !== q) return;   // 読み込み中に閉じられた
     if (choices === null) {
-      gwrap.innerHTML = `<p style="font-size:12px;color:var(--color-primary);margin:0">同じ法人の事業所を読み込めませんでした。この事業所だけを確定します。</p>`;
+      gwrap.innerHTML = `<p style="font-size:12px;color:var(--color-primary-dark);margin:0">同じ法人の事業所を読み込めませんでした。この事業所だけを確定します。</p>`;
     } else if (!choices.length) {
       gwrap.innerHTML = "";
     } else {
@@ -1308,12 +1308,12 @@ async function openPaperAccept(q) {
           </p>
           ${!re && isExpired(q) ? `<p style="font-size:12.5px;color:#8a5a1f;margin:0;line-height:1.7">この見積もりは有効期限（${esc(ymdJst(q.validUntil))}）を過ぎています。承諾書を受け取った日が有効期限内のときだけ確定できます。</p>` : ""}
           <div>
-            <label class="form-label" for="acName">承諾書に署名した方のお名前<span style="color:var(--color-primary)">必須</span></label>
+            <label class="form-label" for="acName">承諾書に署名した方のお名前<span style="color:var(--color-primary-dark)">必須</span></label>
             <input class="form-control" id="acName" placeholder="例: 山田 花子（管理者）" maxlength="100">
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
             <div>
-              <label class="form-label" for="acDate">承諾書を受け取った日<span style="color:var(--color-primary)">必須</span></label>
+              <label class="form-label" for="acDate">承諾書を受け取った日<span style="color:var(--color-primary-dark)">必須</span></label>
               <input class="form-control" id="acDate" type="date" value="${today}" max="${today}">
             </div>
             <div>
@@ -1351,7 +1351,7 @@ async function openPaperAccept(q) {
             <p id="acFilesNote" style="font-size:12px;color:var(--color-ink-muted);margin:2px 0 0;line-height:1.7">${esc(NO_FILE_NOTE)}</p>`}
           </div>
           <div id="acGroup"></div>
-          <p id="acError" role="alert" style="display:none;color:var(--color-primary);font-size:12.5px;margin:0;line-height:1.7;white-space:pre-wrap"></p>
+          <p id="acError" role="alert" style="display:none;color:var(--color-primary-dark);font-size:12.5px;margin:0;line-height:1.7;white-space:pre-wrap"></p>
         </div>
         <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end" id="acFooter">
           <button class="btn btn-secondary" id="acceptCancel" data-tip="やめて閉じます。何も記録しません。" type="button">やめる</button>
@@ -1371,7 +1371,7 @@ async function openPaperAccept(q) {
     const n = (e.target.files || []).length;
     const v = validateSignedFiles(e.target.files);
     note.textContent = v.error ? v.error : n ? `${n}件のファイルを、確定のあとに保存します。` : NO_FILE_NOTE;
-    note.style.color = v.error ? "var(--color-primary)" : "var(--color-ink-muted)";
+    note.style.color = v.error ? "var(--color-primary-dark)" : "var(--color-ink-muted)";
   });
   if (re || !q.groupId) return;
   // まとめ見積もり（発6）: 承諾書1枚で全事業所を受注確定にする。既定は全部オン
@@ -1380,7 +1380,7 @@ async function openPaperAccept(q) {
   const choices = await loadGroupChoices(q);
   if (accepting !== q) return;
   if (choices === null) {
-    gwrap.innerHTML = `<p style="font-size:12px;color:var(--color-primary);margin:0">同じ法人の事業所を読み込めませんでした。この事業所だけを確定します。</p>`;
+    gwrap.innerHTML = `<p style="font-size:12px;color:var(--color-primary-dark);margin:0">同じ法人の事業所を読み込めませんでした。この事業所だけを確定します。</p>`;
   } else if (!choices.length) {
     gwrap.innerHTML = "";
   } else {
@@ -1546,9 +1546,9 @@ function showAcceptResult(sum, fileRes = null) {
         <div id="acMailWarn" role="alert" style="font-size:13px;line-height:1.8;color:#8a5a1f;background:#FFF4E0;border:1px solid #E8B86A;border-radius:8px;padding:10px 12px">
           <strong><i class="ti ti-alert-triangle" aria-hidden="true"></i> 確認メールは送れていません</strong><br>${esc(sum.mailWarning)}
         </div>` : ""}`
-    : `<p style="font-size:14px;font-weight:600;margin:0;color:var(--color-primary)">受注確定にできませんでした</p>`}
+    : `<p style="font-size:14px;font-weight:600;margin:0;color:var(--color-primary-dark)">受注確定にできませんでした</p>`}
     ${sum.errors.length ? `
-      <div style="font-size:12.5px;color:var(--color-primary);line-height:1.7">
+      <div style="font-size:12.5px;color:var(--color-primary-dark);line-height:1.7">
         ${sum.partial ? "一部の事業所は確定できませんでした:<br>" : ""}
         ${sum.errors.map((m) => `・${esc(m)}`).join("<br>")}
       </div>` : ""}`;
