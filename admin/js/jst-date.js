@@ -22,7 +22,7 @@ const JST_MS = 9 * 3600e3;
 const YMD = /^(\d{4})-(\d{2})-(\d{2})$/;
 const pad2 = (n) => String(n).padStart(2, "0");
 
-/** いろいろな形の日時 → ミリ秒。読めなければ null（0 や "" や null や undefined も null） */
+/** いろいろな形の日時 → ミリ秒。読めなければ null（"" や null や undefined も null。数の 0 は 1970-01-01 0:00 UTC として読む） */
 export function jstToMs(input) {
   if (input == null || input === "") return null;
   let ms;

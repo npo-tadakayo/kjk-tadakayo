@@ -666,11 +666,12 @@ bool("org-phone-single-source", "T3-2", "代表電話番号の直書きが、正
 //   端末の時計のゲッターを使っていないので、この見張りの対象外（jst-date.js のヘッダに理由を書いてある）。
 // 崩れたら: ゲッターで組み立てている箇所を jstParts / jstYmd / jstJaDate / jstMonthKey / jstMonthEnd（admin/js/jst-date.js）に置き換える。
 //   本当にローカル時刻が要る箇所（ZIP のような仕様上の例外）だけ ALLOWED に足し、理由を上に書く。functions と js/vendor・admin/js/vendor は対象外。
-bool("jst-date-single-source", "T3-3", "画面のコード（admin/js・js・html）に端末の時計のゲッター（getFullYear / getMonth / getDate / getHours / getDay）が無い（正本 jst-date.js・zip-store.js を除く・コメント行を除く）。公開ページは JST の写しを持つ", async () => {
+bool("jst-date-single-source", "T3-3", "画面のコード（admin/js・js・html）に端末の時計で日付を組み立てる書き方（getFullYear などのゲッター・setMonth などのセッター・new Date(年, 月, …)）が無い（正本 jst-date.js・zip-store.js を除く・コメント行を除く）。公開ページは JST の写しを持つ", async () => {
   const ALLOWED = new Set(["admin/js/jst-date.js", "admin/js/zip-store.js"]);
   const adminHtml = fs.readdirSync(path.join(ROOT, "admin")).filter((f) => f.endsWith(".html")).map((f) => path.join("admin", f));
   const files = [...walk("admin/js"), ...walk("js"), ...topFiles([".html"]), ...adminHtml].filter((f) => !ALLOWED.has(f));
-  const hits = grepFiles(files, /\.(getFullYear|getMonth|getDate|getHours|getDay)\(/g, { skipComment: true });
+  // ゲッターに加え、端末の時計で日付を動かすセッター（setMonth など）と、端末の時計で日付を作る new Date(年, 月, …) も拾う（3-3 レビュー低3）
+  const hits = grepFiles(files, /\.(getFullYear|getMonth|getDate|getHours|getMinutes|getSeconds|getDay|setFullYear|setMonth|setDate|setHours|setMinutes)\(|new Date\(\s*[^()'"`,]+,/g, { skipComment: true });
   const copyOk = fs.existsSync(path.join(ROOT, "mitsumori.html")) && /function jstParts\(/.test(read("mitsumori.html")) && /function jstAddMonths\(/.test(read("mitsumori.html"));
   const hasSrc = fs.existsSync(path.join(ROOT, "admin/js/jst-date.js"));
   const ok = hits.length === 0 && copyOk && hasSrc;
