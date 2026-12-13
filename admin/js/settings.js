@@ -2,7 +2,7 @@ import { esc as escAttr, esc as escHtml } from "./html-escape.js"; // HTML の�
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { gateRole } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from "/js/fs.js";
+import { getFirestore, doc, getDoc, setDoc, getDocs, collection, serverTimestamp } from "/js/fs.js";
 import { getFunctions, httpsCallable } from "/js/fn.js";
 // 練習用データの初期化だけは、練習モード中でも本物の Functions を呼ぶ（練習DBにしか書かない関数のため）
 import { httpsCallable as realCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
@@ -10,6 +10,9 @@ import { DEFAULT_INVOICE_MAIL_SUBJECT, DEFAULT_INVOICE_MAIL_BODY } from "/js/inv
 import { REFERRAL_DEFAULTS } from "/js/constants.js";
 import { dailyPreviewBlocks } from "/js/screen-rules.js";
 import { validateReplyWaitDays, resolveReplyWaitConfig } from "/js/reply-wait.js"; // 返事待ちの日数（2026-12-13 U10）
+import { PREFECTURES } from "/js/area.js";
+import { triageMapForSave } from "/js/triage-rules.js";
+import { triageCandidates, triageRowHtml, triagePickerHtml, triageDraftFrom, triageEmailsFor } from "/js/triage-ui.js"; // 振り分け担当（2026-12-14 第1段）
 
 // 経理報告の既定値（未設定のときの初期表示）
 const DEFAULT_ACCOUNTING_EMAIL = "hidetoshi-tanaka@tadakayo.jp";
@@ -316,6 +319,45 @@ async function resetPractice(){
   }finally{ btn.disabled=false; }
 }
 
+// ===== 振り分け担当（appConfig/settings.triageAssignees・2026-12-14 第1段）=====
+// 47県を1行ずつ（県名・選ばれている人・「変える」）。「変える」で人を選ぶ欄を開き、「決める」で下書きに入れる。保存は画面下の「保存」で、ほかの設定と一緒に。
+// 空の県は作らない（未設定の県・1人も選ばなかった県は次田さん＝triage-rules.js）。
+let triageDraft = {};      // { 県: [メール] }（設定に値がある県だけ。無い県は未設定）
+let triageUsers = [];      // users（候補と名前）
+let triageTrainerIds = []; // appConfig/supportTrainers.ids
+let triageMe = "";
+function renderTriage(){
+  const wrap = $("triageList"); if(!wrap) return;
+  wrap.innerHTML = PREFECTURES.map(p => triageRowHtml(p, triageEmailsFor(triageDraft, p), triageUsers, Object.prototype.hasOwnProperty.call(triageDraft, p))).join("");
+  wrap.querySelectorAll(".triage-edit").forEach(btn => btn.addEventListener("click", ()=>openTriagePicker(btn.closest(".triage-row"))));
+}
+function openTriagePicker(row){
+  const wrap = $("triageList");
+  const pref = row.dataset.pref;
+  const was = wrap.querySelector(".triage-picker");
+  if (was) { const same = was.dataset.pref === pref; was.remove(); wrap.querySelectorAll(".triage-edit").forEach(b=>b.setAttribute("aria-expanded","false")); if (same) return; }
+  // 未設定の県（いまは既定の人）は、何も選ばれていない状態から始める（既定の人にチェックを入れたまま足させない）
+  const cur = Object.prototype.hasOwnProperty.call(triageDraft, pref) ? triageEmailsFor(triageDraft, pref) : [];
+  const cands = triageCandidates(triageUsers, triageTrainerIds, { myId: triageMe, keep: cur });
+  row.insertAdjacentHTML("afterend", triagePickerHtml(pref, cands, cur));
+  row.querySelector(".triage-edit").setAttribute("aria-expanded","true");
+  const pk = row.nextElementSibling;
+  pk.querySelector(".triage-ok").addEventListener("click", ()=>{
+    const picked = Array.from(pk.querySelectorAll(".triage-pick:checked")).map(x=>x.value);
+    if (picked.length) triageDraft[pref] = picked; else delete triageDraft[pref]; // 1人も選ばなければ未設定（＝次田さん）
+    renderTriage();
+    toast(`${pref}の振り分け担当を変えました。「保存」で確定します`);
+  });
+  pk.querySelector(".triage-cancel").addEventListener("click", ()=>{ pk.remove(); row.querySelector(".triage-edit").setAttribute("aria-expanded","false"); });
+}
+async function loadTriage(s, myEmail){
+  triageDraft = triageDraftFrom(s);
+  triageMe = myEmail || "";
+  try{ triageUsers = (await getDocs(collection(db,"users"))).docs.map(d=>({ _id:d.id, ...d.data() })); }catch(_){ triageUsers = []; }
+  try{ const t = await getDoc(doc(db,"appConfig","supportTrainers")); triageTrainerIds = t.exists() && Array.isArray(t.data().ids) ? t.data().ids : []; }catch(_){ triageTrainerIds = []; }
+  renderTriage();
+}
+
 onAuthStateChanged(auth, async (user)=>{
   if(!user || !user.email?.endsWith("@tadakayo.jp")){ location.href="/index.html"; return; }
   if(!(await gateRole(db,user,{adminOnly:true}))) return;
@@ -366,6 +408,7 @@ onAuthStateChanged(auth, async (user)=>{
   $("poMailBody").value = s.poMailBody || DEFAULT_PO_MAIL_BODY;
   $("subsidyDeadline").value = s.subsidyDeadline || "";
   $("replyWaitDays").value = String(resolveReplyWaitConfig(s).days); // 未設定・正しくない値は既定の3日で表示（保存で確定）
+  await loadTriage(s, user.email);
   renderReferrals(s.referralSources);
   $("addReferralBtn").addEventListener("click", ()=>{ addReferralRow({ active:true }); });
   $("invoiceIssuerName").value = s.invoiceIssuerName || "";
@@ -428,6 +471,7 @@ onAuthStateChanged(auth, async (user)=>{
         poMailBody: $("poMailBody").value,
         subsidyDeadline: $("subsidyDeadline").value || "",
         replyWaitDays: rwd.value,
+        triageAssignees: triageMapForSave(triageDraft, PREFECTURES), // 空の県は作らない（次田さんで埋める）
         referralSources,
         invoiceIssuerName: $("invoiceIssuerName").value.trim(),
         invoiceRegNo: $("invoiceRegNo").value.trim(),
@@ -447,6 +491,7 @@ onAuthStateChanged(auth, async (user)=>{
         updatedAt: serverTimestamp(), updatedBy: user.email,
       },{merge:true});
       renderReferrals(referralSources); // 追加した行のIDを確定して以後は変更不可にする
+      triageDraft = triageDraftFrom({ triageAssignees: triageMapForSave(triageDraft, PREFECTURES) }); renderTriage(); // 保存した値（全県）で描き直す
       st.style.color="var(--color-success)"; st.textContent="保存しました（反映まで最大60秒）";
       toast("設定を保存しました");
     }catch(e){ st.style.color="var(--color-danger)"; st.textContent=`保存に失敗: ${e.message}`; }

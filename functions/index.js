@@ -30,6 +30,9 @@ const loadNotify = () => (_nt ||= import("./notify-text.mjs"));
 // 事業所の編集・統合の判定（純粋 ESM・正本 admin/js/office-merge.js のコピー）。同じく import() で遅延ロードする
 let _om;
 const loadOfficeMerge = () => (_om ||= import("./office-merge.mjs"));
+// 振り分け担当の読み方（純粋 ESM・正本 admin/js/triage-rules.js のコピー・2026-12-14）。同じく import() で遅延ロードする
+let _tr;
+const loadTriage = () => (_tr ||= import("./triage-rules.mjs"));
 // 倉庫の画面の判定（純粋 ESM・正本 admin/js/warehouse-rules.js のコピー・2026-10-24）。同じく import() で遅延ロードする
 let _wr;
 const loadWarehouseRules = () => (_wr ||= import("./warehouse-rules.mjs"));
@@ -93,6 +96,7 @@ async function getWebhook(kind) {
 // 住所の先頭から「都道府県」「市区町村」を拾う。offices には prefecture/city が無く address しか無いことが多い。
 // 政令市は「大阪市北区」まで、郡部は「八重瀬町」（郡名を除く）。「大和郡山市」のように市名に「郡」を含む場合は市を優先。
 // 取れなければ空オブジェクト
+const GUN_TOWNS_WITH_SHI = ["市川三郷町", "市貝町", "市川町", "上市町"]; // 郡部の町で、名前に「市」が入るもの
 function regionFromAddress(addr) {
   const a = String(addr || "").replace(/^\s*〒?\s*\d{3}-?\d{4}\s*/, "").replace(/\s+/g, "");
   const m = /^(東京都|北海道|(?:京都|大阪)府|.{2,3}?県)/.exec(a);
@@ -100,9 +104,13 @@ function regionFromAddress(addr) {
   const rest = a.slice(m[1].length);
   const iShi = rest.indexOf("市"), iGun = rest.indexOf("郡");
   let city = "";
-  if (iGun > 0 && (iShi < 0 || iGun < iShi)) {
+  // 郡の名前に「市」が入る郡（余市郡・高市郡）と、郡のあとの町名に「市」が入る町（市川三郷町など）は先に拾う（2026-12-14 清珠荘で「西八代郡市」と切れていた）
+  const gs = /^(?:余市郡|高市郡)(.+?[町村])/.exec(rest);
+  if (gs) city = gs[1];
+  else if (iGun > 0 && (iShi < 0 || iGun < iShi)) {
     const g = /^.+?郡(.+?[町村])/.exec(rest);
-    if (g && !g[1].includes("市")) city = g[1]; // 「大和郡山市…町」を郡として読まない
+    // 「大和郡山市…町」を郡として読まない。ただし町名そのものに「市」が入る町は郡部として読む
+    if (g && (!g[1].includes("市") || GUN_TOWNS_WITH_SHI.includes(g[1]))) city = g[1];
   }
   if (!city) {
     const c = /^(.+?市.+?区|.+?[市区町村])/.exec(rest);
@@ -535,9 +543,11 @@ exports.webhookLpInquiry = onRequest(
           });
         const chatWebhook = await getWebhook("reception");
         const regionLp = await officeRegionLabel({ prefecture: body.prefecture, city: body.city, officeId: existing.officeId });
+        // 伺える方・振り分け担当（担当が決まっていれば「担当: ◯◯さん」）の行（2026-12-14）
+        const intakeLp = await intakeLinesFor({ prefecture: body.prefecture, officeId: existing.officeId, caseId: existing.id, caseData: existing, caseNumber: existing.caseNumber });
         await notifyChat(
           chatWebhook,
-          `${NOTIFY_HEADS.lpAppend}LP問い合わせ（既存の案件 #${existing.caseNumber} に追記）\nご希望: ${INQUIRY_INTENT_LABEL[intent]}\n事業所: ${regionLp}${officeName}\n担当者: ${body.name || ""}\nメッセージ: ${body.message || ""}`,
+          `${NOTIFY_HEADS.lpAppend}LP問い合わせ（既存の案件 #${existing.caseNumber} に追記）\nご希望: ${INQUIRY_INTENT_LABEL[intent]}\n事業所: ${regionLp}${officeName}\n担当者: ${body.name || ""}\nメッセージ: ${body.message || ""}${intakeLp}`,
           { threadKey: caseThreadKey(existing.id) }
         );
         await notifyInquiryMail({
@@ -616,11 +626,11 @@ exports.webhookLpInquiry = onRequest(
       });
 
       const chatWebhook = await getWebhook("reception");
-      // 伺える地域にこの県を選んでいるスタッフへ @メンション（2026-12-04・該当者がいなければ行ごと出さない）
-      const areaLine = await areaMentionFor(prefecture);
+      // 伺える地域にこの県を選んでいるスタッフへ @メンション（2026-12-04・該当者がいなければ行ごと出さない）＋振り分け担当（2026-12-14）。作ったばかりの案件に担当はいない
+      const intakeNew = await intakeLinesFor({ prefecture, officeId: officeRef.id, caseData: {}, caseNumber });
       await notifyChat(
         chatWebhook,
-        `${NOTIFY_HEADS[lpNewHeadKey(intent)]}LP問い合わせ [案件 #${caseNumber}]\nご希望: ${INQUIRY_INTENT_LABEL[intent]}\n事業所: ${formatRegion(prefecture, city)}${officeData.officeName}\n担当者: ${body.name || ""}\nTEL: ${body.phone || ""}\nメール: ${body.email || ""}\nメッセージ: ${body.message || ""}${areaLine ? `\n${areaLine}` : ""}`,
+        `${NOTIFY_HEADS[lpNewHeadKey(intent)]}LP問い合わせ [案件 #${caseNumber}]\nご希望: ${INQUIRY_INTENT_LABEL[intent]}\n事業所: ${formatRegion(prefecture, city)}${officeData.officeName}\n担当者: ${body.name || ""}\nTEL: ${body.phone || ""}\nメール: ${body.email || ""}\nメッセージ: ${body.message || ""}${intakeNew}`,
         { threadKey: caseThreadKey(caseRef.id) }
       );
       await notifyInquiryMail({
@@ -1007,10 +1017,13 @@ exports.webhookMitsumori = onRequest(
           const created = oks.filter((r) => !r.duplicate);
           const chatWebhook = await getWebhook("reception");
           const regions = await Promise.all(created.map((r) => officeRegionLabel(r)));
+          // 事業所ごとに県・担当が違うことがあるので、行は案件ごとに作る（全部同じなら1組にまとめる・2026-12-14）
+          const intakeG = await intakeLinesFor(created.map((r) => ({ prefecture: r.prefecture, officeId: r.officeId, caseId: r.caseId, caseNumber: r.caseNumber })));
           await notifyChat(
             chatWebhook,
             `${NOTIFY_HEADS.quote}見積もり作成（${created.length}事業所・${body.corpName || ""}）\n`
-            + created.map((r, i) => `・${r.estNo} ${regions[i]}${r.officeName}（${r.serviceType ? `${r.serviceType}・` : ""}${r.calc.plan.label}）${yen(r.calc.totalIncl)}${r.legacyNoService ? "　⚠ サービス種別なし（古い画面）" : ""}`).join("\n"),
+            + created.map((r, i) => `・${r.estNo} ${regions[i]}${r.officeName}（${r.serviceType ? `${r.serviceType}・` : ""}${r.calc.plan.label}）${yen(r.calc.totalIncl)}${r.legacyNoService ? "　⚠ サービス種別なし（古い画面）" : ""}`).join("\n")
+            + intakeG,
             { threadKey: threadKeyFor(created.map((r) => r.caseId), groupId) }
           );
         }
@@ -1065,9 +1078,10 @@ exports.webhookMitsumori = onRequest(
       if (notifySettings.notifyQuoteChat === true) {
         const chatWebhook = await getWebhook("reception");
         const regionQ = await officeRegionLabel(r);
+        const intakeQ = await intakeLinesFor({ prefecture: r.prefecture, officeId: r.officeId, caseId: r.caseId, caseNumber: r.caseNumber });
         await notifyChat(
           chatWebhook,
-          `${NOTIFY_HEADS.quote}見積もり作成 ${r.estNo}（v${r.version}）${INTENT_LABEL[body.intent] || ""} [案件 #${r.caseNumber}${r.created ? "・新規" : ""}]\n事業所: ${regionQ}${r.officeName} (${body.corpName || ""})\n担当者: ${body.contactName || ""}\nメール: ${email}\n${r.legacyNoService ? "⚠ サービス種別なし（古い画面）。区分が合っているか確かめてください" : `サービス種別: ${r.serviceType}`}\nプラン: ${r.calc.plan.label}\n構成: ${r.crSummary}\n金額: ${yen(r.calc.totalIncl)}（自己負担 ${yen(r.calc.selfPay)}）`,
+          `${NOTIFY_HEADS.quote}見積もり作成 ${r.estNo}（v${r.version}）${INTENT_LABEL[body.intent] || ""} [案件 #${r.caseNumber}${r.created ? "・新規" : ""}]\n事業所: ${regionQ}${r.officeName} (${body.corpName || ""})\n担当者: ${body.contactName || ""}\nメール: ${email}\n${r.legacyNoService ? "⚠ サービス種別なし（古い画面）。区分が合っているか確かめてください" : `サービス種別: ${r.serviceType}`}\nプラン: ${r.calc.plan.label}\n構成: ${r.crSummary}\n金額: ${yen(r.calc.totalIncl)}（自己負担 ${yen(r.calc.selfPay)}）${intakeQ}`,
           { threadKey: caseThreadKey(r.caseId) }
         );
       }
@@ -2082,6 +2096,8 @@ async function acceptQuoteByConsent(req, res, body) {
   }
   const regions = await Promise.all(outs.map((o) => officeRegionLabel({ officeId: o.q.officeId })));
   const consentLine = `承諾書: ${r.displayNo}（条文の版 ${ORDER_CONSENT_DOCUMENT.version}・見積もりページでオンラインで同意）`;
+  // 伺える方・振り分け担当（担当が決まっていれば「担当: ◯◯さん」）の行。事業所ごとに違えば案件ごとに分ける（2026-12-14）
+  const intakeOrder = await intakeLinesFor(outs.map((o) => ({ officeId: o.q.officeId, caseId: o.q.caseId, caseNumber: o.q.caseNumber })));
   if (outs.length === 1) {
     const acc = outs[0], q = acc.q;
     await notifyChat(
@@ -2089,7 +2105,7 @@ async function acceptQuoteByConsent(req, res, body) {
       `${NOTIFY_HEADS.order}ご発注（承諾書への同意）を受け付けました [案件 #${q.caseNumber}]\n見積: ${q.estNo}（v${q.version}）\n事業所: ${regions[0]}${q.officeName}（${q.corpName || ""}）\n`
       + `金額: ${yen(q.amounts?.totalIncl)}（自己負担 ${yen(q.amounts?.selfPay)}）\nお支払い: ${PAY_LABELS[payKey]}\n${consentLine}\n`
       + (acc.noGoods ? `${acceptShipNote(acc)}\n` : acc.reused || acc.duplicateWarning ? `${acceptShipNote(acc)}\n` : `${acc.reopenedFrom ? `${acceptShipNote(acc)} ` : ""}出荷 ${acc.soNumber} の下書きを作りました。`)
-      + acceptChatSupplyLine([acc]),
+      + acceptChatSupplyLine([acc]) + intakeOrder,
       orderThread
     );
   } else {
@@ -2098,7 +2114,7 @@ async function acceptQuoteByConsent(req, res, body) {
       `${NOTIFY_HEADS.order}ご発注（承諾書への同意・${outs.length}事業所・${first.corpName || ""}）\n`
       + outs.map((o, i) => `・#${o.q.caseNumber} ${regions[i]}${o.q.officeName}（${o.q.estNo}）出荷 ${o.soNumber} ${yen(o.q.amounts?.totalIncl)}`
         + (acceptShipNote(o) ? `\n　${acceptShipNote(o)}` : "")).join("\n")
-      + `\nお支払い: ${PAY_LABELS[payKey]}\n${consentLine}\n` + acceptChatSupplyLine(outs),
+      + `\nお支払い: ${PAY_LABELS[payKey]}\n${consentLine}\n` + acceptChatSupplyLine(outs) + intakeOrder,
       orderThread
     );
   }
@@ -2177,12 +2193,13 @@ exports.acceptQuote = onRequest(
 
           const chatWebhook = await getWebhook("order"); // 受注後の業務通知（未設定・停止なら受付通知へ）
           const regionsA = await Promise.all(newly.map((r) => officeRegionLabel({ officeId: r.q.officeId })));
+          const intakeA = await intakeLinesFor(newly.map((r) => ({ officeId: r.q.officeId, caseId: r.q.caseId, caseNumber: r.q.caseNumber })));
           await notifyChat(
             chatWebhook,
             `${NOTIFY_HEADS.order}お申し込み（${newly.length}事業所・${first.corpName || ""}）\n`
             + newly.map((r, i) => `・#${r.q.caseNumber} ${regionsA[i]}${r.q.officeName}（${r.q.estNo}）出荷 ${r.soNumber} ${yen(r.q.amounts?.totalIncl)}`
               + (acceptShipNote(r) ? `\n　${acceptShipNote(r)}` : "")).join("\n")
-            + `\nお支払い: ${PAY_LABELS[payKey]}\n` + acceptChatSupplyLine(newly),
+            + `\nお支払い: ${PAY_LABELS[payKey]}\n` + acceptChatSupplyLine(newly) + intakeA,
             { threadKey: threadKeyFor(newly.map((r) => r.q.caseId), first.groupId) }
           );
         }
@@ -2230,12 +2247,13 @@ exports.acceptQuote = onRequest(
 
       const chatWebhook = await getWebhook("order"); // 受注後の業務通知（未設定・停止なら受付通知へ）
       const regionAq = await officeRegionLabel({ officeId: q.officeId });
+      const intakeAq = await intakeLinesFor({ officeId: q.officeId, caseId: q.caseId, caseNumber: q.caseNumber });
       await notifyChat(
         chatWebhook,
         `${NOTIFY_HEADS.order}お申し込みを受け付けました [案件 #${q.caseNumber}]\n見積: ${q.estNo}（v${q.version}）\n事業所: ${regionAq}${q.officeName}（${q.corpName || ""}）\n`
         + `金額: ${yen(q.amounts?.totalIncl)}（自己負担 ${yen(q.amounts?.selfPay)}）\nお支払い: ${PAY_LABELS[payKey]}\n`
         + (acc.noGoods ? `${acceptShipNote(acc)}\n` : acc.reused || acc.duplicateWarning ? `${acceptShipNote(acc)}\n` : `${acc.reopenedFrom ? `${acceptShipNote(acc)} ` : ""}出荷 ${soNumber} の下書きを作りました。`)
-        + acceptChatSupplyLine([acc]),
+        + acceptChatSupplyLine([acc]) + intakeAq,
         { threadKey: caseThreadKey(q.caseId) }
       );
 
@@ -3664,6 +3682,10 @@ exports.onCaseAssigned = onDocumentUpdated(
     const after = event.data?.after?.data() || {};
     if (!Flow.shouldNotifyAssign(before, after)) return;
     const caseId = event.params.caseId;
+    // 振り分けた人の記録（2026-12-14 第1段・決定1）。最初に担当が決まったとき（空→人）だけ、決めた人を案件に残す。一度入ったら上書きしない。
+    // 自分で自分を担当にしたときも残す（下の「通知しない」return より前に書く）。統合は assignedBy が無いので shouldNotifyAssign が通らず、ここへ来ない。
+    // この書き込みで cases が更新されて再び発火しても、次は担当が変わっていない（shouldNotifyAssign が false）ので止まる＝ループしない。
+    await recordTriagedBy(caseId, before, after);
     if (!(await claimNotifyLog(`assign_${event.id}`, { kind: "assign", caseId, assignee: after.assignedUserId, status: "running" }))) return;
     const logRef = db.collection("_notifyLog").doc(`assign_${event.id}`);
     try {
@@ -3694,6 +3716,25 @@ exports.onCaseAssigned = onDocumentUpdated(
     }
   }
 );
+
+// 振り分けた人（triagedBy・triagedByName・triagedAt）を案件に書く。条件は Flow.shouldRecordTriage（担当が空→人・まだ入っていない・assignedBy がある）。
+// 書く前に最新の案件を読み直して「まだ空」を確かめる（同時に2回動いても上書きしない）。失敗しても担当の通知は止めない。
+async function recordTriagedBy(caseId, before, after) {
+  try {
+    if (!Flow.shouldRecordTriage(before, after)) return;
+    const ref = db.collection("cases").doc(caseId);
+    const by = String(after.assignedBy || "").trim();
+    const u = await userDocByEmail(by).catch(() => null);
+    const name = (u && (u.displayName || u.name)) || by;
+    await db.runTransaction(async (tx) => {
+      const cur = (await tx.get(ref)).data() || {};
+      if (String(cur.triagedBy || "").trim()) return;
+      tx.update(ref, { triagedBy: by, triagedByName: name, triagedAt: after.assignedAt || admin.firestore.FieldValue.serverTimestamp() });
+    });
+  } catch (e) {
+    console.error("recordTriagedBy failed:", maskUrl(e));
+  }
+}
 
 // ===== N4 承諾書にオンラインで署名されたら通知（2026-10-21 設計 §3）=====
 // 条件 Flow.shouldNotifyConsent（pending→signed・method==="web"・caseId あり）。紙の記録（新規作成で signed）は対象外。
@@ -4324,18 +4365,75 @@ function shipQtySummary(items) {
 const WAREHOUSE_URL = `${CRM_BASE_URL}/warehouse`;
 // 出荷の依頼の Chat の文面は、2026-11-12 から短い形（functions/ship-steps.js の requestChatText・ship-steps-rules の shipStepChatText）。
 // 以前の長い文面（shipmentChatMessage・pickupChatMessage：宛名・電話・番地・品目を全部載せていた）は使わなくなったので外した（送6）。
-// 伺える地域（users.serviceAreas）にその都道府県を選んでいるスタッフへのメンション行（2026-12-04）。
-// array-contains の単一項目の条件なので複合インデックスは要らない。対象の絞り込み（有効・ロール）は notify-text の canTakeArea。
-// 読めなかったときは空文字にして、受付通知そのものは今までどおり送る。
-async function areaMentionFor(prefecture) {
-  const p = String(prefecture || "").trim();
-  if (!p) return "";
+// 受付通知に足す行（2026-12-14 第1段・決定2）。【新規】【新規・ご発注】【追記】【見積】【受注】の5種類で同じ作りを使う。
+//   📍 伺える方（users.serviceAreas にその都道府県を選んでいるスタッフ・2026-12-04）＋
+//   🧭 振り分け担当（settings.triageAssignees・未設定の県と県が不明は次田さん）／担当が決まっていれば「担当: ◯◯さん」。
+// 伺える方は array-contains の単一項目の条件なので複合インデックスは要らない。対象の絞り込み（有効・ロール）は notify-text の canTakeArea。
+// 読めなかったときは行を足さない（受付通知そのものは今までどおり送る）。県は、渡された県 → 事業所の都道府県 → 事業所の住所からの推定の順。
+// 県の決め方は画面（admin/js/area.js の areaOf）と同じ関数（functions/area.mjs＝バイト単位で同じコピー）を使う:
+//   渡された県 → 事業所の prefecture → 事業所の住所 → 案件の住所。画面の「振り分け待ち」と受付通知で同じ県になる（2026-12-14 レビュー指摘）。
+let _area = null;
+const loadArea = () => (_area ||= import("./area.mjs"));
+async function prefectureOfOffice(officeId, kase) {
+  try {
+    const ar = await loadArea();
+    let office = null;
+    if (officeId) {
+      const od = await db.collection("offices").doc(String(officeId)).get();
+      if (od.exists) office = od.data();
+    }
+    return (ar.areaOf({ officeId: "o", address: (kase && kase.address) || "" }, { o: office || {} }) || {}).prefecture || "";
+  } catch (e) { console.warn("prefectureOfOffice failed:", e.message); return ""; }
+}
+async function userDocByEmail(email) {
+  const e = String(email || "").trim();
+  if (!e) return null;
+  let s = await db.collection("users").doc(e).get();
+  if (!s.exists && e.toLowerCase() !== e) s = await db.collection("users").doc(e.toLowerCase()).get();
+  return s.exists ? { ...s.data(), email: s.id } : null;
+}
+// 1件ぶんの行（配列）。item: { prefecture?, officeId?, caseId?, caseData?（無ければ caseId から読む。{} を渡すと読まない）}
+async function intakeLinesOf(nt, tr, item) {
+  let kase = item.caseData;
+  if (kase === undefined && item.caseId) {
+    try { const cs = await db.collection("cases").doc(String(item.caseId)).get(); kase = cs.exists ? cs.data() : {}; }
+    catch (e) { console.warn("intakeLinesOf: 案件の読み取りに失敗", e.message); kase = {}; }
+  }
+  kase = kase || {};
+  const pref = String(item.prefecture || "").trim() || await prefectureOfOffice(item.officeId, kase);
+  let assignedName = "";
+  if (String(kase.assignedUserId || "").trim()) {
+    const au = await userDocByEmail(kase.assignedUserId).catch(() => null);
+    assignedName = (au && (au.displayName || au.name)) || kase.assignedUserName || String(kase.assignedUserId).split("@")[0];
+  }
+  let areaUsers = [];
+  if (pref) {
+    const snap = await db.collection("users").where("serviceAreas", "array-contains", pref).get();
+    areaUsers = snap.docs.map((d) => ({ ...d.data(), email: d.id }));
+  }
+  let triageUsers = [];
+  if (!assignedName) {
+    const settings = await getSettings();
+    triageUsers = await Promise.all(tr.triageEmailsFor(settings.triageAssignees, pref).map(async (e) => {
+      const u = await userDocByEmail(e).catch(() => null);
+      if (u) return u;
+      return { email: e, displayName: String(e).toLowerCase() === tr.TRIAGE_DEFAULT_EMAIL.toLowerCase() ? nt.TRIAGE_DEFAULT_NAME : "" };
+    }));
+  }
+  return nt.intakeAssignLines({ prefecture: pref, areaUsers, triageUsers, assignedName });
+}
+// 通知の末尾に付ける文字列（先頭に改行つき・足す行が無ければ ""）。items は1件でも複数（まとめ）でもよい。
+async function intakeLinesFor(items) {
   try {
     const nt = await loadNotify();
-    const snap = await db.collection("users").where("serviceAreas", "array-contains", p).get();
-    return nt.areaMentionLine(snap.docs.map((d) => ({ ...d.data(), email: d.id })), p);
+    const tr = await loadTriage();
+    const list = Array.isArray(items) ? items : [items];
+    const perItem = [];
+    for (const it of list) perItem.push({ caseNumber: it.caseNumber, lines: await intakeLinesOf(nt, tr, it) });
+    const lines = nt.groupIntakeLines(perItem);
+    return lines.length ? `\n${lines.join("\n")}` : "";
   } catch (err) {
-    console.warn("areaMentionFor: users の読み取りに失敗", err.message);
+    console.warn("intakeLinesFor: 行を作れませんでした", err.message);
     return "";
   }
 }

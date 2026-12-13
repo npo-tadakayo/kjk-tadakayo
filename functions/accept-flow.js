@@ -220,6 +220,21 @@ function shouldNotifyAssign(before, after) {
   return true;
 }
 
+/**
+ * 振り分けた人を案件に書くか（2026-12-14 第1段・決定1）。
+ * 最初に担当が決まったとき（担当が空→人）・まだ triagedBy が入っていない・決めた人（assignedBy）がいる・画面の担当保存である（assignedAt が変わった）。
+ * 対象外・統合元は書かない。自分で自分を担当にしたときも書く（通知する・しないは別の判定）。担当の付け替え（人→別の人）や未割当に戻して選び直すときは、最初に入った人のまま。
+ */
+function shouldRecordTriage(before, after) {
+  const b = before || {}, a = after || {};
+  if (!emailKey(a.assignedUserId)) return false;     // 担当を外した
+  if (emailKey(b.assignedUserId)) return false;      // 付け替え（最初の担当ではない）
+  if (a.archived || a.mergedInto) return false;
+  if (String(a.triagedBy || "").trim()) return false; // 一度入ったら上書きしない
+  if (!String(a.assignedBy || "").trim()) return false; // 統合などで決めた人がいない
+  return assignedAtChanged(b, a);
+}
+
 function tsKey(v) {
   if (v == null) return "";
   if (typeof v.toMillis === "function") return String(v.toMillis());
@@ -438,7 +453,7 @@ module.exports = {
   planWebShipment, jstMidnightMs, jstYmd,
   CHANNEL_LABEL, staffAcceptSubject, webAcceptSubject, staffCreatedBy, staffAcceptChatHead, checkAcceptGroup,
   acceptMailTo,
-  shouldNotifyAssign, assignedAtChanged,
+  shouldNotifyAssign, shouldRecordTriage, assignedAtChanged,
   shouldNotifyConsent,
   orderConsentAcceptSubject, orderConsentChatHead, orderReconsentSubject,
   orderConsentWebSubject, orderConsentPageUrl, acceptMailWording, statusChangePatch, orderConsentMailProblemText, orderConsentMailProblemKind,

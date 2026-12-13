@@ -16,6 +16,10 @@
 #     functions は CommonJS で ESM の admin 側を require できないため、拡張子だけ .mjs にしたバイト単位で同じコピーを置く。
 #   ・functions/reply-wait.mjs … 返事待ちの判定（印を付ける項目・状態が進んだかの判定・日数）。正本は admin/js/reply-wait.js
 #     （2026-12-13 画面の改良 第4弾 U10: ホーム・やりとり・案件詳細の画面と、見積メールの対応記録に印を付ける Functions が同じ項目名・判定を使う）
+#   ・functions/triage-rules.mjs … 振り分け担当の読み方（空の県・県が不明は次田さん）。正本は admin/js/triage-rules.js
+#     （2026-12-14 第1段: 設定・ホーム・案件一覧の画面と、受付通知の Functions が同じ読み方をする）
+#   ・functions/area.mjs … 案件の県の決め方（areaOf: 事業所の県→事業所の住所→案件の住所）。正本は admin/js/area.js
+#     （2026-12-14 レビュー指摘: 画面の「振り分け待ち」と受付通知の 🧭📍 が同じ県を出す）
 #   ・functions/reward-core.mjs … 伴走実績と報酬の数え方（完了の判定・報酬の行・月次の報告）。正本は admin/js/reward-core.js
 #     （2026-12-14 第2段: 第3段の Callable と画面が同じ数え方を使う）
 # 違っていたら正本（admin 側）からコピーし直して揃える。
@@ -85,6 +89,18 @@ if cmp -s admin/js/reply-wait.js functions/reply-wait.mjs; then
   echo "OK: admin/js/reply-wait.js と functions/reply-wait.mjs は一致"
 else
   echo "NG: admin/js/reply-wait.js と functions/reply-wait.mjs が違う。cp admin/js/reply-wait.js functions/reply-wait.mjs"
+  ok=0
+fi
+if cmp -s admin/js/triage-rules.js functions/triage-rules.mjs; then
+  echo "OK: admin/js/triage-rules.js と functions/triage-rules.mjs は一致"
+else
+  echo "NG: admin/js/triage-rules.js と functions/triage-rules.mjs が違う。cp admin/js/triage-rules.js functions/triage-rules.mjs"
+  ok=0
+fi
+if cmp -s admin/js/area.js functions/area.mjs; then
+  echo "OK: admin/js/area.js と functions/area.mjs は一致"
+else
+  echo "NG: admin/js/area.js と functions/area.mjs が違う。cp admin/js/area.js functions/area.mjs"
   ok=0
 fi
 if cmp -s admin/js/reward-core.js functions/reward-core.mjs; then
