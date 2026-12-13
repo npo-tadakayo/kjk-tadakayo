@@ -7,7 +7,8 @@ import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正�
 import { normalizePhone } from "/js/normalize.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, onSnapshot } from "/js/fs.js";
+import { getFirestore, collection, onSnapshot, getDocs } from "/js/fs.js";
+import { assigneeLabel, userNameMap } from "/js/assignee-label.js"; // 担当の名前は ID からユーザー一覧で引く（2026-12-13 U2a）
 import { gateRole, isViewer } from "/js/role.js";
 import { STATUS_LABELS, LOST, lostReasonLabel, ARCHIVE_REASONS } from "/js/constants.js";
 import { areaOf, parseAddress, PREFECTURES } from "/js/area.js";
@@ -35,6 +36,7 @@ function ymd(t) { return t ? new Date(t).toLocaleDateString("ja-JP", { timeZone:
 
 let offices = null, cases = null; // どちらも届いてから描画
 let myEmail = "";
+let userNames = new Map(); // 担当の表示名（users から。読めなければ案件の写しの名前を使う）
 let canEdit = false; // 閲覧のみ（viewer）は「…」メニューを出さない（サーバーでも拒否される）
 let dupMap = {};     // 事業所ID → 重複の候補 [{id, reasons}]（統合済みを除いて数える）
 
@@ -113,7 +115,7 @@ function caseRows(g) {
       <td><a href="/case-detail.html?id=${encodeURIComponent(c._id)}"><strong>#${esc(c.caseNumber || "—")}</strong></a></td>
       <td>${serviceTypeBadge(c, esc)}</td>
       <td><span class="badge badge-${esc(c.status)}">${esc(STATUS_LABELS[c.status] || "—")}</span>${Number(c.status) === LOST ? ` <span style="font-size:12px;color:var(--color-ink-muted)">${esc(lostReasonLabel(c))}</span>` : ""}</td>
-      <td>${esc(c.assignedUserName || "未割当")}</td>
+      <td>${esc(assigneeLabel(c, userNames))}</td>
       <td>${ymd(ms(c.receivedAt || c.createdAt))}</td>
       <td>${c.visitDate ? esc(c.visitDate.replace(/-/g, "/")) : "—"}</td>
       <td>${c.archived ? `<span style="font-size:11px;color:#8a6d3b">対象外・${esc(ARCHIVE_REASONS[c.archivedReason] || "その他")}</span>` : ""}</td>
@@ -132,7 +134,7 @@ function render() {
   sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
 
   // 担当は「その事業所の案件のどれかの担当営業」で見る（未割当＝どの案件にも担当がいない）
-  fillAssigneeSelect($("assigneeFilter"), cases, myEmail);
+  fillAssigneeSelect($("assigneeFilter"), cases, myEmail, userNames);
   const asg = $("assigneeFilter").value;
   const cmp = SORTS[$("sortSelect").value] || SORTS.updatedDesc;
   const q = $("searchInput").value.trim(), pf = sel.value;
@@ -456,6 +458,10 @@ onAuthStateChanged(auth, async (user) => {
     if (e.key !== "Enter" && e.key !== " ") return;
     const tr = e.target.closest("tr[data-key]"); if (tr && e.target === tr) { e.preventDefault(); toggleRow(tr); }
   });
+  getDocs(collection(db, "users")).then((s) => {
+    userNames = userNameMap(s.docs.map((d) => ({ _id: d.id, ...d.data() })));
+    if (offices && cases) render();
+  }).catch(() => { userNames = new Map(); });
   onSnapshot(collection(db, "offices"), (s) => { offices = s.docs.map((d) => ({ _id: d.id, id: d.id, ...d.data() })); render(); },
     (e) => { console.error("[offices] offices read failed", e); });
   onSnapshot(collection(db, "cases"), (s) => { cases = s.docs.map((d) => ({ _id: d.id, ...d.data() })); render(); },

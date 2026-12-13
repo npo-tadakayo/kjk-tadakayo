@@ -5,6 +5,7 @@
 // （端末のタイムゾーンに左右されない）。週は日曜始まり（ケアプー記録の予定カレンダーと同じ）。
 import { matchAssignee } from "./assignee-filter.js";
 import { parseAddress } from "./area.js";
+import { buildUserNames } from "./assignee-label.js"; // 担当の名前の引き方の正本（2026-12-13 U2a）
 import { sortPrefsNorth } from "./sort-rules.js"; // 都道府県は北から（2026-12-13 2-5a・S1）
 
 export const VIEWS = ["day", "week", "month"];
@@ -117,28 +118,15 @@ export const STAGE_LABELS = { upcoming: "これから", done: "済み", check: "
 // ---------- 担当者の名前 ----------
 export const UNREGISTERED_ASSIGNEE = "担当者（未登録）";
 const normId = (s) => String(s || "").trim().toLowerCase();
-/**
- * 担当者 id（メール）→ 名前の対応表。users（doc id=メール・name）を優先し、
- * 足りない分は名前の入っている案件から補う。
- */
-export function buildUserNames(users, cases) {
-  const m = new Map();
-  for (const c of cases || []) {
-    const id = normId(c && c.assignedUserId);
-    if (id && c.assignedUserName && !m.has(id)) m.set(id, c.assignedUserName);
-  }
-  for (const u of users || []) {
-    const id = normId(u && (u._id || u.id || u.email));
-    if (id && u.name) m.set(id, u.name);
-  }
-  return m;
-}
-/** 表示する担当者名。案件の名前 → 対応表 → 「担当者（未登録）」。id が無ければ ""。メールアドレスは返さない */
+// 対応表の作り方は assignee-label.js が正本（2026-12-13 U2a）。ここからも今までどおり使える
+export { buildUserNames };
+/** 表示する担当者名。対応表（users 優先） → 案件の名前の写し → 「担当者（未登録）」。id が無ければ ""。メールアドレスは返さない */
 export function assigneeNameOf(id, name, userNames) {
   if (!normId(id)) return "";
+  const fromUsers = userNames && userNames.get(normId(id));
+  if (fromUsers) return fromUsers;
   const n = String(name || "").trim();
-  if (n && n.includes("@") === false) return n;
-  return (userNames && userNames.get(normId(id))) || UNREGISTERED_ASSIGNEE;
+  return n && n.includes("@") === false ? n : UNREGISTERED_ASSIGNEE;
 }
 
 /** cases → 予定。訪問予定日が正しい形で、失注・対象外でないものだけ */
