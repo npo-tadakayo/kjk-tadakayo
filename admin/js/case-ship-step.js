@@ -1,6 +1,7 @@
 // 案件詳細の出荷タブに出す「発送の段」（受付・入荷待ち・発送不可・確認待ち・発送準備）の組み立て（純粋 ESM・2026-11-13）。
 // 表示だけ。書き込みはしない。判定は ship-steps-rules.js の stepOf が正本（供給管理の一覧と同じ判定を使う）。
 // firebase を import しない（node の単体テスト scripts/test-case-ship-step.mjs から直接読む）。
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { stepOf, STEP_LABEL, STEP_BADGE } from "./ship-steps-rules.js";
 
 // 段のチップ・バッジの説明（吹き出し）。供給管理（supply.js）と案件詳細で同じ言い方にするためここを正本にする
@@ -20,9 +21,10 @@ export const STEP_TIPS = {
 // opts.finalConfirm … 最終確認を行う設定か（finalConfirmOn(settings) の値）。opts.esc … HTML エスケープ関数
 export function shipStepBadgeHtml(s, opts = {}) {
   if (!s || s.status !== "requested") return "";
-  const esc = opts.esc || ((v) => String(v == null ? "" : v));
+  // 既定は正本の esc（以前の既定は何も置き換えなかった・2026-12-13 CRM改良 2-7・M7）
+  const escFn = opts.esc || esc;
   const step = stepOf(s, { finalConfirm: opts.finalConfirm });
-  return `<span class="badge badge-${STEP_BADGE[step] || 2}" data-tip="${esc(STEP_TIPS[step] || "")}">${esc(STEP_LABEL[step] || "")}</span>`;
+  return `<span class="badge badge-${STEP_BADGE[step] || 2}" data-tip="${escFn(STEP_TIPS[step] || "")}">${escFn(STEP_LABEL[step] || "")}</span>`;
 }
 
 // 案件詳細の「次にやること」に出す、依頼済の出荷の待ちの文言（2026-11-13）。

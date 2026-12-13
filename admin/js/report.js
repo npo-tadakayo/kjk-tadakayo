@@ -1,3 +1,4 @@
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { yenOrDash as yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { gateRole, applyViewerMode } from "/js/role.js";
@@ -34,9 +35,6 @@ function grantAmountOf(sa) {
   return sa?.applicationContent?.grantAmount ?? sa?.grantAmount ?? null;
 }
 
-function esc(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
 function fmt(ts) {
   if (!ts) return "—";
   const d = ts.toDate ? ts.toDate() : new Date(ts);

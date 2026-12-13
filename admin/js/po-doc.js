@@ -1,5 +1,6 @@
 // 発注書（PO）の描画を supply-print（印刷ページ）と確定プレビュー（供給管理）で共有する共通モジュール。
 // CSS は supply-print.html の <style> 内 .po-* と内容を一致させること（あちらは請求書等と同居のため別管理）。
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { taxOfExcl } from "./money-rules.js"; // 消費税の計算の正本（切り捨て・2026-12-12 2-2a・ズレ一覧 M2）
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { poPeople, missingPeopleHtml } from "./doc-people.js"; // 人名は設定から・空なら止める（2026-12-13 CRM改良 2-6c・M8）
@@ -9,7 +10,6 @@ export const PO_DEFAULT = {
   issuerAddr: "東京都大田区大森中二丁目1番20-1001号",
   // 代表者・発注者・印の人名はここに置かない（設定 poIssuerRep・poOrderers・poSealText。doc-people.js の poPeople）
 };
-function esc(s){ return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
 
 // 角印（会社印・四角）を生成。最大4字を2x2に配置。CSS div方式（html2canvasでも描画される）。
 export function sealKakuHtml(text){

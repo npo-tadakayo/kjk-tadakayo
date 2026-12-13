@@ -1,3 +1,4 @@
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { gateRole, applyViewerMode } from "/js/role.js";
@@ -258,7 +259,6 @@ function refreshVisitsIfDayChanged() {
 setInterval(refreshVisitsIfDayChanged, 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshVisitsIfDayChanged(); });
 function renderVisits(cases) {
-  const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   visitCases = cases;
   visitDay = todayYmdJst();
   const r = todayVisitsSummary(cases, visitDay, myEmail, buildUserNames(usersList, cases));

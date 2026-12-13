@@ -309,7 +309,8 @@ t("Functions: 新しいファイル・認可・状態の確認・index.js の結
 }
 {
   // 画面の部品は "/js/…" で読み合うので、node では file: の URL に置き換えて読む
-  const src = read("admin/js/letterpack-label.js").replace('"/js/ship-flow.js"', JSON.stringify(root("admin/js/ship-flow.js").href));
+  const src = read("admin/js/letterpack-label.js").replace('"/js/ship-flow.js"', JSON.stringify(root("admin/js/ship-flow.js").href))
+    .replace('"./html-escape.js"', JSON.stringify(root("admin/js/html-escape.js").href)); // 2026-12-13 2-7
   const L = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
   assert.equal(L.labelTypeOf({ packType: "yupack", letterPackType: "plus" }), "yupack");
   assert.equal(L.labelTypeOf({ packType: "light" , letterPackType: "light" }), "light");

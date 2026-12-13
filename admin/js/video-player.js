@@ -3,6 +3,7 @@
 // - 字幕は同名の .vtt を <track> で付ける（音を出せない現場でも読める）
 // - 使い方: openVideoModal("U5") ／ mountVideo(container, "U5")
 //   マニュアル側は <button data-video="U5"> を置けば、このモジュールがクリックを拾ってモーダルを開く
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getStorage, ref, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { VIDEOS, VIDEO_STORAGE_PREFIX, findVideo } from "/js/video-catalog.js";
@@ -23,7 +24,6 @@ async function mediaUrls(v) {
   return out;
 }
 
-function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
 /** container に <video> を描いて再生できる状態にする。戻り値は video 要素 */
 export async function mountVideo(container, id, { autoplay = false } = {}) {

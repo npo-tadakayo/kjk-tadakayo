@@ -1,8 +1,8 @@
 {
   "escape-fn-count": {
     "zure": "M7",
-    "reason": "HTMLエスケープ関数がファイルごとに自前定義されている",
-    "max": 47
+    "reason": "公開の承諾書ページ（js/order-consent-page.js）は普通のスクリプトで html-escape.js を読み込めず、同じ中身の写しを持つ（2-7 決定2）",
+    "max": 1
   },
   "role-literal-count": {
     "zure": "M10",

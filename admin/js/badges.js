@@ -2,6 +2,7 @@
 // 判定・検証・CSV は support-evaluation.js（scripts/test-support-evaluation.mjs）。
 // 付与できるのはトレーナーのみ（画面側の制限。firestore.rules は登録スタッフの作成可・訂正削除は管理者のみ）。
 // 付けられる相手は有効な練習生だけ（2026-12-13 決定31・ズレ一覧 P3）。付けたらサーバーがロールをスタッフに変える（決定30・functions/badge-role-watch.js）。
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, getProdFirestore, collection, doc, getDoc, onSnapshot, addDoc, serverTimestamp, isPracticeMode }
@@ -17,7 +18,6 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 
 function $(id){ return document.getElementById(id); }
-function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
 function toast(m){const t=$("toast");t.textContent=m;t.style.display="block";clearTimeout(t._t);t._t=setTimeout(()=>t.style.display="none",2500);}
 
 let me = { email: "", name: "" };

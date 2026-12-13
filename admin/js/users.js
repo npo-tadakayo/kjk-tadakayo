@@ -1,3 +1,4 @@
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getProdFirestore, collection, doc, query, onSnapshot, setDoc, deleteDoc, serverTimestamp }
@@ -12,7 +13,6 @@ const auth = getAuth(app);
 const db = getProdFirestore(app);
 
 function $(id){ return document.getElementById(id); }
-function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
 function toast(m){const t=$("toast");t.textContent=m;t.style.display="block";clearTimeout(t._t);t._t=setTimeout(()=>t.style.display="none",2500);}
 // 練習生（trainee）＝練習モード固定・本番は読み書きとも不可（firestore.rules）。独り立ちしたら「スタッフ」に変える（2026-10-20）
 const ROLE_LABEL={admin:"管理者",staff:"スタッフ",viewer:"閲覧のみ",trainee:"練習生",warehouse:"倉庫"};

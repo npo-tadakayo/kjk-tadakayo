@@ -13,6 +13,7 @@
 //   - 伺える地域（2026-12-03 次田さん決定）: 上のカードで本人が都道府県を選んで保存（users/{メール}.serviceAreas・serviceAreasUpdatedAt）。
 //     練習生を含む全ロール・練習モード中でも本番DB（prod）に書く（firestore.rules の users の本人用の道）。判定と表示は service-areas.js。
 //     一覧には「伺える地域」の列・都道府県の絞り込み（ボタンの絞り込みと併用）・CSV の列を足した
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, getProdFirestore, isPracticeMode, doc, getDoc, getDocs, setDoc, runTransaction, collection, query, where, serverTimestamp }
@@ -39,7 +40,6 @@ const prod = getProdFirestore(app);  // 進み具合・バッジ・名簿は常�
 const fns = getFunctions(app, "asia-northeast1");
 
 const $ = (id) => document.getElementById(id);
-function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function toast(m, ms = 2600) { const t = $("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(t._t); t._t = setTimeout(() => { t.style.display = "none"; }, ms); }
 
 let me = { email: "", name: "" };

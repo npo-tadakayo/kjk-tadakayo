@@ -1,5 +1,6 @@
 // 案件詳細の純粋ユーティリティ・定数（state非依存）。case-detail.js から切り出し（C2 / 挙動不変）。
 
+import { esc as escHtml } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 export const ACTIVITY_ICONS = {
   phone_in: "ti-phone-incoming",
   phone_out: "ti-phone-outgoing",
@@ -25,13 +26,8 @@ export const AI_TITLES = {
   session_report: "伴走報告文", assistant: "AIの回答",
 };
 
-export function escHtml(str) {
-  return String(str || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
+// HTML の文字の置き換えは正本 html-escape.js の esc（2026-12-13 CRM改良 2-7・M7）。以前は String(str || "") で 0 が空になっていた
+export { escHtml };
 
 export function formatDateTime(ts) {
   if (!ts) return "—";

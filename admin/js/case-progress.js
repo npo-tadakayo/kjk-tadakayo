@@ -18,6 +18,7 @@
 //   3) 案件詳細だけ: 状態が「新規受信」で、対応記録に「ステータス変更」が1行も無いときは受信日（一度も変わっていない）
 //   どれでも決まらなければ「—」（分からない）。一覧では 1) だけを使う（一覧で対応記録を読まないため）。
 
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { STATUS_LABELS, STATUS_LABEL_ALIASES, LOST } from "./constants.js";
 
 export const PROGRESS_STEPS = [
@@ -209,7 +210,6 @@ export function sinceSourceText(src) {
   return "状態が変わった日が記録されていないため、日数は分かりません（自動で状態が変わった案件や、この仕組みを入れる前に状態を変えた案件）。次に状態を変えた日から数え始めます。";
 }
 
-const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const STATE_JA = { done: "済", current: "いま", todo: "まだ" };
 
 /** 一覧の小さな帯（点8つ＋日数）。行全体の aria-label に同じ内容を入れるので、ここは読み上げない */

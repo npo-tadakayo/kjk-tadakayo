@@ -5,6 +5,7 @@
 //
 // スイッチ appConfig/settings.orderByConsent（既定オフ）が切れているあいだ、ここの関数はどれも「今までどおり」を返す。
 // 練習モードでは練習DBの appConfig/settings を読む（fs.js が練習DBへ切り替える。本番の設定は読まない・変えない）。
+import { esc as escH } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { orderByConsentOn, ORDER_RECEIVED_VIA, isValidYmd, cleanSignedName } from "./order-consent-rules.js";
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 
@@ -182,7 +183,6 @@ export const PRODUCT_NAMES = {
   "cir315a-02": "介護情報基盤 汎用カードリーダ CIR315A（Type-A）",
   "cir315a-04": "介護情報基盤 汎用カードリーダ CIR315A（Type-C）",
 };
-const escH = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** 見積もり1件の品目の行（「CIR415A … 補助対象 2台＋追加 1台」） */
 export function itemsText(items, nameOf = (sku) => PRODUCT_NAMES[sku] || sku) {

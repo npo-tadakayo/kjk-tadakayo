@@ -1,6 +1,7 @@
 // 経理への期末報告（admin/accounting.html・管理者だけ・2026-11-24）。
 // 集計は accounting-rules.js（純粋関数・scripts/test-accounting-rules.mjs）。この画面は読むだけで、何も書き込まない。
 // 本番の記録だけを読む（練習モード中でも getProdFirestore。練習データ _practiceBy は集計側でも除く）。
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { yenOrUnconfirmed as yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -15,7 +16,6 @@ const auth = getAuth(app);
 const prod = getProdFirestore(app);
 
 const $ = (id) => document.getElementById(id);
-function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 const qty = (n) => `${Number(n || 0).toLocaleString("ja-JP")}台`;
 const neg = (n) => (Number(n) < 0 ? ' class="num acc-neg"' : ' class="num"');
 function toast(m) { const t = $("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(t._t); t._t = setTimeout(() => (t.style.display = "none"), 2500); }
@@ -151,11 +151,12 @@ function render() {
       : empty("締め日時点の未払いはありません"), "");
 
   // 8 返金・過入金
-  const F = r.refunds;
+  // 在庫の流れ（4）の F と同じ名前で宣言していて、モジュール全体が構文エラーで読めなかった（2026-12-13 CRM改良 2-7 のレビューで発見）
+  const RF = r.refunds;
   const frows = [
-    ...F.refunds.map((x) => ["返金", x.date, x.soNumber, x.billTo, x.amount, x.method]),
-    ...F.credits.map((x) => ["過入金の充当", x.date, x.soNumber, x.billTo, x.amount, x.from ? `充当元 ${x.from}` : ""]),
-    ...F.overpaid.map((x) => ["締め日時点の過入金（未返金・未充当）", x.date, x.soNumber, x.billTo, x.amount, ""]),
+    ...RF.refunds.map((x) => ["返金", x.date, x.soNumber, x.billTo, x.amount, x.method]),
+    ...RF.credits.map((x) => ["過入金の充当", x.date, x.soNumber, x.billTo, x.amount, x.from ? `充当元 ${x.from}` : ""]),
+    ...RF.overpaid.map((x) => ["締め日時点の過入金（未返金・未充当）", x.date, x.soNumber, x.billTo, x.amount, ""]),
   ];
   html += section(8, "返金・過入金", "締め日までの返金と、過入金を次の請求に充てた分（充てた日で数える）、締め日の時点で多く入金されたまま（返金も充当もしていない）分です。要約の金額はこの3つの合計です。",
     frows.length ? table(["種類", "日付", "出荷番号", "請求先", "#金額", "メモ"],

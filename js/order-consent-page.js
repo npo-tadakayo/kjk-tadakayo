@@ -36,8 +36,10 @@
     sending: "送信中...",
   };
 
+  // HTML の文字の置き換え。画面の JS の正本 admin/js/html-escape.js と同じ中身（& < > " ' の5文字・null と undefined だけ空）。
+  // このページは import できない普通のスクリプトなので写しを持つ（2026-12-13 CRM改良 2-7・M7。scripts/test-html-escape.mjs が同じ答えか確かめる）
   function esc(t) {
-    return String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    return String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
   function yen(n) { return "¥" + (Number(n) || 0).toLocaleString("ja-JP"); }
 

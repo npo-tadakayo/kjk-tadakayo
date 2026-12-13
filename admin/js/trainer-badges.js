@@ -6,6 +6,7 @@
 //     画面のボタンの出し分けは、押しても通らない操作を押させないための手当て（権限の正本はサーバー）
 // 判定は trainer-rules.js（scripts/test-trainer-rules.mjs）。練習モードでは練習DBを読み、代役（practice-stubs-trainer.js）が練習DBに書く。
 // 職員の名簿（users）は練習中も本番を読む（練習DBに users は置かない）。
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, getProdFirestore, collection, doc, getDoc, getDocs, onSnapshot, query, where } from "/js/fs.js";
@@ -20,7 +21,6 @@ const fns = getFunctions(app, "asia-northeast1");
 const call = (name, data) => httpsCallable(fns, name)(data).then((r) => r.data);
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function toast(m) { const t = $("toast"); if (!t) return; t.textContent = m; t.style.display = "block"; clearTimeout(t._t); t._t = setTimeout(() => { t.style.display = "none"; }, 3000); }
 const errText = (e) => String((e && e.message) || e || "").replace(/^FirebaseError:\s*/, "") || "うまくいきませんでした。時間をおいてもう一度お試しください。";
 const fmtDate = (ms) => (ms ? new Date(ms + 9 * 3600e3).toISOString().slice(0, 10) : "");

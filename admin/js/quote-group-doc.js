@@ -18,6 +18,7 @@
 //   const data = await loadQuoteGroupData(db, groupId);
 //   el.innerHTML = renderQuoteGroupDocHtml(data);
 
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { doc, getDoc, collection, getDocs, query, where } from "/js/fs.js";
 import { quoteIssuerStaff, quoteStaffBlockedHtml } from "./doc-people.js"; // 担当営業が未割当のときの担当は設定から（2026-12-13 CRM改良 2-6c・M8）
 import { readSettings } from "./settings-load.js";
@@ -25,7 +26,6 @@ import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 C
 import { PM_DISCOUNT_NAME } from "/js/pm-discount.js"; // 伴走支援費の PM 値引きの行の名前（2026-11-13）
 import { SUPPORT_FEE_LABEL, ownReaderNoteText } from "/js/support-fee-names.js"; // 事業所向けの呼び名「接続サポート等経費（伴走支援費）」（2026-11-15）
 
-function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 function toDate(ts) {
   try { const d = ts?.toDate ? ts.toDate() : (ts ? new Date(ts) : null); return d && !Number.isNaN(d.getTime()) ? d : null; } catch { return null; }
 }

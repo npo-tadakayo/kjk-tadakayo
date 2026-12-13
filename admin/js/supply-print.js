@@ -1,3 +1,4 @@
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { normalizeEmail } from "/js/normalize.js";
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -52,7 +53,6 @@ function showSettingsFailed(msg){
   const body=document.getElementById("body");
   body.innerHTML = `<p role="alert" style="font-size:14px;line-height:1.8;color:#8a1c1c;font-weight:600;white-space:pre-line">${esc(msg)}</p>`;
 }
-function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 // 発行日は必ず日本時間で数える（toISOString はUTCなので、午前9時前に発行すると前日日付になる）
 function todayJst(){ return new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Tokyo"}); }
 const today = new Date().toLocaleDateString("ja-JP",{timeZone:"Asia/Tokyo",year:"numeric",month:"long",day:"numeric"});
@@ -966,7 +966,7 @@ onAuthStateChanged(auth, async (user)=>{
       const ctrl=document.getElementById("lpControls"); ctrl.style.display="flex";
       const selS=document.getElementById("lpSender");
       selS.innerHTML = senders.length
-        ? senders.map((s,i)=>`<option value="${i}">${(s.name||"(無名)").replace(/</g,"&lt;")}</option>`).join("")
+        ? senders.map((s,i)=>`<option value="${i}">${esc(s.name||"(無名)")}</option>`).join("")
         : `<option value="-1">（設定で差出人を登録してください）</option>`;
       const draw=()=>{
         const v=document.getElementById("lpVariant").value;

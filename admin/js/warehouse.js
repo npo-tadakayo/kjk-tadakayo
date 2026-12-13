@@ -1,6 +1,7 @@
 // 倉庫画面（2026-10-24 倉庫メニュー §3・§9）。倉庫の人は Firestore を直接読めないので、
 // 表示も操作もすべて Callable（warehouseList / Ship / Handover / Reject / FixTracking）経由。
 // 練習モードでは /js/fn.js が practice-stubs.js の代役に差し替える。
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore } from "/js/fs.js";
@@ -32,7 +33,6 @@ const FALLBACK_REASONS = [
 ];
 
 function $(id) { return document.getElementById(id); }
-function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 function todayJst() { return new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); }
 // Timestamp・{seconds}・ミリ秒・ISO文字列のどれで届いても日時にする
 function toMs(t) {

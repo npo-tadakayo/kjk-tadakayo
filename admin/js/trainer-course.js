@@ -5,6 +5,7 @@
 //   ・記録の置き場は appConfig/trainerProgram/course/{メール}（読むのは登録スタッフ・書くのは Callable だけ）
 //   ・見られるのは練習生以外（トレーナー・候補・管理者）。練習生には案内だけ出す
 //   ・練習モードでは練習DBを読み、代役（practice-stubs-trainer.js）が練習DBに書く（本番の修了にはならない）
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, isPracticeMode, collection, doc, getDoc, getDocs, query, where } from "/js/fs.js";
@@ -19,7 +20,6 @@ const fns = getFunctions(app, "asia-northeast1");
 const submit = (data) => httpsCallable(fns, "trainerCourseSubmit")(data).then((r) => r.data);
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function toast(m) { const t = $("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(t._t); t._t = setTimeout(() => { t.style.display = "none"; }, 3000); }
 const errText = (e) => String((e && e.message) || e || "").replace(/^FirebaseError:\s*/, "") || "うまくいきませんでした。時間をおいてもう一度お試しください。";
 const fmt = (v) => { const ms = T.toMs(v); return ms == null ? "" : new Date(ms + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " "); };

@@ -479,12 +479,16 @@ bool("office-ship-sync", "N6", "事業所の編集（updateOffice と練習モ�
   return { ok: okFn && okSt, detail: !okFn ? "updateOffice が出荷の届け先を直していない" : (!okSt ? "練習モードの代役が出荷の届け先を直していない" : ""), hits: [] };
 });
 
-// 決め事: HTMLエスケープ関数は1つに集約（共通ファイルに1つ）。 ズレID: M7
-// 緑にするには: 共通の escHtml を1つ作り、各ファイルの自前定義を import に置き換える（max を下げていく）。
-count("escape-fn-count", "M7", "HTMLエスケープ関数の定義数（admin/js・js）", async () => {
-  const hits = grepFiles([...walk("admin/js"), ...walk("js")],
-    /\bfunction\s+(esc|escHtml|escapeHtml|escAttr)\b|\b(const|let|var)\s+(esc|escHtml|escapeHtml|escAttr)\s*=/g);
-  return { count: hits.length, hits };
+// 決め事: HTMLエスケープ関数は admin/js/html-escape.js の esc 1つ（& < > " ' の5文字・null と undefined だけ空。12/13 2-7 決定1）。 ズレID: M7
+// 残り（max 1）: 公開の承諾書ページ js/order-consent-page.js は import できない普通のスクリプトなので、同じ中身の写しを持つ（12/13 2-7 決定2）。
+// 崩れたら: 足した自前の関数を消し、import { esc } from "./html-escape.js" にする（scripts/test-html-escape.mjs）
+// 名前ではなく中身（"&amp;" や "&lt;" に置き換える正規表現）で数える。名前の違う関数（例 escH）やその場の置き換えも拾う（2-7 レビュー低1・低2）
+count("escape-fn-count", "M7", "HTMLの文字の自前の置き換え（& や < を置き換える正規表現）の数（admin/js・js。正本 html-escape.js を除く）", async () => {
+  const hits = grepFiles([...walk("admin/js"), ...walk("js")].filter((f) => !f.endsWith("html-escape.js")),
+    /\.replace\(\/&\/g,\s*["']&amp;["']\)|\.replace\(\/<\/g,\s*["']&lt;["']\)|\/\[&<>"']*\]\/g/g, { skipComment: true });
+  // 1行に「& と <」のように並んでいても、置き換えの塊1つとして数える
+  const lines = [...new Map(hits.map((h) => [`${h.file}:${h.line}`, h])).values()];
+  return { count: lines.length, hits: lines };
 });
 
 // 決め事: ロールの判定は admin/js/role-rules.js に集約し、画面のコードでロールの文字列を直接比べない。 ズレID: M10（2026-12-12 2-1d）

@@ -1,6 +1,7 @@
 // 倉庫の人用の宛名印刷（2026-10-24）。Firestore は読まない。
 // 倉庫の画面が sessionStorage["warehouse.printJob"] に入れた {labels:[W...], sender, locationName} を、
 // letterpack-print.js と同じ体裁（縦14.5cm×横12.5cm の宛名枠＋梱包の確認）で出荷ごとに1ページ描く。
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore } from "/js/fs.js";
@@ -14,7 +15,6 @@ const db = getFirestore(app);
 const JOB_KEY = "warehouse.printJob";
 
 const $ = (id) => document.getElementById(id);
-function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 
 // 1出荷＝A4 1ページ。宛名枠と梱包の確認は出荷の宛名印刷（letterpack-print）と同じ部品で描く（2026-11-01 倉庫の統合）。
 // 倉庫のデータは出荷元を持たないので、印刷を頼んだ保管場所の名前を出荷元として入れる

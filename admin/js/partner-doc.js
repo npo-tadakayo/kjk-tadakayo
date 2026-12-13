@@ -4,13 +4,13 @@
 //   ・助成金の上限・最大台数・区分名・伴走支援費 … 料金の正本 estimate-pricing.js（画面では window.EstimatePricing）
 //   ・卸価格 … 料金・送料設定（appConfig.settings.partnerPricing・税別・[1台, 2〜10台, 11〜30台, 31台〜]）
 //   ・粗利 … 上の2つから計算（briefingPricing）。テスト: scripts/test-partner-doc.mjs
+import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { yen } from "./money-format.js";
 import { exclOfIncl } from "./money-rules.js";
 import { partnerTierIndex } from "./supply-pricing.js";
 import { partnerContact } from "./doc-people.js"; // 「お申し込み・お問い合わせ」の担当・連絡先は設定から（2026-12-13 CRM改良 2-6c・M8）
 
 const RED = "#E33535", DARK = "#c02828", LIGHT = "#FFE4EC", INK = "#1a1a1a", MUTED = "#555";
-function esc(s){ return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
 const HOST = { name:"NPO法人タダカヨ", biz:"介護情報基盤伴走支援事業（タダサポ＋）" };
 
 function styleBlock(){
