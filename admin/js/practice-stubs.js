@@ -17,7 +17,8 @@ import { deliveryModeOf, canPickup, shipStatusOf, senderForLabel, warehouseActio
 import { stepOf, finalConfirmOn, requestMissing, requestMissingText, validateAccept, acceptPatchOf, canAccept, canComplete,
   completeBlockedText, sortByDesired, PACK_TYPES, packTypeOf, readerQty, ACCEPT_DECISIONS, isNewFlow } from "/js/ship-steps-rules.js";
 import { validatePatch, resolveKeep, buildAliases, checkMerge, pickRestorable, canRestoreTo, shipmentSyncPlan, shipmentSyncActivity, shipmentSyncActivityId } from "/js/office-merge.js";
-import { groupOf as joinGroupOf, pickLatest as joinPickLatest, checkJoinCandidates, planGroupAssignment, planLeave, canLeaveState, MAX_GROUP_SIZE as JOIN_MAX, TOO_MANY as JOIN_TOO_MANY, checkCreateCandidates, groupSizeAfterCreate, planCreateAssignment, carryGroupFields } from "/js/quote-group-join-rules.js"; // まとめ見積もりに入れる・外す（2026-12-13 U9a・本物は functions/index.js の staffJoinQuoteGroup / staffLeaveQuoteGroup）
+import { groupOf as joinGroupOf, pickLatest as joinPickLatest, checkJoinCandidates, planGroupAssignment, planLeave, canLeaveState, MAX_GROUP_SIZE as JOIN_MAX, TOO_MANY as JOIN_TOO_MANY, checkCreateCandidates, groupSizeAfterCreate, planCreateAssignment, carryGroupFields, isStamped as joinIsStamped } from "/js/quote-group-join-rules.js"; // まとめ見積もりに入れる・外す（2026-12-13 U9a・本物は functions/index.js の staffJoinQuoteGroup / staffLeaveQuoteGroup）
+import { checkSendRequest as sendCheckRequest, groupMailSubject as sendGroupSubject, isResendMail as sendIsResend } from "/js/quote-group-send-rules.js"; // まとめて事業所へ送付の判定（2026-12-13 U9c・本物は functions/index.js の staffSendQuoteGroupMail）
 import { TRAINER_PRACTICE_STUBS } from "/js/practice-stubs-trainer.js"; // トレーナー認定の代役（2026-11-12・別ファイル）
 // 承諾書のサイン＝発注（2026-11-12）。判定は本番（functions/accept-rules.js）の写し、条文は現行の版（functions/consent-document.js と同じ）
 import { orderByConsentOn, checkOrderConsent, checkOrderReconsent, buildOrderConsentRecord, orderConsentStaleAfterRevise, reviseConsentStale,
@@ -873,7 +874,7 @@ export const PRACTICE_STUBS = {
     const groupId = baseG.id || newToken();
     const byId = new Map([[base.caseId, base], ...mates.map((m) => [m.caseId, m]), ...cands.map((c) => [c.caseId, c])]);
     const row = (e) => { const l = joinPickLatest(e); return l ? { caseId: e.caseId, quoteId: l._id, groupIndex: l.groupIndex } : null; };
-    const plan = planGroupAssignment([base, ...mates].map(row).filter(Boolean), chk.joinIds.map((id) => row(byId.get(id))));
+    const plan = planGroupAssignment([base, ...mates.filter((m) => joinIsStamped(m, groupId))].map(row).filter(Boolean), chk.joinIds.map((id) => row(byId.get(id))));
     const newlyJoined = [...(baseG.id ? [] : [base.caseId]), ...chk.joinIds];
     const names = plan.map((p) => ({ caseId: p.caseId, name: byId.get(p.caseId).officeName || `案件${byId.get(p.caseId).caseNumber || ""}` }));
     const u = me();
@@ -932,7 +933,7 @@ export const PRACTICE_STUBS = {
     }
     const groupId = baseG.id || newToken();
     const row = (en) => { const l = joinPickLatest(en); return l ? { caseId: en.caseId, quoteId: l._id || l.id, groupIndex: l.groupIndex } : null; };
-    const plan = planCreateAssignment(baseG.id ? [base, ...mates].map(row).filter(Boolean) : [], ids);
+    const plan = planCreateAssignment(baseG.id ? [base, ...mates].filter((en) => joinIsStamped(en, baseG.id)).map(row).filter(Boolean) : [], ids);
     const planOf = new Map(plan.map((p) => [p.caseId, p]));
     const u = me();
     const now = serverTimestamp();
@@ -976,12 +977,48 @@ export const PRACTICE_STUBS = {
       if (ids.includes(m.caseId)) continue;
       const l = joinPickLatest(m), p = planOf.get(m.caseId);
       if (!l || !p) continue;
+      if (l.groupId !== groupId || l.status === "accepted") continue; // 印が欠けている事業所・申し込み済みの版には書かない
       b.update(doc(db(), "quotes", l._id || l.id), { groupId, groupIndex: p.groupIndex, groupSize: p.groupSize });
       if (m.quoteGroupId !== groupId) b.update(doc(db(), "cases", m.caseId), { quoteGroupId: groupId });
     }
     await b.commit();
     showPracticeNotice("まとめ見積もりを作りました（練習用のデータです。メールは送っていません）");
     return { ok: true, groupId, size: plan.length, quotes };
+  },
+
+  // 合計見積書から、まとめて事業所へ送付（functions/index.js の staffSendQuoteGroupMail と同じ判定・同じ記録。メール・PDF保存は動かさない・2026-12-13 U9c）
+  async staffSendQuoteGroupMail({ groupId, to, pdfs, part, parts, dryRun }) {
+    if (!groupId || typeof groupId !== "string") throw fail("groupId は必須です");
+    if (!Array.isArray(pdfs) || !pdfs.length) throw fail("送る見積書を指定してください");
+    const pt = part == null ? 1 : Number(part), pts = parts == null ? 1 : Number(parts);
+    const entries = await practiceJoinMembers(groupId, "");
+    if (!entries.length) throw fail("まとめ見積もりが見つかりません");
+    const members = [];
+    for (const e of entries) {
+      const l = joinPickLatest(e);
+      const ks = await getDoc(doc(db(), "cases", e.caseId));
+      members.push({ caseId: e.caseId, officeName: e.officeName, groupIndex: l ? l.groupIndex : null,
+        contactEmail: (ks.exists() && ks.data().contactEmail) || "", quote: l ? { ...l, id: l._id || l.id } : null });
+    }
+    const chk = sendCheckRequest({ members, quoteIds: pdfs.map((p) => p.quoteId), to });
+    if (!chk.ok) throw fail(chk.reason);
+    const included = chk.offices.map((o) => o.quote);
+    const resend = sendIsResend(included);
+    const subject = sendGroupSubject({ count: included.length, part: pt, parts: pts, resend });
+    const names = [...included.map((q) => `${q.estNo}.pdf`)];
+    if (dryRun === true) {
+      return { dryRun: true, to: chk.to, cc: "kjk-staff@tadakayo.jp", subject, attachmentNames: [...names, "（合計見積書）.pdf"], part: pt, parts: pts, alreadyMailed: resend,
+        text: `${PRACTICE_NOTE}\n（練習では本文の全文は出しません。本番では、ここに実際に送る本文がそのまま出ます）\n\n${included.map((q) => `・${q.estNo}（${q.officeName || ""}） 合計 ${yen(q.amounts?.totalIncl)}`).join("\n")}` };
+    }
+    const now = serverTimestamp();
+    for (const q of included) {
+      await updateDoc(doc(db(), "quotes", q.id), { pdfPath: "(practice)", pdfUrl: null, mailedAt: now, mailedTo: chk.to, mailError: null });
+      await activity(q.caseId, "gmail_sent", `メール送信: ${subject}`, `${PRACTICE_NOTE}\n宛先: ${chk.to}（見積書PDF・合計見積書PDF添付・スタッフ送付・まとめて${included.length}事業所分${pts > 1 ? `・${pt}/${pts}通目` : ""}）`);
+      await updateDoc(doc(db(), "cases", q.caseId), { updatedAt: now });
+    }
+    await logSent("quoteGroupSend", { to: chk.to, groupId, estNos: included.map((q) => q.estNo || ""), part: pt, parts: pts });
+    showPracticeNotice(`まとめ見積書のメールは送っていません（宛先 ${chk.to}・${included.length}事業所分）。送ったことにして記録しました`);
+    return { ok: true, id: "practice", to: chk.to, subject, count: included.length, part: pt, parts: pts };
   },
 
   // まとめ見積もりから外す（functions/index.js の staffLeaveQuoteGroup と同じ記録）
@@ -991,11 +1028,11 @@ export const PRACTICE_STUBS = {
     if (!self) throw fail("案件が見つかりません");
     const g = joinGroupOf(self);
     if (!g.id) throw fail("この案件はまとめに入っていません");
-    const st = canLeaveState(self);
-    if (!st.ok) throw fail(st.reason);
     const mates = await practiceJoinMembers(g.id, caseId);
+    const st = canLeaveState(self, mates);
+    if (!st.ok) throw fail(st.reason);
     const row = (e) => { const l = joinPickLatest(e); return l ? { caseId: e.caseId, quoteId: l._id, groupIndex: l.groupIndex } : null; };
-    const plan = planLeave([self, ...mates].map(row).filter(Boolean), caseId);
+    const plan = planLeave([self, ...mates.filter((m) => joinIsStamped(m, g.id))].map(row).filter(Boolean), caseId);
     if (!plan.ok) throw fail(plan.message);
     const byId = new Map([[self.caseId, self], ...mates.map((m) => [m.caseId, m])]);
     const u = me();
@@ -1019,6 +1056,7 @@ export const PRACTICE_STUBS = {
           body: `「${nameOf(self)}」が外れて1事業所だけになったため、まとめ見積もりをなくしました。見積もりの版・金額は変わりません。`, attachmentUrls: [],
         });
       }
+      for (const m of mates) if (!joinIsStamped(m, g.id) && m.quoteGroupId === g.id) b.update(doc(db(), "cases", m.caseId), { quoteGroupId: deleteField() }); // 印が欠けていた事業所の案件側も消す
     } else {
       for (const r of plan.remaining) b.update(doc(db(), "quotes", r.quoteId), { groupIndex: r.groupIndex, groupSize: r.groupSize });
     }

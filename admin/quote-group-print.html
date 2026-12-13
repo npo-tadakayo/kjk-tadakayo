@@ -31,6 +31,7 @@
   <div class="toolbar">
     <a class="btn btn-secondary" href="#" id="backBtn"><i class="ti ti-arrow-left" aria-hidden="true"></i> 案件詳細へ</a>
     <div class="toolbar-actions">
+      <button class="btn btn-secondary" id="sendGroupBtn" type="button" style="display:none"><i class="ti ti-send" aria-hidden="true"></i> まとめて事業所へ送付</button>
       <button class="btn btn-print" id="printBtn" type="button"><i class="ti ti-printer" aria-hidden="true"></i> 印刷／PDF保存</button>
     </div>
   </div>
@@ -40,13 +41,16 @@
     <div id="docHost" style="display:none"></div>
   </div>
 
+  <script src="/js/vendor/html2pdf.bundle.min.js"></script>
   <script src="/js/firebase-config.js"></script>
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import { getFirestore } from "/js/fs.js";
-    import { gateRole } from "/js/role.js";
-    import { QUOTE_DOC_STYLE, installPrintFit } from "/js/quote-doc.js";
+    import { getFunctions, httpsCallable } from "/js/fn.js";
+    import { gateRole, canEdit } from "/js/role.js";
+    import { QUOTE_DOC_STYLE, installPrintFit, quoteDocPrintableClone } from "/js/quote-doc.js";
+    import { startGroupSend } from "/js/quote-group-send-ui.js"; // まとめて事業所へ送付（2026-12-13 U9c）
     installPrintFit(".qdoc");
     import { QUOTE_GROUP_DOC_STYLE, loadQuoteGroupData, renderQuoteGroupDocHtml } from "/js/quote-group-doc.js";
 
@@ -58,16 +62,36 @@
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
     const db = getFirestore(app);
+    const functions = getFunctions(app, "asia-northeast1");
+    const sendGroupMailFn = httpsCallable(functions, "staffSendQuoteGroupMail");
 
     const params = new URLSearchParams(location.search);
     const groupId = params.get("group");
     const fromCase = params.get("case");
 
-    function setInfo(msg) { document.getElementById("infoLine").textContent = msg || ""; }
+    function setInfo(msg, tone) {
+      const el = document.getElementById("infoLine");
+      el.textContent = msg || "";
+      el.style.color = tone === "error" ? "#b84a4a" : tone === "ok" ? "#1f7a4f" : "var(--color-ink-muted)";
+    }
+
+    // 画面に出している合計見積書をPDFにする（見積書の画面 quote-print.html と同じ作り方）
+    async function makeGroupPdf() {
+      for (let i = 0; i < 20 && typeof window.html2pdf !== "function"; i++) await new Promise((r) => setTimeout(r, 250));
+      if (typeof window.html2pdf !== "function") throw new Error("PDFライブラリの読み込みに失敗しました");
+      const { clone, cleanup } = quoteDocPrintableClone("docHost");
+      try {
+        const opt = { margin: 0, image: { type: "jpeg", quality: 0.95 }, html2canvas: { scale: 2, useCORS: true },
+          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }, pagebreak: { mode: ["avoid-all", "css"] } };
+        const dataUri = await window.html2pdf().set(opt).from(clone).outputPdf("datauristring");
+        return String(dataUri).split(",")[1] || "";
+      } finally { cleanup(); }
+    }
 
     onAuthStateChanged(auth, async (user) => {
       if (!user || !user.email?.endsWith("@tadakayo.jp")) { location.href = "/index.html"; return; }
-      if (!(await gateRole(db, user))) return;
+      const myRole = await gateRole(db, user);
+      if (!myRole) return;
 
       if (!groupId) {
         document.getElementById("loadingEl").textContent = "パラメータが不正です（まとめ見積もりのIDがありません）";
@@ -99,6 +123,15 @@
       // 担当が決まらず作れなかったとき（知らせだけ）は印刷のボタンと案内を出さない（2-6c レビュー低6）
       if (!host.querySelector(".qdoc")) { document.getElementById("printBtn").style.display = "none"; return; }
       document.getElementById("printBtn").addEventListener("click", () => window.print());
+      // まとめて事業所へ送付: 書き込める人（管理者・スタッフ）だけ。閲覧のみ・練習生にはボタンを出さない（2026-12-13 U9c）
+      if (canEdit(myRole)) {
+        const sendBtn = document.getElementById("sendGroupBtn");
+        sendBtn.style.display = "";
+        sendBtn.addEventListener("click", () => startGroupSend({
+          db, data, groupId, button: sendBtn, setInfo, send: sendGroupMailFn, makeGroupPdf,
+          fixHref: backCase ? `/case-detail.html?id=${encodeURIComponent(backCase)}` : "",
+        }));
+      }
       setInfo(`${data.rows.length}事業所の最新版をまとめています。各事業所の見積書はそれぞれの案件の見積もりカードから開けます。`);
     });
   </script>

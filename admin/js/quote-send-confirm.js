@@ -96,20 +96,22 @@ function ensureStyle() {
   document.head.appendChild(el);
 }
 
-/** 確認の画面の HTML（テストから読める形に分けてある） */
+/** 確認の画面の HTML（テストから読める形に分けてある）
+ *  summary に次を足すと、その行だけ差し替える（まとめて事業所へ送付 U9c: 宛先の選択・件名と添付が複数）。どれも**エスケープ済みの HTML**を渡す:
+ *    title … 見出し ／ toHtml … 宛先の行 ／ subjectHtml … 件名の行 ／ attachHtml … 添付の行 ／ estHtml … 見積の行 ／ noteHtml … 注意書き */
 export function confirmHtml(s, { hasFix = false } = {}) {
   const row = (k, v) => `<dt>${esc(k)}</dt><dd>${v}</dd>`;
   return `
     <div class="qsc-overlay" id="qscOverlay">
       <div class="qsc-modal" role="dialog" aria-modal="true" aria-labelledby="qscTitle">
-        <div class="qsc-head"><h3 id="qscTitle">${s.resend ? "見積書を再送します" : "見積書を送ります"}</h3></div>
+        <div class="qsc-head"><h3 id="qscTitle">${s.title ? esc(s.title) : (s.resend ? "見積書を再送します" : "見積書を送ります")}</h3></div>
         <div class="qsc-body">
-          <p class="qsc-note">送る前に、宛先と内容をご確認ください。送った記録は対応記録に残り、取り消せません。</p>
+          <p class="qsc-note">${s.noteHtml || "送る前に、宛先と内容をご確認ください。送った記録は対応記録に残り、取り消せません。"}</p>
           <dl class="qsc-dl" id="qscSummary">
-            ${row("宛先", s.to ? `<b id="qscTo">${esc(s.to)}</b>` : `<b id="qscTo" style="color:#c02828">未登録</b>`)}
-            ${row("件名", `<span id="qscSubject">${esc(s.subject)}</span>`)}
-            ${row("添付", `<span id="qscAttach">${esc(s.attachmentName)}</span>`)}
-            ${row("見積", `${esc(s.estNo)}（第${esc(s.version)}版）／合計 ${esc(s.total)}（税込）／${esc(s.planLabel || "プラン未設定")}`)}
+            ${row("宛先", s.toHtml != null ? s.toHtml : (s.to ? `<b id="qscTo">${esc(s.to)}</b>` : `<b id="qscTo" style="color:#c02828">未登録</b>`))}
+            ${row("件名", s.subjectHtml != null ? s.subjectHtml : `<span id="qscSubject">${esc(s.subject)}</span>`)}
+            ${row("添付", s.attachHtml != null ? s.attachHtml : `<span id="qscAttach">${esc(s.attachmentName)}</span>`)}
+            ${row("見積", s.estHtml != null ? s.estHtml : `${esc(s.estNo)}（第${esc(s.version)}版）／合計 ${esc(s.total)}（税込）／${esc(s.planLabel || "プラン未設定")}`)}
           </dl>
           ${s.canSend ? "" : `<p class="qsc-reason" id="qscReason" role="alert">${esc(s.reason)}</p>`}
           <button type="button" class="qsc-detail-btn" id="qscDetailBtn" aria-expanded="false" aria-controls="qscDetail" ${s.canSend ? "" : "disabled"}>詳細を見る</button>
@@ -128,7 +130,8 @@ export function confirmHtml(s, { hasFix = false } = {}) {
  * 確認の画面を出す。
  *   summary     … confirmSummary の結果
  *   loadPreview … 「詳細を見る」で呼ぶ（1回だけ。サーバーの resendQuoteMail dryRun）。{ subject, text, to, cc, attachmentName } を返す Promise
- *   onSend      … 「この内容で送る」。閉じてから呼ぶ（送る処理は呼び出し側の今のまま）
+ *                 宛先をラジオで選ぶ確認（name="qscTo"）では、選んだ宛先 { to } を渡して呼ぶ。選び直したら取り寄せ直す
+ *   onSend      … 「この内容で送る」。閉じてから呼ぶ（送る処理は呼び出し側の今のまま）。宛先をラジオで選ぶ確認では { to } を渡す
  *   onFixContact … 「連絡先を直す」。閉じてから呼ぶ。無ければ fixHref のリンクにする
  *   fixHref     … onFixContact が無いときの移動先
  *   onCancel    … やめた・Esc・外側を押したとき
@@ -167,7 +170,9 @@ export function openSendConfirm({ summary, loadPreview, onSend, onFixContact, fi
 
   $("qscCancel").addEventListener("click", cancel);
   $("qscOverlay").addEventListener("click", (e) => { if (e.target.id === "qscOverlay") cancel(); });
-  $("qscSend").addEventListener("click", () => { if (!summary.canSend) return; close(); if (onSend) onSend(); });
+  // 宛先をラジオで選ぶ確認（まとめて事業所へ送付）では、選んだアドレス。無い確認（今までの確認）では ""
+  const chosenTo = () => { const r = host.querySelector('input[name="qscTo"]:checked'); return r ? r.value : ""; };
+  $("qscSend").addEventListener("click", () => { if (!summary.canSend) return; const ctx = { to: chosenTo() }; close(); if (onSend) onSend(ctx); });
   const fix = $("qscFix");
   if (fix) fix.addEventListener("click", () => {
     close();
@@ -178,18 +183,13 @@ export function openSendConfirm({ summary, loadPreview, onSend, onFixContact, fi
   // 詳細を見る: 開くとき1回だけサーバーに下見を頼む（閉じて開き直しても取り寄せ直さない。失敗したときだけ、押し直しで取り寄せ直す）
   const detailBtn = $("qscDetailBtn"), detail = $("qscDetail");
   let loaded = false, loading = false, open = false;
-  detailBtn.addEventListener("click", async () => {
-    if (!summary.canSend) return; // 送れない（宛先なし・不正）ときは下見も頼まない
-    open = !open;
-    detail.hidden = !open;
-    detailBtn.setAttribute("aria-expanded", String(open));
-    detailBtn.textContent = open ? "詳細を閉じる" : "詳細を見る";
-    if (!open || loaded || loading) return;
+  async function loadDetail() {
+    if (loaded || loading) return;
     if (typeof loadPreview !== "function") return;
     loading = true;
     detail.innerHTML = `<p class="qsc-note" role="status">本文を読み込み中...</p>`;
     try {
-      const p = await loadPreview();
+      const p = await loadPreview({ to: chosenTo() });
       detail.innerHTML = `<dl class="qsc-dl"><dt>cc</dt><dd>${esc(p.cc || "")}</dd></dl>`
         + `<pre class="qsc-pre" id="qscBody" tabindex="0" aria-label="メール本文">${esc(p.text)}</pre>`;
       loaded = true;
@@ -200,6 +200,20 @@ export function openSendConfirm({ summary, loadPreview, onSend, onFixContact, fi
       detailBtn.setAttribute("aria-expanded", "false");
       detailBtn.textContent = "詳細を見る";
     } finally { loading = false; }
+  }
+  detailBtn.addEventListener("click", async () => {
+    if (!summary.canSend) return; // 送れない（宛先なし・不正）ときは下見も頼まない
+    open = !open;
+    detail.hidden = !open;
+    detailBtn.setAttribute("aria-expanded", String(open));
+    detailBtn.textContent = open ? "詳細を閉じる" : "詳細を見る";
+    if (open) await loadDetail();
+  });
+  // 宛先を選び直したら、取り寄せ済みの本文は古いので捨てる（開いていれば取り寄せ直す）
+  host.addEventListener("change", (e) => {
+    if (!e.target || e.target.name !== "qscTo") return;
+    loaded = false;
+    if (open && !loading) loadDetail();
   });
 
   ($("qscSend").disabled ? $("qscCancel") : $("qscSend")).focus();

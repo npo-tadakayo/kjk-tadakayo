@@ -372,3 +372,52 @@ export async function deleteGroupCreateCases() {
   for (const id of [GRPC.base.caseId, GRPC.b.caseId, GRPC.c.caseId]) await req("DELETE", `${DOCS()}/cases/${id}`).catch(() => {});
   await req("DELETE", `${DOCS()}/offices/${GRPC.noCaseOffice.id}`).catch(() => {});
 }
+
+// 合計見積書の「まとめて事業所へ送付」（2026-12-13 U9c）の確認用。法人専用の3事業所のまとめ（quoteGroupId が同じ）。
+// 宛先は2種類（0番と1番は同じアドレス）。一覧の件数などを変えないよう、seed には入れず、確かめる直前に足して直後に消す
+export const GRPS = {
+  corp: "【確認用】送付まとめ法人",
+  groupId: "ui-grps-group",
+  offices: [
+    { caseId: "ui-case-grps-0", quoteId: "ui-quote-grps-0", caseNumber: 71, office: "【確認用】送付0", email: "kyotsu@example.com" },
+    { caseId: "ui-case-grps-1", quoteId: "ui-quote-grps-1", caseNumber: 72, office: "【確認用】送付1", email: "kyotsu@example.com" },
+    { caseId: "ui-case-grps-2", quoteId: "ui-quote-grps-2", caseNumber: 73, office: "【確認用】送付2", email: "betsu@example.com" },
+  ],
+};
+export async function putGroupSendCases() {
+  assertLocal();
+  const now = new Date();
+  for (const [i, c] of GRPS.offices.entries()) {
+    await req("PATCH", `${DOCS()}/cases/${c.caseId}`, { fields: fields({
+      caseNumber: c.caseNumber, officeId: `office-${c.caseId}`, officeName: c.office, corpName: GRPS.corp,
+      contactName: "テスト 担当", contactEmail: c.email, contactPhone: "050-0000-0000",
+      source: "manual", status: 3, assignedUserId: USERS.staff.email, assignedUserName: USERS.staff.name,
+      referralSource: null, receivedAt: now, updatedAt: now, cardReaders: [], serviceType: "訪問介護",
+      latestQuoteId: c.quoteId, quoteGroupId: GRPS.groupId,
+    }) });
+    await req("PATCH", `${DOCS()}/quotes/${c.quoteId}`, { fields: fields({
+      caseId: c.caseId, officeId: `office-${c.caseId}`, caseNumber: c.caseNumber, estNo: `EST-UI-${c.caseNumber}`, version: 1, status: "issued",
+      plan: "houmon", planLabel: "訪問・通所・短期滞在系", items: [], amounts: { totalIncl: 64000 + i * 1000, selfPay: 0, grantAmt: 64000 + i * 1000 },
+      contactEmail: c.email, corpName: GRPS.corp, officeName: c.office, contactName: "テスト 担当",
+      pdfPath: null, pdfUrl: null, mailedAt: null, createdAt: now, validUntil: new Date(Date.now() + 30 * 86400000), accessToken: "0".repeat(32),
+      groupId: GRPS.groupId, groupIndex: i, groupSize: 3,
+    }) });
+  }
+}
+// 書かれたかの確かめ: 各見積もりの mailedAt（送っていなければ null）と、対応記録の件数
+export async function readGroupSendState() {
+  assertLocal();
+  const out = [];
+  for (const c of GRPS.offices) {
+    const q = (await (await req("GET", `${DOCS()}/quotes/${c.quoteId}`)).json()).fields || {};
+    out.push({ mailedAt: q.mailedAt?.timestampValue || null, pdfPath: q.pdfPath?.stringValue || null });
+  }
+  return out;
+}
+export async function deleteGroupSendCases() {
+  assertLocal();
+  for (const c of GRPS.offices) {
+    await req("DELETE", `${DOCS()}/quotes/${c.quoteId}`).catch(() => {});
+    await req("DELETE", `${DOCS()}/cases/${c.caseId}`).catch(() => {});
+  }
+}

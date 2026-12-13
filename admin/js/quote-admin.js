@@ -26,7 +26,7 @@ import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 C
 import { confirmSummary, openSendConfirm } from "./quote-send-confirm.js"; // 送る前の確認画面（2026-12-13 U8・見積書の画面と共通）
 // 1件ずつ作った見積もりを「まとめ見積もり」に入れる・外す（2026-12-13 U9a）。判定は quote-group-join-rules.js（サーバーも同じ）
 import { judgeQuoteState, judgeCreateState, canLeaveState, groupOf } from "./quote-group-join-rules.js";
-import { hasSameCorpCases, openJoinModal, openLeaveConfirm, JOIN_BUTTON_LABEL, LEAVE_BUTTON_LABEL } from "./quote-group-join-ui.js";
+import { hasSameCorpCases, loadGroupMates, openJoinModal, openLeaveConfirm, JOIN_BUTTON_LABEL, LEAVE_BUTTON_LABEL } from "./quote-group-join-ui.js";
 // 同じ法人の事業所の見積もりをまとめて作る（2026-12-13 U9b）。ステップ形式の画面。サーバーは staffCreateQuoteGroup
 import { openCreateModal } from "./quote-group-create-ui.js";
 import { CREATE_BUTTON_LABEL, PLAN_MAX, qtyOptions } from "./quote-group-create-model.js"; // 台数の選択肢・プランの最大台数は「まとめて作る」と同じ部品（1か所）
@@ -339,9 +339,19 @@ async function refreshGroupJoinSlot() {
   const base = joinBaseEntry();
   const g = groupOf(base);
   let html = "";
-  if (quotes.length && !g.conflict && canLeaveState(base).ok && g.id) {
-    html += `<button class="btn btn-secondary" id="groupLeaveBtn" data-viewer-lock type="button" data-tip="この事業所をまとめ見積もりから外します。見積もりの版・金額は変わらず、メールも送りません。">
-      <i class="ti ti-unlink" aria-hidden="true"></i> ${esc(LEAVE_BUTTON_LABEL)}</button>`;
+  if (quotes.length && !g.conflict && g.id && canLeaveState(base).ok) {
+    // まとめのどこかに申し込み済みの事業所があれば外せない（押せない状態で理由を出す）。読めなければ押せる状態にして、サーバーが最終判断する
+    let mates = [];
+    try { mates = await loadGroupMates(ctx.db, base); } catch (e) { console.warn("group leave: mates load failed", e.message); }
+    const lv = canLeaveState(base, mates);
+    if (lv.ok) {
+      html += `<button class="btn btn-secondary" id="groupLeaveBtn" data-viewer-lock type="button" data-tip="この事業所をまとめ見積もりから外します。見積もりの版・金額は変わらず、メールも送りません。">
+        <i class="ti ti-unlink" aria-hidden="true"></i> ${esc(LEAVE_BUTTON_LABEL)}</button>`;
+    } else {
+      html += `<button class="btn btn-secondary" id="groupLeaveBtn" data-viewer-lock type="button" disabled aria-describedby="groupLeaveWhy" data-tip="${esc(lv.reason)}">
+        <i class="ti ti-unlink" aria-hidden="true"></i> ${esc(LEAVE_BUTTON_LABEL)}</button>
+        <span id="groupLeaveWhy" style="font-size:12px;color:#7d715b">${esc(lv.reason)}</span>`;
+    }
   }
   const sameCorp = !g.conflict && (await hasSameCorpCases(ctx.db, base)); // 同じ法人の他の案件があるか（読んだ結果は60秒だけ覚えている）
   // 「まとめて見積もる」は、新しい見積もりを作れる案件（申し込み済みの版が無い）なら、見積もりがまだ無くても出す

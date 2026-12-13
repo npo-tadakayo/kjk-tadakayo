@@ -44,6 +44,9 @@ const loadOrderShip = () => (_os ||= import("./order-ship-rules.mjs"));
 // 1件ずつ作った見積もりを「まとめ見積もり」に入れる・外すときの判定（純粋 ESM・正本 admin/js/quote-group-join-rules.js のコピー・2026-12-13 U9a）
 let _qgj;
 const loadQuoteGroupJoin = () => (_qgj ||= import("./quote-group-join-rules.mjs"));
+// 合計見積書から「まとめて事業所へ送付」するときの判定（純粋 ESM・正本 admin/js/quote-group-send-rules.js のコピー・2026-12-13 U9c）
+let _qgs;
+const loadQuoteGroupSend = () => (_qgs ||= import("./quote-group-send-rules.mjs"));
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -1117,6 +1120,31 @@ function quoteMailText(q, { resend = false, orderUrl = "" } = {}) {
       `NPO法人タダカヨ 介護情報基盤伴走支援事業\nkjk-staff@tadakayo.jp`,
   };
 }
+// 複数事業所の見積書を1通で送る本文・件名の正本（公開の見積もりページ sendQuotePdf の body.pdfs 経路と、職員の「まとめて事業所へ送付」staffSendQuoteGroupMail が使う・2026-12-13 U9c）。
+// quotes … この通に付ける見積もり（Firestore のデータ + id）。allQuotes … まとまり全体（無ければ quotes と同じ）。合計・発注のアドレスの事業所数はこちらで数える
+// opts を省いたとき（公開の経路）は、これまでの文面と一字一句同じ。
+//   resend … 【再送】を頭に ／ part・parts … 2通以上に分けるとき件名の終わりに（1/2）と本文に案内 ／ withTotalPdf … 合計見積書PDFも付けるとき本文に一文
+async function quoteGroupMailText(quotes, { orderUrl = "", until = "", allQuotes = null, resend = false, part = 1, parts = 1, withTotalPdf = false } = {}) {
+  const R = await loadQuoteGroupSend();
+  const all = allQuotes && allQuotes.length ? allQuotes : quotes;
+  const first = quotes[0];
+  const lines = quotes.map((q) =>
+    `・${q.estNo}（${QuoteGuard.oneLine(q.officeName, 100)}） 合計 ${yen(q.amounts?.totalIncl)}／自己負担 ${yen(q.amounts?.selfPay)}`).join("\n");
+  const grandTotal = all.reduce((a, q) => a + (Number(q.amounts?.totalIncl) || 0), 0);
+  const corp = QuoteGuard.oneLine(first.corpName, 100);
+  const cname = QuoteGuard.oneLine(first.contactName, 60);
+  const subject = R.groupMailSubject({ count: quotes.length, part, parts, resend });
+  let head = `NPO法人タダカヨです。介護情報基盤伴走支援のお見積書をPDFで添付しました。\n`;
+  if (withTotalPdf) head += `法人全体の合計見積書（${all.length}事業所分）もあわせて添付しています。\n`;
+  if (parts > 1) head += `事業所が多いため、${parts}通に分けてお送りしています（このメールは${part}通目です）。\n`;
+  const body =
+    `${corp} 御中\n${cname ? cname + " 様" : "ご担当者様"}\n\n` +
+    head + `\n` +
+    `${lines}\n\n法人合計（税込）: ${yen(grandTotal)}${all.length !== quotes.length ? `（全${all.length}事業所）` : ""}\n\n` +
+    OrderLink.quoteMailOrderGuide({ url: orderUrl, until, count: all.length }) +
+    `NPO法人タダカヨ 介護情報基盤伴走支援事業\nkjk-staff@tadakayo.jp`;
+  return { subject, body };
+}
 // 職員の送付（saveQuotePdf＝初回・resendQuoteMail＝再送）で実際に送る「宛先・cc・件名・本文・添付名」を作る正本（2026-12-13 U8）。
 // 実際の送信と、画面の確認「詳細を見る」（resendQuoteMail の dryRun）が必ず同じ道を通るよう、ここ1か所で作る（読むだけ・書き込みなし）。
 //   flow "resend" … 再送。宛先は toOverride（案件のいまのメール）→見積もりの contactEmail。送付済み（mailedAt あり）なら件名の頭に【再送】
@@ -1282,20 +1310,10 @@ exports.sendQuotePdf = onRequest(
         }
         if (wantsMail && to && slot && slot.ok) {
           try {
-            const lines = saves.map(({ q }) =>
-              `・${q.estNo}（${QuoteGuard.oneLine(q.officeName, 100)}） 合計 ${yen(q.amounts?.totalIncl)}／自己負担 ${yen(q.amounts?.selfPay)}`).join("\n");
-            const grandTotal = saves.reduce((a, { q }) => a + (Number(q.amounts?.totalIncl) || 0), 0);
-            const corp = QuoteGuard.oneLine(first.corpName, 100);
-            const cname = QuoteGuard.oneLine(first.contactName, 60);
-            const subject = `【NPO法人タダカヨ】お見積書（${saves.length}事業所分）をお送りします`;
             // スイッチがオンで全事業所が同意できる見積もりなら、まとめて発注できるアドレスを載せる（2026-12-04。オフは今の文面のまま）
             const link = await quoteOrderLinkForMail(saves.map(({ q }) => q));
-            const body =
-              `${corp} 御中\n${cname ? cname + " 様" : "ご担当者様"}\n\n` +
-              `NPO法人タダカヨです。介護情報基盤伴走支援のお見積書をPDFで添付しました。\n\n` +
-              `${lines}\n\n法人合計（税込）: ${yen(grandTotal)}\n\n` +
-              OrderLink.quoteMailOrderGuide({ url: link.url, until: link.until, count: saves.length }) +
-              `NPO法人タダカヨ 介護情報基盤伴走支援事業\nkjk-staff@tadakayo.jp`;
+            // 件名・本文は職員の「まとめて事業所へ送付」と同じ組み立て（quoteGroupMailText・2026-12-13 U9c。ここは追加の指定なし＝これまでの文面のまま）
+            const { subject, body } = await quoteGroupMailText(saves.map(({ q }) => q), { orderUrl: link.url, until: link.until });
             const attachments = saves.map(({ q, pdfBase64 }) => ({ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: pdfBase64 }));
             const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject, body, attachments });
             mailed = true;
@@ -2767,6 +2785,112 @@ exports.resendQuoteMail = onCall(
   }
 );
 
+// ===== 合計見積書の画面から、まとめて事業所へ送付（2026-12-13 画面の改良 第4弾 U9c・次田さん決定 第4弾 決定3）=====
+// 法人の窓口へ1通: 各事業所の最新の見積書PDF（1通10事業所まで）＋合計見積書PDF。11事業所以上は事業所を分けて2通以上（画面が通ごとに呼ぶ）。
+// PDF は画面（quote-group-print.html）が html2pdf で作って base64 で渡す（見積書1件の saveQuotePdf と同じ作り方）。
+// 入力: { groupId, to, pdfs:[{ quoteId, pdfBase64 }], groupPdfBase64, part, parts, dryRun }
+//   dryRun: true … 送らずに { to, cc, subject, text, attachmentNames } だけ返す（PDF は無くてもよい）。見積もり・対応記録・案件は書かない。
+//     この関数には1日の送信数の上限は無い（上限は公開の入口 sendQuotePdf だけ・resendQuoteMail と同じ）ので、数えない。
+// サーバーは画面の判定を信用せず、まとめを読み直して確かめる（判定は quote-group-send-rules.js）:
+//   ・渡された見積書が、いまのまとめの事業所の「最新の・発行中の版」であること ・宛先がまとめの事業所の連絡先のメールのどれかであること ・1通10事業所まで
+//   ・PDF は公開の経路と同じ検査（本物の PDF か・1通の大きさ・合計 10MB 以下）
+// 送ったあとの記録: 付けた各見積もりに pdfPath・pdfUrl・mailedAt・mailedTo、各案件に対応記録（gmail_sent）1件。
+// 【再送】: この通に付けた見積書がすべて送付済みのときだけ（1つでも未送付があれば付けない）。
+exports.staffSendQuoteGroupMail = onCall(
+  { region: "asia-northeast1", timeoutSeconds: 180, memory: "1GiB", serviceAccount: SA_MAIL },
+  async (request) => {
+    await requireStaff(request, { allow: "editor" }); // 登録・有効・ロール＋練習生の拒否を1か所で
+    const email = request.auth?.token?.email || "";
+    if (!email.endsWith("@tadakayo.jp")) throw new HttpsError("permission-denied", "このアプリの利用権限がありません");
+    const { groupId, to: toIn, pdfs, groupPdfBase64, dryRun } = request.data || {};
+    const part = request.data?.part == null ? 1 : Number(request.data.part);
+    const parts = request.data?.parts == null ? 1 : Number(request.data.parts);
+    if (!groupId || typeof groupId !== "string") throw new HttpsError("invalid-argument", "groupId は必須です");
+    if (!Array.isArray(pdfs) || !pdfs.length) throw new HttpsError("invalid-argument", "送る見積書を指定してください");
+    if (!Number.isInteger(part) || !Number.isInteger(parts) || part < 1 || parts < 1 || part > parts || parts > 20) throw new HttpsError("invalid-argument", "part・parts が不正です");
+    if (pdfs.some((p) => !p || typeof p !== "object" || !p.quoteId || typeof p.quoteId !== "string")) throw new HttpsError("invalid-argument", "pdfs の quoteId が不正です");
+    const R = await loadQuoteGroupSend();
+    const J = await loadQuoteGroupJoin();
+    const isDry = dryRun === true;
+
+    // --- PDF の検査（見積もりを読む前に。公開の経路と同じ検査・大きさ）---
+    let checkedPdfs = [], checkedTotal = null;
+    if (!isDry) {
+      if (pdfs.some((p) => typeof p.pdfBase64 !== "string") || typeof groupPdfBase64 !== "string") throw new HttpsError("invalid-argument", "各事業所の見積書と合計見積書のPDFが必要です");
+      if (pdfs.length > R.MAX_OFFICES_PER_MAIL) throw new HttpsError("invalid-argument", R.REASONS.too_many);
+      const totalLen = pdfs.reduce((a, p) => a + p.pdfBase64.length, groupPdfBase64.length);
+      if (totalLen > 13_400_000) throw new HttpsError("invalid-argument", "PDFが大きすぎます（合計10MB以下）");
+      for (const p of pdfs) {
+        const c = QuoteGuard.checkQuotePdf(p.pdfBase64);
+        if (!c.ok) throw new HttpsError("invalid-argument", c.message);
+        checkedPdfs.push(c.base64);
+      }
+      const ct = QuoteGuard.checkQuotePdf(groupPdfBase64);
+      if (!ct.ok) throw new HttpsError("invalid-argument", ct.message);
+      checkedTotal = ct.base64;
+    }
+
+    // --- まとめを読み直す（いまの事業所と、それぞれの最新の見積もり）---
+    const readNow = { get: (ref) => ref.get() }; // loadGroupMembers は tx.get だけを使うので、トランザクション無しの読み取りを渡す
+    const entries = await loadGroupMembers(readNow, J, groupId, "");
+    if (!entries.length) throw new HttpsError("not-found", "まとめ見積もりが見つかりません");
+    const caseDocs = await Promise.all(entries.map((e) => db.collection("cases").doc(e.caseId).get()));
+    const members = entries.map((e, i) => {
+      const latest = J.pickLatest(e);
+      const k = caseDocs[i].exists ? caseDocs[i].data() : {};
+      return { caseId: e.caseId, officeName: e.officeName, groupIndex: latest ? latest.groupIndex : null,
+        contactEmail: k.contactEmail || "", quote: latest ? { ...latest, id: latest.id } : null };
+    });
+    const chk = R.checkSendRequest({ members, quoteIds: pdfs.map((p) => p.quoteId), to: toIn, norm: normalizeEmail });
+    if (!chk.ok) throw new HttpsError(chk.code === "bad_recipient" ? "invalid-argument" : "failed-precondition", chk.reason);
+    const to = QuoteGuard.quoteMailRecipient(chk.to);
+    if (!to) throw new HttpsError("invalid-argument", R.REASONS.bad_recipient);
+    const included = chk.offices.map((o) => ({ id: o.quote.id, ...o.quote }));
+    // 発注のアドレスと合計は、まとめ全体（承諾書は全事業所を1件に焼き込むため）。groupIndex の順
+    const allQuotes = members.filter((m) => m.quote).sort((a, b) => (a.groupIndex ?? 9999) - (b.groupIndex ?? 9999)).map((m) => ({ id: m.quote.id, ...m.quote }));
+    const link = await quoteOrderLinkForMail(allQuotes);
+    const resend = R.isResendMail(included);
+    const m = await quoteGroupMailText(included, { orderUrl: link.url, until: link.until, allQuotes, resend, part, parts, withTotalPdf: true });
+    const attachmentNames = [...included.map((q) => `${q.estNo}.pdf`), `${allQuotes[0].estNo}-total.pdf`];
+    if (isDry) {
+      return { dryRun: true, to, cc: GMAIL_SENDER, subject: m.subject, text: m.body, attachmentNames, part, parts, alreadyMailed: resend };
+    }
+
+    // --- 送る（各事業所のPDFを保存 → 1通で送る → 記録）---
+    const saves = [];
+    for (let i = 0; i < included.length; i++) {
+      const q = included[i];
+      const saved = await storeQuotePdfFile(q.caseId, `${q.estNo}-v${q.version}.pdf`, checkedPdfs[i]);
+      saves.push({ q, saved, pdfBase64: checkedPdfs[i] });
+    }
+    const quoteRefOf = (q) => db.collection("quotes").doc(q.id);
+    let sent;
+    try {
+      const attachments = [
+        ...saves.map(({ q, pdfBase64 }) => ({ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: pdfBase64 })),
+        { filename: attachmentNames[attachmentNames.length - 1], mimeType: "application/pdf", contentBase64: checkedTotal },
+      ];
+      sent = await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body, attachments });
+    } catch (e) {
+      console.error("staffSendQuoteGroupMail error:", e);
+      for (const { q, saved } of saves) await quoteRefOf(q).update({ pdfPath: saved.path, pdfUrl: saved.url, mailError: e.message });
+      throw new HttpsError("internal", `送信処理に失敗しました: ${e.message}`);
+    }
+    const now = admin.firestore.FieldValue.serverTimestamp();
+    for (const { q, saved } of saves) {
+      await quoteRefOf(q).update({ pdfPath: saved.path, pdfUrl: saved.url, mailedAt: now, mailedTo: to, mailError: null });
+      await db.collection("activities").add({
+        caseId: q.caseId, type: "gmail_sent", occurredAt: now, userId: request.auth.uid, userName: sent.sender,
+        subject: `メール送信: ${m.subject}`,
+        body: `宛先: ${to}（見積書PDF・合計見積書PDF添付・スタッフ送付・まとめて${saves.length}事業所分${parts > 1 ? `・${part}/${parts}通目` : ""}）`,
+        attachmentUrls: [saved.url],
+      });
+      await db.collection("cases").doc(q.caseId).update({ updatedAt: now });
+    }
+    return { ok: true, id: sent.id, to, subject: m.subject, count: saves.length, part, parts };
+  }
+);
+
 // ===== スタッフが作る見積もりの共通部分（staffCreateQuote・staffCreateQuoteGroup・2026-12-13 U9b で切り出し）=====
 // 1件ぶんの「入力の検証→金額→明細」と「版・案件・対応記録の中身」をここ1か所で作る。
 // 1件ずつ作る道とまとめて作る道で、金額・項目がずれないようにするため。どちらも書く処理（batch / transaction）は呼び出し側が持つ。
@@ -2881,6 +3005,8 @@ exports.staffCreateQuote = onCall(
     const office = await readOfficeOf(kase, (ref) => ref.get());
     const estNo = latest?.estNo || await getNextQuoteNumber();
     // まとめ見積もりの一員なら、新しい版もそのまとめに残す（承諾書の判定は見積もりの groupId を見る・2026-12-13 U9b）
+    // 注: ここは案件・見積もりをトランザクション外で読むので、同時に staffJoinQuoteGroup が走ると、入れた直後の印を取りこぼしうる。
+    // 職員の同時操作でしか起きず、起きても「印が欠けている」状態（入れ直せる）になるだけなので、このままにしている（2026-12-13 レビュー7）。
     const group = (await loadQuoteGroupJoin()).carryGroupFields(kase.quoteGroupId, latest);
     const now = admin.firestore.FieldValue.serverTimestamp();
     const sq = composeStaffQuote({ kase, office, siblings, built, note, email, uid: request.auth.uid, estNo, now, group });
@@ -3019,7 +3145,8 @@ exports.staffJoinQuoteGroup = onCall(
       // --- 計画 ---
       const groupId = baseG.id || newToken();
       const byId = new Map([[base.caseId, base], ...mates.map((m) => [m.caseId, m]), ...cands.map((c) => [c.caseId, c])]);
-      const existingRows = [base, ...mates].map((e) => memberPlanRow(R, e)).filter(Boolean);
+      // 印が欠けている事業所（案件だけ quoteGroupId がある）は、選ばれたときだけ入れ直す（選ばれなければ触らない）
+      const existingRows = [base, ...mates.filter((m) => R.isStamped(m, groupId))].map((e) => memberPlanRow(R, e)).filter(Boolean);
       const joinerRows = chk.joinIds.map((id) => memberPlanRow(R, byId.get(id)));
       const plan = R.planGroupAssignment(existingRows, joinerRows);
       const newlyJoined = [...(baseG.id ? [] : [base.caseId]), ...chk.joinIds];
@@ -3067,10 +3194,13 @@ exports.staffLeaveQuoteGroup = onCall(
       if (!self) throw new HttpsError("not-found", "案件が見つかりません");
       const g = R.groupOf(self);
       if (!g.id) throw new HttpsError("failed-precondition", "この案件はまとめに入っていません");
-      const st = R.canLeaveState(self);
-      if (!st.ok) throw new HttpsError("failed-precondition", st.reason);
       const mates = await loadGroupMembers(tx, R, g.id, caseId);
-      const rows = [self, ...mates].map((e) => memberPlanRow(R, e)).filter(Boolean);
+      // 自分が申し込み済み、またはまとめのどこかに申し込み済みの事業所がある間は外せない（承諾書にまとめのIDが残っているため）
+      const st = R.canLeaveState(self, mates);
+      if (!st.ok) throw new HttpsError("failed-precondition", st.reason);
+      // 印が欠けている事業所（案件だけ quoteGroupId がある）は、まとめの人数に数えない
+      const stamped = mates.filter((m) => R.isStamped(m, g.id));
+      const rows = [self, ...stamped].map((e) => memberPlanRow(R, e)).filter(Boolean);
       const plan = R.planLeave(rows, caseId);
       if (!plan.ok) throw new HttpsError("failed-precondition", plan.message);
       const del = admin.firestore.FieldValue.delete();
@@ -3100,6 +3230,8 @@ exports.staffLeaveQuoteGroup = onCall(
             attachmentUrls: [],
           });
         }
+        // 印が欠けていた事業所も、案件の quoteGroupId を消す（なくなったまとめを指したままにしない）
+        for (const m of mates) if (!stamped.includes(m) && m.quoteGroupId === g.id) tx.update(db.collection("cases").doc(m.caseId), { quoteGroupId: del });
       } else {
         for (const r of plan.remaining) tx.update(db.collection("quotes").doc(r.quoteId), { groupIndex: r.groupIndex, groupSize: r.groupSize });
       }
@@ -3171,7 +3303,8 @@ exports.staffCreateQuoteGroup = onCall(
       // --- 計画（まとめのID・並び・見積番号）---
       const groupId = baseG.id || newToken();
       const rowOf = (e) => { const l = R.pickLatest(e); return l ? { caseId: e.caseId, quoteId: l.id, groupIndex: l.groupIndex } : null; };
-      const existing = baseG.id ? [base, ...mates].map(rowOf).filter(Boolean) : [];
+      // 印が欠けている事業所は「いまの並び」に入れず、今回選ばれたときだけ新しい版でまとめに入れ直す
+      const existing = baseG.id ? [base, ...mates].filter((e) => R.isStamped(e, baseG.id)).map(rowOf).filter(Boolean) : [];
       const plan = R.planCreateAssignment(existing, ids);
       const planOf = new Map(plan.map((p) => [p.caseId, p]));
       let counter = counterSnap.exists ? Number(counterSnap.data().value) || 0 : 0;
@@ -3205,6 +3338,7 @@ exports.staffCreateQuoteGroup = onCall(
         if (ids.includes(m.caseId)) continue;
         const l = R.pickLatest(m), p = planOf.get(m.caseId);
         if (!l || !p) continue;
+        if (l.groupId !== groupId || l.status === "accepted") continue; // 印が欠けている事業所・申し込み済みの版には書かない
         tx.update(db.collection("quotes").doc(l.id), { groupId, groupIndex: p.groupIndex, groupSize: p.groupSize });
         if (m.quoteGroupId !== groupId) tx.update(db.collection("cases").doc(m.caseId), { quoteGroupId: groupId });
       }

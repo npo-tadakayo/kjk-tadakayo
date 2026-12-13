@@ -166,8 +166,43 @@ r = await leave("w-a");
 check("入っていない案件は外せない", !r.ok && /まとめに入っていません/.test(r.msg), JSON.stringify(r));
 r = await leave("x-b");
 check("申し込み済みの案件は外せない", !r.ok && /申し込み済み/.test(r.msg), JSON.stringify(r));
+r = await leave("x-a");
+check("まとめに申し込み済みの事業所がある間は、発行中の事業所も外せない（group_accepted の文言）", !r.ok && r.code === "failed-precondition" && r.msg === "このまとめには申し込み済みの事業所があるため、外せません。", JSON.stringify(r));
+check("外せなかったので、x-a・x-b の印は何も変わらない（申し込み済みの見積もりの index・size も同じ）", (await get(cd("x-a"))).quoteGroupId === "X1" && (await get(cd("x-b"))).quoteGroupId === "X1"
+  && (await get(qd("q-x-a"))).groupId === "X1" && (await get(qd("q-x-b"))).groupId === "X1" && (await get(qd("q-x-b"))).groupIndex === 1 && (await get(qd("q-x-b"))).groupSize === 2);
+// 3事業所のまとめで、1件が申し込み済み → 残り2件を順に外そうとしても外せず、まとめは解散しない
+await seedCase("y-a", {}, { groupId: "Y1", groupIndex: 0, groupSize: 3, status: "accepted" }); await cd("y-a").update({ quoteGroupId: "Y1" });
+await seedCase("y-b", {}, { groupId: "Y1", groupIndex: 1, groupSize: 3 }); await cd("y-b").update({ quoteGroupId: "Y1" });
+await seedCase("y-c", {}, { groupId: "Y1", groupIndex: 2, groupSize: 3 }); await cd("y-c").update({ quoteGroupId: "Y1" });
+const rb = await leave("y-b"), rc = await leave("y-c");
+check("申し込み済みが1件あれば、残りを外してまとめを解散させることもできない", !rb.ok && !rc.ok && /申し込み済みの事業所/.test(rb.msg + rc.msg)
+  && (await get(qd("q-y-a"))).groupId === "Y1" && (await get(qd("q-y-a"))).groupIndex === 0 && (await get(qd("q-y-a"))).groupSize === 3 && (await get(cd("y-a"))).quoteGroupId === "Y1");
+r = await join("y-b", ["y-c"]);
+check("申し込み済みのあるまとめには追加もできない（申し込み済みの版の index・size は書き換えない）", !r.ok && /申し込み済みの事業所/.test(r.msg) && (await get(qd("q-y-a"))).groupSize === 3);
 r = await leave("nonexistent");
 check("案件が無ければ not-found", !r.ok && r.code === "not-found");
+
+// ---------- D2 ----------
+section("D2. 印が欠けた案件（案件の quoteGroupId だけある）を、入れ直す・外すときに数えない");
+await seedCase("z-a", {}, { groupId: "Z1", groupIndex: 0, groupSize: 2 }); await cd("z-a").update({ quoteGroupId: "Z1" });
+await seedCase("z-b", {}, { groupId: "Z1", groupIndex: 1, groupSize: 2 }); await cd("z-b").update({ quoteGroupId: "Z1" });
+await seedCase("z-s", { quoteGroupId: "Z1" });                    // 最新の見積もりに groupId が無い（古い改版が落とした）
+await seedCase("z-x", { quoteGroupId: "Z1" }, { validUntil: PAST }); // 同じく欠けていて、さらに期限切れ
+r = await join("z-a", ["z-s"]);
+check("欠けた案件を選べば入れ直せる（Z1 のまま・size 3・印が書かれる）", r.ok && r.r.groupId === "Z1" && r.r.size === 3 && r.r.joined.join() === "z-s", JSON.stringify(r));
+const zs = await get(qd("q-z-s"));
+check("入れ直した案件の見積もりに groupId・index・size が入る（版・金額は同じ）", zs.groupId === "Z1" && zs.groupSize === 3 && zs.groupIndex === 2 && zs.version === 1 && zs.amounts.totalIncl === 64000, JSON.stringify(zs));
+r = await join("z-a", ["z-x"]);
+check("欠けていて期限切れの案件は入れ直せない（理由つき・何も書かない）", !r.ok && /有効期限/.test(r.msg) && (await get(qd("q-z-x"))).groupId === undefined);
+// 欠けた案件を選ばない外す・入れるは、その案件に触れない
+await seedCase("z-t", { quoteGroupId: "Z2" }); await seedCase("z-u", {}, { groupId: "Z2", groupIndex: 0, groupSize: 2 }); await cd("z-u").update({ quoteGroupId: "Z2" });
+await seedCase("z-v", {}, { groupId: "Z2", groupIndex: 1, groupSize: 2 }); await cd("z-v").update({ quoteGroupId: "Z2" });
+await seedCase("z-w");
+r = await join("z-u", ["z-w"]);
+check("欠けた案件（z-t）を選ばなければ、その案件の見積もりには書かない（Z2・size 3）", r.ok && r.r.size === 3 && (await get(qd("q-z-t"))).groupId === undefined, JSON.stringify(r));
+r = await leave("z-w");
+r = await leave("z-v");
+check("外すと印のある事業所だけで数え、1事業所になればまとめを解散・欠けた案件の quoteGroupId も消す", r.ok && r.r.dissolved === true && (await get(cd("z-t"))).quoteGroupId === undefined && (await get(cd("z-u"))).quoteGroupId === undefined, JSON.stringify(r));
 
 // ---------- E ----------
 section("E. 権限");

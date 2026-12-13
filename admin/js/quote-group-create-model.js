@@ -11,6 +11,7 @@ import { MAX_GROUP_SIZE, groupSizeAfterCreate, pickLatest } from "./quote-group-
 export const CREATE_BUTTON_LABEL = "同じ法人の事業所をまとめて見積もる";
 // まとめに入れる（U9a）の警告と同じ文（1か所で持つ）
 export const GROUP_WARNING = "まとめると、申し込みは全事業所で1件の承諾書になります。どれか1件でも承諾書が通らないと、どの事業所も受注確定になりません。";
+export const CORP_NAME_HINT = "法人名の書き方が違う案件は出ないことがあります（全角・半角など）。"; // 同じ法人を探すのは法人名の完全一致（そのままと、全角半角をそろえた形）のため。まとめに入れる（U9a）の画面も同じ文
 export const CREATE_NOMAIL = "作るだけで、メールは送りません。送るのは合計見積書の画面からです。";
 export const CREATE_SCOPE_HINT = "この画面では、カードリーダーは事業所が購入（0台）・伴走支援費なしの見積もりは作れません。必要な事業所は、選ばずに、その案件の「見積もりを作る」から1件ずつ作ってください。";
 export const NEW_CASE_NOTE = "先に新規案件登録をしてください";
@@ -179,6 +180,7 @@ export function step2Html({ rows, missing, checked, baseReason }) {
   return `
     ${baseReason ? `<p class="qgj-err" role="alert">${esc(baseReason)}</p>` : ""}
     <p class="qgj-note">いっしょに見積もる事業所を選んでください（全部で${MAX_GROUP_SIZE}事業所まで）。新しい見積もりを作れるのは、申し込み済みでない案件だけです。</p>
+    <p class="qgj-note">${esc(CORP_NAME_HINT)}</p>
     <ul class="qgj-list" id="qgcList">${list}${miss}</ul>
     <p class="qgj-note" id="qgcCount" aria-live="polite"></p>`;
 }
