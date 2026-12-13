@@ -420,7 +420,7 @@ async function runRole(browser, roleKey) {
       const del = page.locator("#deleteBtn");
       if (role === "admin") await del.waitFor({ state: "visible", timeout: WAIT });
       else {
-        await page.getByRole("button", { name: "担当営業を選ぶ" }).waitFor({ state: "visible", timeout: WAIT }); // 画面の描画が済んだ目印
+        await page.getByRole("button", { name: "状態を選ぶ" }).waitFor({ state: "visible", timeout: WAIT }); // 画面の描画が済んだ目印
         assert(!(await del.isVisible()), "出ている");
       }
     });
@@ -440,15 +440,46 @@ async function runRole(browser, roleKey) {
       await page.waitForFunction((want) => document.getElementById("statusSelect")?.value === want, String(CASES.A.status), { timeout: WAIT });
     });
 
+    // ===== 段階バー・確かめること・次にやること（2026-12-13 U4b）。案件 A は状態3（受注確定）・担当あり＝発注の区切りが全部済 =====
+    await check(role, "案件詳細", "段階バー: 5つの大きな見出しが帯の上に出て、いまの段階が1つだけ強調される", async () => {
+      await page.locator("#caseProgress .cp-phases .cp-phase").first().waitFor({ state: "visible", timeout: WAIT });
+      const names = (await page.locator("#caseProgress .cp-phase .cp-phase-name").allInnerTexts()).map((x) => x.trim());
+      assert(names.join("/") === "受付・受注/準備/伴走支援/申請・採択/完了・フォロー", names.join("/"));
+      assert((await page.locator("#caseProgress .cp-phase-current").count()) === 1, "いまの見出しが1つでない");
+      assert((await page.locator("#caseProgress .cp-phase-current .cp-phase-name").innerText()).trim() === "受付・受注", "状態3は受付・受注");
+    });
+    await check(role, "案件詳細", "確かめること: いまの区切り（発注）の項目が済（✓）で並ぶ", async () => {
+      await page.locator("#caseProgress .cp-checks").waitFor({ state: "visible", timeout: WAIT });
+      const t = (await page.locator("#caseProgress .cp-checks").innerText());
+      assert(t.includes("発注") && t.includes("受注確定にした") && t.includes("担当営業が決まっている"), t);
+      assert((await page.locator("#caseProgress .cp-check-done").count()) >= 2, "済の項目が2つ未満");
+      assert((await page.locator("#caseProgress .cp-checks .visually-hidden").first().innerText()).includes("済"), "読み上げ用の「済」が無い");
+    });
+    await check(role, "案件詳細", "次にやること: 文とボタンが出る（全部済なら状態を進める案内）。ラベルは「次にやること」", async () => {
+      await waitText(page, "#nextStep", ["次にやること", "状態を『担当営業決定』に進めます"]);
+      assert(!(await page.locator("#nextStep").innerText()).includes("次の一手"), "旧ラベルが残っている");
+      await page.locator("#nextStepBtn").waitFor({ state: "visible", timeout: WAIT });
+    });
+    if (role !== "viewer") {
+      await check(role, "案件詳細", "次にやることのボタン: 押すと状態の選択欄へ移る（状態は変わらない）", async () => {
+        await page.locator("#nextStepBtn").click({ timeout: WAIT });
+        await page.waitForFunction(() => document.activeElement && document.activeElement.id === "statusSelect", null, { timeout: WAIT });
+        assert((await page.locator("#statusSelect").inputValue()) === String(CASES.A.status), "状態が変わった");
+      });
+    } else {
+      await check(role, "案件詳細", "次にやることのボタン: 行き先が入力欄（状態の選択欄）なので閲覧のみは押せない", () => waitDisabled(page.locator("#nextStepBtn")));
+    }
+
     // ===== 編集の欄・書き込みのボタン（2026-12-12 2-1c・ズレ一覧 R5） =====
     // 案件 A は訪問予定日がある＝画面のコードが訪問の時刻・形式の欄を「使える」に戻す（閲覧のみは止め直されること）
     const DETAIL_SELECTS = "#statusSelect, #assigneeSelect, #visitFormatSelect, #referralSelect, #serviceTypeSelect, #activityType, #bankType, #subsidyStatus";
     const DETAIL_TEXTS = "#visitDateInput, #visitTimeFromInput, #visitTimeToInput, #activitySubject, #activityBody, #bankName, #accountNumber, #grantAmount, #rejectionReason, #mailTo, #mailBody, #aiQuestion";
     const DETAIL_CHECKS = "#chk-bankbook, #chk-portal";
-    const pickAssignee = page.getByRole("button", { name: "担当営業を選ぶ", exact: true });
+    // 案件 A（状態3・担当あり）の「次にやること」のボタンは「状態を選ぶ」（行き先が入力欄＝閲覧のみは止まる）。U4b 前は「担当営業を選ぶ」だった
+    const pickAssignee = page.getByRole("button", { name: "状態を選ぶ", exact: true });
     const tabBtn = (name) => page.locator('.tabs [role="tab"]', { hasText: name });
     if (role === "viewer") {
-      await check(role, "案件詳細", "「担当営業を選ぶ」が押せない", () => waitDisabled(pickAssignee));
+      await check(role, "案件詳細", "次にやることのボタン（「状態を選ぶ」）が押せない", () => waitDisabled(pickAssignee));
       await check(role, "案件詳細", "「見積もりを作る」が押せない", () => waitDisabled(page.locator("#createQuoteBtn")));
       await check(role, "案件詳細", "AI のボタン（下書き・要約・報告文・質問）と写真の撮影・選択が押せない", async () => {
         await waitLockedAll(page, ".ai-btn");
@@ -458,9 +489,9 @@ async function runRole(browser, roleKey) {
       await check(role, "案件詳細", "編集の入力欄（訪問日・時刻・対応記録・口座・申請・メール・AI の質問）が止まっている", () => waitLockedAll(page, DETAIL_TEXTS));
       await check(role, "案件詳細", "書類チェックのチェックボックスが止まっている", () => waitLockedAll(page, DETAIL_CHECKS));
     } else {
-      await check(role, "案件詳細", "「担当営業を選ぶ」「見積もりを作る」・AI のボタンが押せる", async () => {
+      await check(role, "案件詳細", "次にやることのボタン（「状態を選ぶ」）・「見積もりを作る」・AI のボタンが押せる", async () => {
         await pickAssignee.waitFor({ state: "visible", timeout: WAIT });
-        assert(await pickAssignee.isEnabled(), "「担当営業を選ぶ」が押せない");
+        assert(await pickAssignee.isEnabled(), "次にやることのボタン（「状態を選ぶ」）が押せない");
         await page.locator("#createQuoteBtn").waitFor({ state: "attached", timeout: WAIT });
         assert(await page.locator("#createQuoteBtn").isEnabled(), "「見積もりを作る」が押せない");
         await expectUsableAll(page, ".ai-btn");
