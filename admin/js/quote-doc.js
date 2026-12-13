@@ -13,6 +13,8 @@
 import { doc, getDoc, collection, getDocs } from "/js/fs.js";
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { connectionLabel, findProduct } from "/js/product-label.js";
+import { quoteIssuerStaff, quoteStaffBlockedHtml } from "./doc-people.js"; // 担当営業が未割当のときの担当は設定から（2026-12-13 CRM改良 2-6c・M8）
+import { readSettings } from "./settings-load.js";
 import { PM_DISCOUNT_NAME } from "/js/pm-discount.js"; // 伴走支援費の PM 値引きの行の名前（2026-11-13）
 import { SUPPORT_FEE_LABEL, ownReaderNoteText } from "/js/support-fee-names.js"; // 事業所向けの呼び名「接続サポート等経費（伴走支援費）」（2026-11-15）
 
@@ -65,7 +67,9 @@ export async function loadQuoteDocData(db, quoteId) {
     products = pSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   } catch (_) { products = []; }
 
-  return { quote, kase, office, products };
+  // 設定（担当営業が未割当のときの見積書の担当）。読めなければ error を持って返し、担当が要るときだけ止める
+  const loadedSettings = await readSettings(() => getDoc(doc(db, "appConfig", "settings")));
+  return { quote, kase, office, products, settings: loadedSettings.data, settingsError: loadedSettings.error };
 }
 
 // ---- 見積書のHTML本体（.qdoc 配下。印刷・PDF化はこの要素をそのまま渡す） ----
@@ -135,10 +139,8 @@ function ownReaderQuoteRows(q, EP) {
   return r.join("");
 }
 
-// 見積書の発行元の担当（案件の担当営業が未割当のとき）
-export const DEFAULT_ISSUER_STAFF = "次田芳尚";
 
-export function renderQuoteDocHtml({ quote: q, kase, office, products }) {
+export function renderQuoteDocHtml({ quote: q, kase, office, products, settings = {}, settingsError = "" }) {
   if (!q) return `<p style="padding:40px;text-align:center;color:var(--color-ink-muted)">見積もりが見つかりません。</p>`;
 
   const contactName = q.contactName || kase?.contactName || "";
@@ -152,8 +154,10 @@ export function renderQuoteDocHtml({ quote: q, kase, office, products }) {
   const toOffice = q.officeName || kase?.officeName || "";
   const displayName = [toCorp, toOffice].filter(Boolean).join("　") || "（法人名・事業所名未登録）";
 
-  // 発行元の担当＝案件の担当営業。未割当なら次田芳尚（2026-10-20 次田さん決定。以前は「佐藤拡史」を固定で表示していた）
-  const issuerStaff = kase?.assignedUserName || DEFAULT_ISSUER_STAFF;
+  // 発行元の担当＝案件の担当営業。未割当なら設定の既定の担当（2026-10-20 次田さん決定で担当営業に・2026-12-13 2-6c で既定を設定へ）
+  const staff = quoteIssuerStaff(kase, settings);
+  if (staff.missing.length) return quoteStaffBlockedHtml(staff.missing, settingsError);
+  const issuerStaff = staff.name;
 
   const contactLines = [];
   if (postal) contactLines.push(`〒${esc(postal)}`);

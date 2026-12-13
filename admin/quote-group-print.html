@@ -96,6 +96,8 @@
       host.innerHTML = renderQuoteGroupDocHtml(data);
       document.title = `合計見積書 ${data.corpName || ""} — タダカヨ CRM`;
 
+      // 担当が決まらず作れなかったとき（知らせだけ）は印刷のボタンと案内を出さない（2-6c レビュー低6）
+      if (!host.querySelector(".qdoc")) { document.getElementById("printBtn").style.display = "none"; return; }
       document.getElementById("printBtn").addEventListener("click", () => window.print());
       setInfo(`${data.rows.length}事業所の最新版をまとめています。各事業所の見積書はそれぞれの案件の見積もりカードから開けます。`);
     });

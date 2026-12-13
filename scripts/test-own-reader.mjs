@@ -133,6 +133,7 @@ t("calcFromInput: 台数は1つずつ0か確かめる（1 と −1 で合計0に
 });
 
 // ---------- ③ 帳票 ----------
+// 見積書の担当（担当営業が未割当のとき）は 2026-12-13 2-6c から設定 quoteDefaultStaff。固定の出力と同じになるよう、ここでは今までの既定の名前を渡す
 // ブラウザ向けの ESM（/js/... の絶対パスを import する）を、node で読めるように import 先を書き換えて一時フォルダに置く
 const tmp = mkdtempSync(path.join(os.tmpdir(), "kjk-own-reader-"));
 process.on("exit", () => { try { rmSync(tmp, { recursive: true, force: true }); } catch { /* 片付けの失敗は無視 */ } });
@@ -188,7 +189,7 @@ const regressionShips = [
 ];
 function regressionOutputs(QDx, IDx, OCx, OCVx) {
   return {
-    quoteDoc: normalQs.map((q) => QDx.renderQuoteDocHtml({ quote: q, kase: null, office: null, products: [] })),
+    quoteDoc: normalQs.map((q) => QDx.renderQuoteDocHtml({ quote: q, kase: null, office: null, products: [], settings: { quoteDefaultStaff: "次田芳尚" } })),
     invoice: regressionShips.map((x) => IDx.renderInvoiceHtml(x, {}, { issueDate: "2026年11月28日" })),
     consentPrint: normalQs.map((q) => OCx.buildOrderConsentPrintHtml({ document: CONSENT_DOC, quotes: [q], printedYmd: "2026-11-28" })),
     consentView: normalQs.map((q) => OCVx.orderQuotesTableHtml({ quotes: [{ ...q, items: q.items, amounts: q.amounts }] })),
@@ -209,7 +210,7 @@ const SNAP = JSON.parse(readFileSync(FIXTURE, "utf8"));
 const NOW = regressionOutputs(QD, ID, OC, OCV);
 
 t("見積書: 0台は伴走支援費の1行（30,200）＋購入済みの注記・カードリーダーの行なし・自己負担 ¥0", () => {
-  const h = QD.renderQuoteDocHtml({ quote: ownQ, kase: null, office: null, products: [] });
+  const h = QD.renderQuoteDocHtml({ quote: ownQ, kase: null, office: null, products: [], settings: { quoteDefaultStaff: "次田芳尚" } });
   const body = rowsOf(h);
   assert.equal((body.match(/<tr/g) || []).length, 1, body);
   assert.ok(body.includes(SUPPORT_FEE_LABEL) && body.includes("¥30,200"));
@@ -222,7 +223,7 @@ t("見積書: 0台は伴走支援費の1行（30,200）＋購入済みの注記�
 });
 t("見積書: 0台＋値引きは値引きの行も出す", () => {
   const a = { ...ownQ.amounts, pmDiscount: 5000, totalIncl: 25200, subsidyPartTotal: 25200, grantAmt: 25200 };
-  const body = rowsOf(QD.renderQuoteDocHtml({ quote: { ...ownQ, amounts: a }, kase: null, office: null, products: [] }));
+  const body = rowsOf(QD.renderQuoteDocHtml({ quote: { ...ownQ, amounts: a }, kase: null, office: null, products: [], settings: { quoteDefaultStaff: "次田芳尚" } }));
   assert.equal((body.match(/<tr/g) || []).length, 2); assert.ok(body.includes("−¥5,000"));
 });
 // 2026-11-30 EST-2026-0452: 料金の正本（window.EstimatePricing）が無い・古い（computeOwnReaderAmounts が無い）ページで開くと、
@@ -232,7 +233,7 @@ t("見積書: 0台は料金の正本が無い・古いページでも伴走支�
   try {
     for (const [label, w] of [["正本なし", {}], ["古い正本", { EstimatePricing: { ...P, computeOwnReaderAmounts: undefined } }]]) {
       globalThis.window = w;
-      const h = QD.renderQuoteDocHtml({ quote: ownQ, kase: null, office: null, products: [] });
+      const h = QD.renderQuoteDocHtml({ quote: ownQ, kase: null, office: null, products: [], settings: { quoteDefaultStaff: "次田芳尚" } });
       const body = rowsOf(h);
       assert.ok(!body.includes("明細がありません"), `${label}: ${body}`);
       assert.equal((body.match(/<tr/g) || []).length, 1, `${label}: ${body}`);
@@ -240,7 +241,7 @@ t("見積書: 0台は料金の正本が無い・古いページでも伴走支�
       assert.ok(body.includes("カードリーダーは事業所さまで購入済み（¥11,800・税込）"), label);
       assert.ok(h.includes("単価（税込）"), `${label}: 明細の形の見出し`);
       const a = { ...ownQ.amounts, pmDiscount: 5000, totalIncl: 25200, subsidyPartTotal: 25200, grantAmt: 25200 };
-      const b2 = rowsOf(QD.renderQuoteDocHtml({ quote: { ...ownQ, amounts: a }, kase: null, office: null, products: [] }));
+      const b2 = rowsOf(QD.renderQuoteDocHtml({ quote: { ...ownQ, amounts: a }, kase: null, office: null, products: [], settings: { quoteDefaultStaff: "次田芳尚" } }));
       assert.equal((b2.match(/<tr/g) || []).length, 2, `${label}: 値引き ${b2}`);
       assert.ok(b2.includes("−¥5,000") && b2.includes("¥30,200"), label);
     }
@@ -248,7 +249,7 @@ t("見積書: 0台は料金の正本が無い・古いページでも伴走支�
 });
 t("見積書: 0台の実例（EST-2026-0452 と同じ保存値）は伴走支援費 ¥30,200 の行・上限 ¥42,000 からの差し引きの一文", () => {
   const a = { readers: 0, extraPartTotal: 0, totalIncl: 30200, accompanyFee: 30200, selfPay: 0, discount: 0, ownReaderIncl: 11800, grantAmt: 30200, subsidyPartTotal: 30200 };
-  const body = rowsOf(QD.renderQuoteDocHtml({ quote: { ...ownQ, estNo: "EST-2026-0452", amounts: a }, kase: null, office: null, products: [] }));
+  const body = rowsOf(QD.renderQuoteDocHtml({ quote: { ...ownQ, estNo: "EST-2026-0452", amounts: a }, kase: null, office: null, products: [], settings: { quoteDefaultStaff: "次田芳尚" } }));
   assert.equal((body.match(/<tr/g) || []).length, 1, body);
   assert.ok(body.includes("助成金の上限 ¥42,000 から差し引いた額です"), body);
 });
@@ -256,14 +257,14 @@ t("見積書: 上限の一文は、正本が無いとき・伴走支援費＋購
   const saved = globalThis.window;
   try {
     globalThis.window = {};
-    assert.ok(!rowsOf(QD.renderQuoteDocHtml({ quote: ownQ, kase: null, office: null, products: [] })).includes("差し引いた額"), "正本なし");
+    assert.ok(!rowsOf(QD.renderQuoteDocHtml({ quote: ownQ, kase: null, office: null, products: [], settings: { quoteDefaultStaff: "次田芳尚" } })).includes("差し引いた額"), "正本なし");
   } finally { globalThis.window = saved; }
   const a = { ...ownQ.amounts, accompanyFee: 30000, totalIncl: 30000, grantAmt: 30000, subsidyPartTotal: 30000 }; // 30,000＋11,800≠42,000
-  const body = rowsOf(QD.renderQuoteDocHtml({ quote: { ...ownQ, amounts: a }, kase: null, office: null, products: [] }));
+  const body = rowsOf(QD.renderQuoteDocHtml({ quote: { ...ownQ, amounts: a }, kase: null, office: null, products: [], settings: { quoteDefaultStaff: "次田芳尚" } }));
   assert.ok(!body.includes("差し引いた額") && body.includes("¥30,000") && body.includes("購入済み（¥11,800"), body);
 });
 t("まとめ見積書: 0台の事業所は購入済み・伴走支援費のみの注記／0台が無ければ注記なし", () => {
-  const rowsFor = (qs) => ({ corpName: "株式会社ナガヨシ", rows: qs.map((q) => ({ quote: q, kase: {}, office: null })) });
+  const rowsFor = (qs) => ({ corpName: "株式会社ナガヨシ", settings: { quoteDefaultStaff: "次田芳尚" }, rows: qs.map((q) => ({ quote: q, kase: {}, office: null })) });
   const h = QGD.renderQuoteGroupDocHtml(rowsFor([ownQ, normalQs[0]]));
   assert.ok(h.includes(`カードリーダーは事業所さまで購入済み（¥11,800・税込）・${SUPPORT_FEE_LABEL}のみ`), h);
   assert.ok(h.includes("カードリーダーを事業所さまで購入済みの事業所は"));

@@ -19,6 +19,8 @@
 //   el.innerHTML = renderQuoteGroupDocHtml(data);
 
 import { doc, getDoc, collection, getDocs, query, where } from "/js/fs.js";
+import { quoteIssuerStaff, quoteStaffBlockedHtml } from "./doc-people.js"; // 担当営業が未割当のときの担当は設定から（2026-12-13 CRM改良 2-6c・M8）
+import { readSettings } from "./settings-load.js";
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { PM_DISCOUNT_NAME } from "/js/pm-discount.js"; // 伴走支援費の PM 値引きの行の名前（2026-11-13）
 import { SUPPORT_FEE_LABEL, ownReaderNoteText } from "/js/support-fee-names.js"; // 事業所向けの呼び名「接続サポート等経費（伴走支援費）」（2026-11-15）
@@ -110,7 +112,9 @@ export async function loadQuoteGroupData(db, groupId) {
   const contactName = rows.map((r) => r.quote.contactName || r.kase.contactName).find(Boolean) || "";
   const contactEmail = rows.map((r) => r.quote.contactEmail || r.kase.contactEmail).find(Boolean) || "";
   const contactTel = rows.map((r) => r.kase.contactPhone).find(Boolean) || "";
-  return { groupId: gid, corpName, contactName, contactEmail, contactTel, rows };
+  // 設定（担当営業が未割当のときの見積書の担当）。読めなければ error を持って返し、担当が要るときだけ止める
+  const loadedSettings = await readSettings(() => getDoc(doc(db, "appConfig", "settings")));
+  return { groupId: gid, corpName, contactName, contactEmail, contactTel, rows, settings: loadedSettings.data, settingsError: loadedSettings.error };
 }
 
 // ---- 合計（quotes.amounts を足すだけ） ----
@@ -146,9 +150,11 @@ function estNoRange(rows) {
 // ---- 合計見積書のHTML本体（.qdoc 配下。quote-doc.js の体裁を継ぐ） ----
 export function renderQuoteGroupDocHtml(data) {
   if (!data || !data.rows?.length) return `<p style="padding:40px;text-align:center;color:var(--color-ink-muted)">まとめ見積もりが見つかりません。</p>`;
-  const { corpName, contactName, contactEmail, contactTel, rows } = data;
-  // 発行元の担当＝各事業所の案件の担当営業（最初に見つかったもの）。未割当なら次田芳尚（2026-10-20）
-  const issuerStaff = rows.map((r) => r.kase?.assignedUserName).find(Boolean) || "次田芳尚";
+  const { corpName, contactName, contactEmail, contactTel, rows, settings = {}, settingsError = "" } = data;
+  // 発行元の担当＝各事業所の案件の担当営業（最初に見つかったもの）。未割当なら設定の既定の担当（2026-10-20・2026-12-13 2-6c で既定を設定へ）
+  const staff = quoteIssuerStaff(rows.map((r) => r.kase).find((k) => k?.assignedUserName), settings);
+  if (staff.missing.length) return quoteStaffBlockedHtml(staff.missing, settingsError);
+  const issuerStaff = staff.name;
   const T = sumGroupAmounts(rows);
   const n = rows.length;
 

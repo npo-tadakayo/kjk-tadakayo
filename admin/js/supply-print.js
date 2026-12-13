@@ -59,15 +59,7 @@ const today = new Date().toLocaleDateString("ja-JP",{timeZone:"Asia/Tokyo",year:
 // 上の today と同じ瞬間の日付（YYYY-MM-DD）。請求書に印字した発行日と、メール送付後に請求済にするときの発行日をそろえる
 const openedYmd = todayJst();
 
-// 発注元（NPO法人タダカヨ）情報の既定値。設定(appConfig/settings.po*)で上書き可
-const PO_DEFAULT = {
-  issuerName: "NPO法人タダカヨ",
-  issuerAddrLabel: "事務所所在地：",
-  issuerAddr: "東京都大田区大森中二丁目1番20-1001号",
-  issuerRep: "理事長：佐藤 拡史",
-  ordererName: "次田 芳尚",
-  sealText: "次田",
-};
+// 発注元の既定値と人名の扱いは po-doc.js（PO_DEFAULT）と doc-people.js（人名は設定から・2026-12-13 CRM改良 2-6c）
 // 発注書の描画は po-doc.js の renderPOHtml に統合（確定プレビューと共通化）
 function renderPO(o, st){ return renderPOHtml(o, st); }
 
@@ -1019,6 +1011,8 @@ onAuthStateChanged(auth, async (user)=>{
         : type==="invoice" ? renderInvoice(d, settings, docContactName)
         : type==="refund" ? renderRefundStatement(d, settings)
         : renderReceipt(d, settings, savedReceipt, docContactName);
+      // 発注書を作れなかったとき（設定の代表者・発注者が空＝doc-people.js の知らせだけ）は印刷のボタンを出さない（2-6c レビュー低6）
+      if(type==="po" && !document.querySelector("#body .po")){ const pb=document.getElementById("printBtn"); if(pb) pb.style.display="none"; return; }
       // 請求書・領収証はメールでも送れる（送付状・宛名・発注書は対象外）
       if(type==="invoice" || type==="receipt") setupMailDoc(type, d, settings, user.email);
       // 返金明細書: 発行記録のボタンを出す（返金がある出荷のみ意味を持つ）

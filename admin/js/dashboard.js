@@ -8,7 +8,7 @@ import { getFirestore, getProdFirestore, collection, query, orderBy, onSnapshot,
 import { STATUS_LABELS, STATUS_COLORS, SOURCE_LABELS, PHASES, LOST, ENGAGED_STATUSES, DEADLINE, daysUntilDeadline, resolveDeadline, deadlineLabel }
   from "/js/constants.js";
 import { matchAssignee, bindPrefSelect, ASSIGNEE_ME } from "/js/assignee-filter.js";
-import { todoCounts } from "/js/ship-flow.js";
+import { todoCounts, TODO_LABELS } from "/js/ship-flow.js";
 import { todayYmdJst, todayVisitsSummary, buildUserNames, timeLabel, FORMAT_LABELS } from "/js/schedule-core.js";
 
 const app = initializeApp(firebaseConfig);
@@ -87,16 +87,17 @@ function renderTodo() {
       ...countRow(allTodo, todoCasesError, (c) => ENGAGED.includes(c.status) && !c.assignedUserId) },
     { icon: "ti-users", label: "伴走支援待ち", href: "/cases.html?status=7",
       ...countRow(todoCasesV, todoCasesError, (c) => c.status === 7) },
-    { icon: "ti-file-pencil", label: "出荷の下書き（依頼が必要）", href: "/supply.html?tab=shipments",
+    // リンクは ?todo= でその区分だけを開く（件数と同じ ship-flow.js の todoKeyOf・2026-12-13 2-6c・W5）
+    { icon: "ti-file-pencil", label: TODO_LABELS.draft, href: "/supply.html?tab=shipments&todo=draft",
       ...shipRow("draft") },
     // 出荷指示を出して倉庫の発送を待っているもの。発送済は倉庫の担当が押すので、依頼した人は待つだけ
-    { icon: "ti-truck-delivery", label: "倉庫の対応待ち（依頼済）", href: "/supply.html?tab=shipments",
+    { icon: "ti-truck-delivery", label: TODO_LABELS.requested, href: "/supply.html?tab=shipments&todo=requested",
       ...shipRow("requested") },
-    { icon: "ti-receipt", label: "発送済で請求書を出していない", href: "/supply.html?tab=shipments",
+    { icon: "ti-receipt", label: TODO_LABELS.unbilled, href: "/supply.html?tab=shipments&todo=unbilled",
       ...shipRow("unbilled") },
-    { icon: "ti-cash", label: "請求済で入金待ち", href: "/supply.html?tab=shipments",
+    { icon: "ti-cash", label: TODO_LABELS.unpaid, href: "/supply.html?tab=shipments&todo=unpaid",
       ...shipRow("unpaid") },
-    { icon: "ti-receipt-2", label: "入金済で領収証を出していない", href: "/supply.html?tab=shipments",
+    { icon: "ti-receipt-2", label: TODO_LABELS.noReceipt, href: "/supply.html?tab=shipments&todo=noReceipt",
       ...shipRow("noReceipt") },
   ];
   // 新しく届いた問い合わせ・担当が決まっていない案件は、まだ誰の担当でもないので全員分のまま

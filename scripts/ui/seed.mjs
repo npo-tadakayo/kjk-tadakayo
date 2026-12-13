@@ -205,12 +205,15 @@ export const BRIEF_PARTNER_PRICING = {
   "cir315a-02": [4000, 4000, 3510, 3460],
   "cir315a-04": [4000, 4000, 3670, 3610],
 };
-export async function seedPartnerPricing() {
+// 説明資料の「お申し込み・お問い合わせ」の担当・連絡先（2026-12-13 2-6c・M8。設定に無ければ説明資料を作らない）
+export const BRIEF_PARTNER_CONTACT = { partnerContactName: "テスト 担当", partnerContactEmail: "kjk-staff@tadakayo.jp", partnerContactPhone: "050-8894-9502" };
+export async function seedPartnerPricing({ contact = false } = {}) {
   assertLocal();
   const base = `projects/${PROJECT}/databases/(default)/documents`;
+  const data = contact ? { partnerPricing: BRIEF_PARTNER_PRICING, ...BRIEF_PARTNER_CONTACT } : { partnerPricing: BRIEF_PARTNER_PRICING };
   const writes = [{
-    update: { name: `${base}/appConfig/settings`, fields: fields({ partnerPricing: BRIEF_PARTNER_PRICING }) },
-    updateMask: { fieldPaths: ["partnerPricing"] },
+    update: { name: `${base}/appConfig/settings`, fields: fields(data) },
+    updateMask: { fieldPaths: Object.keys(data) },
   }];
   await req("POST", `http://${FS}/v1/${base}:commit`, { writes });
 }

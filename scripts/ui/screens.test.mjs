@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
@@ -591,6 +591,29 @@ async function runRole(browser, roleKey) {
       assert(await page.locator("#newShipBtn").isEnabled(), "押せない");
     });
   }
+  // ホームの「今日やること」の出荷のリンク（?todo=・2026-12-13 2-6c・W5）: 件数と同じ区分だけを出し、「すべて表示」で戻す。
+  // 種の出荷は発送済（status: shipped）なので「発送済で請求書を出していない」に入り、「請求済で入金待ち」には入らない
+  if (role === "admin") {
+    // 出荷の読み込み前は空の一覧で描くので、まず段のバー（区分で絞る前の件数）に種の出荷1件が出るのを待ってから見る（2-6c レビュー中3）
+    const shipsLoaded = () => page.waitForFunction(() => /すべて\s*1(\D|$)/.test(document.getElementById("shipStepBar")?.innerText || ""), null, { timeout: WAIT });
+    await check(role, "出荷・請求", "?todo=unbilled で開くと、その区分の出荷だけと知らせが出る", async () => {
+      await page.goto(`${BASE}/supply.html?emu=1&tab=shipments&todo=unbilled&assignee=all`);
+      await shipsLoaded();
+      await waitText(page, "#shipTodoNote", ["発送済で請求書を出していない", "（1件）"]);
+      await waitText(page, "#shipBody", [OFFICES.A.officeName]);
+    });
+    await check(role, "出荷・請求", "?todo=unpaid で開くと、区分に入らない出荷は出ない・「すべて表示」で戻る", async () => {
+      await page.goto(`${BASE}/supply.html?emu=1&tab=shipments&todo=unpaid&assignee=all`);
+      await shipsLoaded();
+      await waitText(page, "#shipTodoNote", ["請求済で入金待ち", "（0件）"]);
+      assert(!(await page.locator("#shipBody").innerText()).includes(OFFICES.A.officeName), "区分に入らない出荷が出ている");
+      await page.click("#shipTodoClear");
+      await waitText(page, "#shipBody", [OFFICES.A.officeName]);
+      assert(!(await page.locator("#shipTodoNote").isVisible()), "知らせが残っている");
+      assert(!page.url().includes("todo="), "URL に todo= が残っている");
+    });
+    await page.goto(`${BASE}/supply.html?emu=1`);
+  }
   // パートナー管理タブ（2026-12-12 2-1a・決定15）: 登録・編集・停止/有効化・削除は管理者だけ。スタッフには「発注案内」「宛名」だけ
   if (role === "admin" || role === "staff") {
     await check(role, "出荷・請求", role === "admin"
@@ -838,8 +861,17 @@ async function runPartnerBrief(browser) {
     assert(dialogs.some((m) => m.includes("料金・送料設定の卸価格") && m.includes("説明資料を作れません")), `知らせ: ${dialogs.join(" / ").slice(0, 160)}`);
     assert(!(await page.locator("#docModal.open").count()), "説明資料のプレビューが開いた");
   });
-  await check(role, S, "卸価格を入れると、設定の卸価格の表と正本から計算した粗利が出る（パススルーは出ない）", async () => {
+  await check(role, S, "卸価格だけで担当・連絡先が設定に無いときは、説明資料を作らずに知らせる（2-6c）", async () => {
     await seedPartnerPricing();
+    await open();
+    dialogs.length = 0;
+    await briefBtn().click({ timeout: WAIT });
+    await page.waitForTimeout(300);
+    assert(dialogs.some((m) => m.includes("説明資料を作れません") && m.includes("認定パートナー向け資料の担当")), `知らせ: ${dialogs.join(" / ").slice(0, 160)}`);
+    assert(!(await page.locator("#docModal.open").count()), "説明資料のプレビューが開いた");
+  });
+  await check(role, S, "卸価格と連絡先を入れると、設定の卸価格の表と正本から計算した粗利・設定の連絡先が出る（パススルーは出ない）", async () => {
+    await seedPartnerPricing({ contact: true });
     await open();
     await briefBtn().click({ timeout: WAIT });
     await page.locator("#docModal.open").waitFor({ state: "visible", timeout: WAIT });
@@ -848,6 +880,8 @@ async function runPartnerBrief(browser) {
     for (const s of ["約 ¥34,000〜¥54,000", "約 ¥34,000〜¥46,000", "約 ¥30,000〜¥34,000"]) assert(txt.includes(s), `粗利 ${s} が無い`);
     for (const p of Object.values(EP.PLANS)) assert(txt.includes(p.label) && txt.includes(yen(p.limit)), `上限 ${p.label}`);
     assert(!/パススルー|7,520|3,490/.test(txt), "古い卸価格の1文が残っている");
+    assert(txt.includes(`担当：${BRIEF_PARTNER_CONTACT.partnerContactName} ／ ${BRIEF_PARTNER_CONTACT.partnerContactEmail}`), "設定の担当・メールが無い");
+    assert(!txt.includes("yoshinao-tsukuda@"), "個人のメールが出ている");
   });
   await check(role, S, "ページのエラー（pageerror・console.error）が0件", () => assert(errs.length === 0, errs.join(" / ").slice(0, 160)));
   await ctx.close();

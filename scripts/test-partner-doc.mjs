@@ -237,6 +237,20 @@ await t("読めないときの資料は、金額の代わりに知らせを出�
   assert.ok(!/約 ¥/.test(h2));
 });
 
+await t("「お申し込み・お問い合わせ」の担当・連絡先は設定から（2026-12-13 2-6c）・空なら知らせを出す", () => {
+  need("briefingHTML");
+  const s = { ...PROD, partnerContactName: "山田 太郎", partnerContactEmail: "kjk-staff@tadakayo.jp", partnerContactPhone: "050-8894-9502" };
+  const h = D.briefingHTML(P, s, EP);
+  assert.match(h, /担当：山田 太郎 ／ kjk-staff@tadakayo\.jp/);
+  assert.match(h, /TEL：050-8894-9502/);
+  assert.ok(!/yoshinao-tsukuda@/.test(h), "個人のメールを出している");
+  const h2 = D.briefingHTML(P, PROD, EP);
+  assert.match(h2, /認定パートナー向け資料の担当/);
+  assert.ok(!/担当：/.test(h2), "設定が空なのに担当を出している");
+  const adm = read("admin/js/partner-admin.js");
+  assert.match(adm, /partnerContact\(appSettings\)[\s\S]{0,120}missingPeopleMessage\(ct\.missing, "説明資料"\)/, "画面で作る前に止めていない");
+});
+
 await t("説明資料の部分（金額の計算と briefingHTML・コメントを除く）に料金の数字を直書きしていない", () => {
   const src = read("admin/js/partner-doc.js");
   const i = src.indexOf("// ---- 説明資料の金額");

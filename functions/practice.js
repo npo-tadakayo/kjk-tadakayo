@@ -83,6 +83,9 @@ async function resetPracticeDatabase({ prodDb, practiceDb, now }) {
     data: {
       ...extractPracticeSettings(master.settings), practice: true, copiedFromProdAt: t0,
       accountingEmail: "keiri-renshu@example.jp", accountingContactName: "練習 経理",
+      // 書類に出す人名は設定から読み、空なら書類を作らない（2026-12-13 CRM改良 2-6c）。本番の名前は写さず、架空の名前を入れる
+      poIssuerRep: "理事長　練習 太郎", poOrderers: ["練習 発注者"], quoteDefaultStaff: "練習 担当",
+      partnerContactName: "練習 担当", partnerContactEmail: "renshu@example.jp", partnerContactPhone: "050-0000-0000",
     },
   });
 

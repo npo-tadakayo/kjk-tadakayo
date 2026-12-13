@@ -344,6 +344,8 @@ onAuthStateChanged(auth, async (user)=>{
   // 発注者一覧（旧単一値 poOrdererName があれば移行）
   $("poOrderers").value = (Array.isArray(s.poOrderers) ? s.poOrderers : (s.poOrdererName ? [s.poOrdererName] : [])).join("\n");
   $("poSealText").value = s.poSealText || "";
+  // 書類に出す担当・連絡先（2026-12-13 CRM改良 2-6c・M8）
+  for (const k of ["quoteDefaultStaff","partnerContactName","partnerContactEmail","partnerContactPhone"]) $(k).value = s[k] || "";
   poSealImage = s.poSealImage || "";
   updateSealPreview();
   $("poSealFile").addEventListener("change", async (e)=>{
@@ -391,6 +393,9 @@ onAuthStateChanged(auth, async (user)=>{
     if (rErr){ st.style.color="var(--color-danger)"; st.textContent=`保存できません: ${rErr}`; toast(rErr); return; }
     const wErr = validateWebhooks();
     if (wErr){ st.style.color="var(--color-danger)"; st.textContent=`保存できません: ${wErr}`; toast(wErr); return; }
+    // 説明資料のメール（2026-12-13 CRM改良 2-6c）。空は可（そのときは説明資料を作らずに知らせる）、入れたならアドレスの形
+    const pcMail=$("partnerContactEmail").value.trim();
+    if (pcMail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pcMail)){ const m="説明資料のメールの形が正しくありません"; st.style.color="var(--color-danger)"; st.textContent=`保存できません: ${m}`; toast(m); return; }
     try{
       await setDoc(doc(db,"appConfig","settings"),{
         ...collectWebhooks(),
@@ -404,6 +409,10 @@ onAuthStateChanged(auth, async (user)=>{
         poOrderers: $("poOrderers").value.split("\n").map(x=>x.trim()).filter(Boolean),
         poOrdererName: ($("poOrderers").value.split("\n").map(x=>x.trim()).filter(Boolean)[0]) || "",
         poSealText: $("poSealText").value.trim(),
+        quoteDefaultStaff: $("quoteDefaultStaff").value.trim(),
+        partnerContactName: $("partnerContactName").value.trim(),
+        partnerContactEmail: $("partnerContactEmail").value.trim(),
+        partnerContactPhone: $("partnerContactPhone").value.trim(),
         poSealImage: poSealImage || "",
         supplierName: $("supplierName").value.trim(),
         supplierContact: $("supplierContact").value.trim(),

@@ -7,6 +7,7 @@
 import { yen } from "./money-format.js";
 import { exclOfIncl } from "./money-rules.js";
 import { partnerTierIndex } from "./supply-pricing.js";
+import { partnerContact } from "./doc-people.js"; // 「お申し込み・お問い合わせ」の担当・連絡先は設定から（2026-12-13 CRM改良 2-6c・M8）
 
 const RED = "#E33535", DARK = "#c02828", LIGHT = "#FFE4EC", INK = "#1a1a1a", MUTED = "#555";
 function esc(s){ return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
@@ -141,6 +142,11 @@ export function briefingHTML(p, s = {}, EP = globalThis.EstimatePricing){
     ? `<table><tr><th>区分</th><th>助成上限(税込)</th><th>最大台数</th></tr>
         ${pr.plans.map((x) => `<tr><td>${esc(x.label)}</td><td>${yen(x.limit)}</td><td>${x.maxQty}台</td></tr>`).join("\n        ")}</table>`
     : warn("料金の正本（estimate-pricing.js）を読み込めなかったため、金額を表示できません。");
+  // 連絡先は設定（partnerContactName・Email・Phone）。空なら連絡先の代わりに知らせを出す（画面は partner-admin.js で作る前に止める）
+  const ct = partnerContact(s);
+  const contactBlock = ct.missing.length
+    ? warn(`設定画面の「${ct.missing.join("」「")}」が空のため、連絡先を表示できません。`)
+    : `<p>${HOST.name} ${HOST.biz}<br>担当：${esc(ct.name)} ／ ${esc(ct.email)}${ct.phone ? `<br>TEL：${esc(ct.phone)}` : ""}<br>「まずは話を聞いてみたい」だけでも歓迎です。</p>`;
   const feeText = pr ? pr.fees.map(([n, f]) => `${n}台${yen(f)}`).join("／") : "";
   const profitBlock = !pr
     ? warn("料金の正本（estimate-pricing.js）を読み込めなかったため、金額を表示できません。")
@@ -196,7 +202,7 @@ export function briefingHTML(p, s = {}, EP = globalThis.EstimatePricing){
       <b>Q. 在庫リスクは？</b> 必要数を都度発注（1台から）。</p>
 
       <h2>12. お申し込み・お問い合わせ</h2>
-      <p>${HOST.name} ${HOST.biz}<br>担当：次田 芳尚 ／ yoshinao-tsukuda@tadakayo.jp<br>「まずは話を聞いてみたい」だけでも歓迎です。</p>
+      ${contactBlock}
 
       <div class="note">本資料は説明用の概要です。助成金・制度は変更される場合があります。最新情報は介護情報基盤ポータル（kaigo-kiban-portal.jp）をご確認ください。</div>
     </div></div>`;
