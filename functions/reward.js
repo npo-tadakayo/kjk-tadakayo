@@ -20,7 +20,6 @@
 //   ・非管理者には、ほかの人の行・氏名・金額を一切返さない（人・OJT・あと一歩・差分とも、サーバーで絞ってから返す）
 //   ・練習生は requireStaff が止める（練習モードでは画面が練習用の代役を使う）
 // index.js から require("./reward")(deps) で作る。
-const { onCall, HttpsError } = require("firebase-functions/v2/https");
 
 let _rc;
 const loadReward = () => (_rc ||= import("./reward-core.mjs"));
@@ -93,6 +92,8 @@ function onlyViewer(report, viewerId) {
 const onlyViewerLines = (lines, viewerId) => lines.filter((l) => l.userId === idOf(viewerId));
 
 module.exports = function makeReward(deps) {
+  // firebase-functions はここで読む（helpers だけを読むテストは、functions の依存を入れていない CI でも動くように）
+  const { onCall, HttpsError } = require("firebase-functions/v2/https");
   const { db, admin, requireStaff, SA_BATCH } = deps;
   const FV = admin.firestore.FieldValue;
   const closingRef = (m) => db.collection("rewardClosings").doc(m);
