@@ -115,7 +115,7 @@ const FIXED = [
   shipFromQuote("kyojyu", 2, 0, 1, 0),                   // 対象外の追加1台
   shipFromQuote("other", 0, 1, 0, 2),
   { _id: "m1", soNumber: "SH-2026-0100", items: [usbA(2), manualFee(30200)] },               // 任意の伴走支援費
-  { _id: "d1", soNumber: "SH-2026-0200", shipType: "dropship", partnerEmail: "p@example.jp", items: [bt(3, 11000), usbC(2, 5000)], shippingFee: 1000 }, // 認定事業者（税抜）
+  { _id: "d1", soNumber: "SH-2026-0200", shipType: "dropship", partnerEmail: "p@example.jp", items: [bt(3, 11000), usbC(2, 5000)], shippingFee: 1000 }, // 認定パートナー（税抜）
   { _id: "e1", soNumber: "SH-2026-0300", items: [] },
   { _id: "n1", soNumber: "SH-2026-0400", items: [{ sku: "", name: "その他", qty: 1, unitPrice: 999 }, { sku: "x", qty: 1, unitPrice: 5, nonStock: true }] },
 ];
@@ -298,7 +298,7 @@ t(() => {
   const r3 = shipmentSubsidyAmounts({ ...s, subsidyQty: { bt: 3, usb: 0 } }, mixed, { bt: 3, usb: 0, from: "x" });
   assert.equal(r3.split, "none"); assert.equal(r3.aSubsidy, 42000);
 });
-// 認定事業者（税抜）でも領収証と同じ丸め: 対象外を引いたあとで1回だけ税を足す
+// 認定パートナー（税抜）でも領収証と同じ丸め: 対象外を引いたあとで1回だけ税を足す
 t(() => {
   const s = { _id: "d1", shipType: "dropship", partnerEmail: "p@example.jp", items: [bt(3, 11111), fee(50000, 2)], subsidyQty: { bt: 2, usb: 0 } };
   const r = shipmentSubsidyAmounts(s, null, subsidyCountsFromShipment(s));

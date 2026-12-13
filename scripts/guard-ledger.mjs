@@ -570,10 +570,39 @@ count("corp-name", "D-NAME-01", "旧表記の法人名がコードと MANUAL.md 
 
 // 決め事: 画面・書類での呼び名は決定7（「認定事業者」の件数を増やさない。直すたびに max を下げる）。 ズレID: 決定7
 // 緑にするには: 画面・書類の「認定事業者」を決定どおりの呼び名に直し、known の max を実測値まで下げる。
-count("partner-name-count", "決定7", "画面・書類に出る「認定事業者」の件数（コメント行を除く）", async () => {
-  const files = [...walk("admin", [".html"]), ...walk("admin/js"), ...walk("js"), ...topFiles([".html"]), "MANUAL.md"];
-  const hits = grepFiles(files, /認定事業者/g, { skipComment: true });
-  return { count: hits.length, hits };
+// マニュアルの変更履歴の行（「| 2026-09-13 |」で始まる表の行）と「最終更新:」の行は過去の記録なので、言葉の見張りでは数えない
+const isHistoryLine = (h) => {
+  if (!(h.file === "MANUAL.md" || h.file.endsWith("manual.html"))) return false;
+  const ln = read(h.file).split("\n")[h.line - 1] || "";
+  return /^\|\s*20\d\d-\d\d-\d\d/.test(ln) || ln.includes("最終更新:") || ln.includes("data-old-names"); // 呼び名の移り変わりを説明する FAQ（画面内マニュアル）も過去の経緯
+};
+
+// 決め事: 呼び名は「認定パートナー」（12/12 決定・12/13 2-6b 決定7）。画面・書類・公開ページ・Chat とメールの文面・MANUAL.md に「認定事業者」を書かない。 ズレID: W3（2-6b）
+// 例外: 協定書 第9条の「認定パートナー（旧称：認定事業者）」だけ（すでに結んだ協定書の名前の使用をそのまま続けられるように）。
+//   過去の記録（docs・HANDOFF・技術メモの経緯・マニュアルの変更履歴と最終更新の行）と、画面に出ないコメントは数えない。
+bool("partner-name-count", "W3", "画面・書類・公開ページ・Functions の文面・MANUAL.md に「認定事業者」が無い（協定書の旧称の1か所を除く・コメント行を除く）", async () => {
+  const files = [...walk("admin", [".html", ".css"]), ...walk("admin/js"), ...walk("js"), ...topFiles([".html"]), ...walk("functions", [".js", ".mjs", ".cjs"]), "MANUAL.md"];
+  const hits = grepFiles(files, /(?<!旧称：)認定事業者/g, { skipComment: true }).filter((h) => !isHistoryLine(h));
+  return { ok: hits.length === 0, detail: `${hits.length}件`, hits };
+});
+
+// 決め事: 状態5 の名前は「担当営業決定」（12/13 2-6b 決定6）。「担当者」は事業所の窓口の方の意味だけにする。 ズレID: W4（2-6b）
+// 例外: 前の名前で残った対応記録を読むための STATUS_LABEL_ALIASES（constants.js）だけ。
+bool("status5-name", "W4", "画面・Functions・MANUAL.md に旧名「担当者決定」が無い（読み替えの表 STATUS_LABEL_ALIASES を除く・コメント行を除く）", async () => {
+  const files = [...walk("admin", [".html", ".css"]), ...walk("admin/js"), ...walk("js"), ...walk("functions", [".js", ".mjs", ".cjs"]), "MANUAL.md"];
+  const hits = grepFiles(files, /担当者決定/g, { skipComment: true })
+    .filter((h) => !isHistoryLine(h))
+    .filter((h) => !/STATUS_LABEL_ALIASES|^\s*5:\s*\["担当者決定"\]/.test(read(h.file).split("\n")[h.line - 1]));
+  return { ok: hits.length === 0, detail: `${hits.length}件`, hits };
+});
+
+// 決め事: 言葉の正本は docs/CRM_用語集.md（12/13 2-6b 決定3）。 ズレID: W3（2-6b）
+bool("glossary-exists", "W3", "用語集 docs/CRM_用語集.md があり、認定パートナー・担当営業・出荷と発送・見積もりと見積書を書いている", async () => {
+  const f = "docs/CRM_用語集.md";
+  if (!fs.existsSync(path.join(ROOT, f))) return { ok: false, detail: "用語集が無い", hits: [] };
+  const src = read(f);
+  const need = ["認定パートナー", "担当営業", "出荷", "発送", "見積もり", "見積書", "接続サポート等経費（伴走支援費）"].filter((w) => !src.includes(w));
+  return { ok: need.length === 0, detail: need.length ? `書いていない言葉: ${need.join("・")}` : "", hits: [] };
 });
 
 // ---------- 実行と判定 ----------

@@ -16,7 +16,7 @@ export function payerCodeOf(s){ const m=String((s&&s.soNumber)||"").match(/(\d{4
 //   ・事業所へ直接販売（direct）＝ 見積もりの定価をそのまま入れている。
 //     見積もりの価格は **すべて税込**（js/estimate-pricing.js の BT_PRICE/ACCOMPANY_FEE のコメント参照）。
 //     見積書にも「金額はすべて税込」と明記しているので、ここで10%を足すと二重課税になる。
-//   ・認定事業者への卸（dropship / partnerEmail あり / 旧 shipType:"stock"）＝ 卸価格表は **税別**。
+//   ・認定パートナーへの卸（dropship / partnerEmail あり / 旧 shipType:"stock"）＝ 卸価格表は **税別**。
 //     こちらは従来どおり小計に10%を足す。
 //   判定は supply.js の billsPartner と同じにすること（ズレると請求書と一覧が食い違う）。
 export function priceIsTaxIncluded(s){
@@ -97,12 +97,12 @@ export function itemPurposeNote(sku){
   return "";
 }
 
-// 請求先の表示名（直送＝認定事業者／直接＝事業所）。supply.js の billToKey と対象は同じ
+// 請求先の表示名（直送＝認定パートナー／直接＝事業所）。supply.js の billToKey と対象は同じ
 export function billToNameOf(s){
   return (s&&s.shipType)==="dropship" ? ((s&&s.partnerName)||"") : ((s&&s.company)||(s&&s.officeName)||"");
 }
 
-// 請求書（見積書の赤系を踏襲・認定事業者向け／卸価格・税別→税込）
+// 請求書（見積書の赤系を踏襲・認定パートナー向け／卸価格・税別→税込）
 // st = appConfig/settings ／ opts.issueDate で発行日を上書きできる（既定は当日＝従来の挙動）
 // opts.serviceType: 案件の事業種別（cases.serviceType・2026-11-01）。助成金は事業種別ごとに申請するので、
 //   どの事業の請求かを書面に出す。渡さない・空なら行を出さない（経理報告のPDFなど従来の見た目のまま）。金額の計算には使わない。
@@ -122,7 +122,7 @@ export function renderInvoiceHtml(s, st, opts){
   const hasCrossCredit = creditFromList.some(c=>c.crossBillTo);
   const invNo = invoiceNoOf(s);
   const billName = billToNameOf(s);
-  // 宛先の住所（見本の書式に合わせて記載。直送＝認定事業者宛のときは出荷の住所が届け先なので出さない）
+  // 宛先の住所（見本の書式に合わせて記載。直送＝認定パートナー宛のときは出荷の住所が届け先なので出さない）
   const billAddr = (s.shipType==="dropship" || s.partnerEmail) ? ""
     : [s.postal?`〒${esc(s.postal)}`:"", esc(s.address||"")].filter(Boolean).join(" ");
   const issuerName = st.invoiceIssuerName || "NPO法人タダカヨ";
@@ -266,7 +266,7 @@ export const INVOICE_STYLE = `
 .inv .footer{margin-top:36px;padding-top:14px;border-top:1px solid #E8E4DC;font-size:11px;color:#6a5e48;text-align:center;}
 `;
 
-// 経理報告で使う請求先名（直送＝認定事業者〔名前が無ければメール〕／直接＝事業所）。
+// 経理報告で使う請求先名（直送＝認定パートナー〔名前が無ければメール〕／直接＝事業所）。
 // 出荷の画面（supply.js の billToOf）と印刷画面のメール送付後の経理報告で共通（2026-11-10 supply.js から移した）
 export function billToForReportOf(s){
   s = s || {};

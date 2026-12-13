@@ -477,7 +477,7 @@ tbody tr { cursor: pointer; }
 .badge-2  { background: #e9eef5; color: #2f5878; } /* 確認中 / 下書き / 直接 */
 .badge-3  { background: #e8f3ec; color: #246b34; } /* 受注確定 / 有効 / 出荷済 */
 .badge-4  { background: #efe7e7; color: #785151; } /* 失注 / 停止 */
-.badge-5  { background: #e9eef5; color: #2f5878; } /* 担当者決定 */
+.badge-5  { background: #e9eef5; color: #2f5878; } /* 担当営業決定 */
 .badge-6  { background: #e9eef5; color: #2f5878; } /* 事前準備中 / 直送(認定) */
 .badge-7  { background: #e9eef5; color: #2f5878; } /* 伴走支援待ち */
 .badge-8  { background: #e9eef5; color: #2f5878; } /* 伴走支援実施済 */

@@ -13,7 +13,7 @@ import { countBusinessDaysOver, JP_HOLIDAYS, jstDateString } from "./first-conta
 // ===== 定数（admin/js/constants.js と一致させる。test-notify-text.mjs が検査）=====
 export const STATUS_LABELS = {
   1: "新規受信", 2: "確認中", 3: "受注確定", 4: "失注",
-  5: "担当者決定", 6: "事前準備中", 7: "伴走支援待ち",
+  5: "担当営業決定", 6: "事前準備中", 7: "伴走支援待ち",
   8: "伴走支援実施済", 9: "書類準備完了・申請ガイド中",
   10: "申請完了・採択待ち", 11: "採択・入金待ち",
   12: "アフターフォロー中", 13: "案件完了",

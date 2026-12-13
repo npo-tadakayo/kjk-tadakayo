@@ -182,7 +182,7 @@ function rcptRow(r){
       <td class="rcpt-noprint"><button type="button" class="ri-del" aria-label="行を削除"><i class="ti ti-x"></i></button></td>
     </tr>`;
 }
-// 領収証の明細の単価が税込か（事業所向け＝税込／認定事業者向けの卸＝税抜）。
+// 領収証の明細の単価が税込か（事業所向け＝税込／認定パートナー向けの卸＝税抜）。
 // renderReceipt が入れ、wireReceiptEditor が集計に使う（2026-09-13）
 let rcptTaxIncluded = false;
 // 領収証の出荷（注意書きで送料の税基準を確かめるため。renderReceipt が入れる・2026-11-12）
@@ -415,7 +415,7 @@ function netPaidOf(s){
   return paid-ref;
 }
 // 請求額（税込・過入金の充当後）＝相手に実際に支払ってもらう額。
-// 税基準（事業所向け＝税込／認定事業者向け＝税抜）は invoiceTotals に任せる
+// 税基準（事業所向け＝税込／認定パートナー向け＝税抜）は invoiceTotals に任せる
 function billableInclOf(s){
   return Math.max(0, invoiceTotals(s).payable);
 }
@@ -570,7 +570,7 @@ const TITLES={po:"発注書 ",ship:"送付状 ",letterpack:"宛名 ",plabel:"宛
 // 今までメールで送れるのは経理への報告だけで、請求先には印刷して渡すしかなかった。
 // ・PDFは経理報告と同じ html2pdf（画面の見た目のまま添付される）
 // ・送信は sendPartnerMail（添付対応版）。出荷に invoiceMailedAt / receiptMailedAt が残る
-// ・宛先の初期値: 認定事業者への請求なら partnerEmail（ドキュメントIDがメールアドレス）
+// ・宛先の初期値: 認定パートナーへの請求なら partnerEmail（ドキュメントIDがメールアドレス）
 const MAIL_DOC_LABEL = { invoice: "請求書", receipt: "領収証" };
 
 function mailDocTemplate(kind, s, st){
@@ -627,7 +627,7 @@ export function printableClone(){
   return { clone, cleanup: () => holder.remove() };
 }
 
-// 宛先は「認定事業者 → 出荷の送付先メール → 案件の担当者メール」の順で自動で入れる。
+// 宛先は「認定パートナー → 出荷の送付先メール → 案件の担当者メール」の順で自動で入れる。
 // 入れたあとも画面で直せる（先方の担当が変わることがあるため）。
 async function defaultMailTo(d){
   if(d.partnerEmail) return d.partnerEmail;
@@ -961,7 +961,7 @@ onAuthStateChanged(auth, async (user)=>{
     document.title = (TITLES[type]||"")+(d.poNumber||d.soNumber||"");
 
     if(type==="letterpack" || type==="plabel"){
-      // plabel=認定事業者宛（partners/{pid}）／letterpack=出荷のお届け先
+      // plabel=認定パートナー宛（partners/{pid}）／letterpack=出荷のお届け先
       let toObj = d;
       if(type==="plabel"){
         toObj = { company:d.corpName||"", officeName:d.partnerName||"", postal:d.postal||"", address:d.address||"", phone:d.phone||"" };

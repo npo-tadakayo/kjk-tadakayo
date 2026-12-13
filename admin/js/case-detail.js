@@ -812,7 +812,7 @@ function renderSubsidyAuto(res) {
   }
   const notes = [];
   for (const r of unknownRows) notes.push(`${escHtml(r.soNumber || "出荷")}: ${escHtml(r.reason)}。A は対象外の分を含んだ額を出しています。申請の前に台数を確かめてください。`);
-  if (res.dropship) notes.push("認定事業者への卸（税抜の単価）の出荷が含まれています。事業所が申請する金額は、認定事業者が事業所に出す領収証の額です。");
+  if (res.dropship) notes.push("認定パートナーへの卸（税抜の単価）の出荷が含まれています。事業所が申請する金額は、認定パートナーが事業所に出す領収証の額です。");
   if (res.canceledCount) notes.push(`キャンセルした出荷 ${res.canceledCount}件は数えていません。`);
   if (notes.length) html += notes.map((x) => `<p class="sa-note"><i class="ti ti-alert-triangle" aria-hidden="true"></i> ${x}</p>`).join("");
   body.innerHTML = html;

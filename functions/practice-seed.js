@@ -327,7 +327,7 @@ function buildPracticeSeed(now, opts = {}) {
     });
   });
 
-  // --- 認定事業者（架空。ドキュメントID＝メール）---
+  // --- 認定パートナー（架空。ドキュメントID＝メール）---
   seed.partners["practice-partner@example.jp"] = {
     email: "practice-partner@example.jp",
     company: "【練習】認定パートナー株式会社", partnerName: "【練習】認定パートナー株式会社",

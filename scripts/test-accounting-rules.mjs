@@ -166,7 +166,7 @@ const REAL = {
     pOrd("PO-59", 100, "", { status: "draft", deliverLocationId: "L5" }),
   ],
   shipments: [
-    out("SH-1", 10, "2026-06-04", { shipType: "stock", fulfillment: "warehouse" }),     // 認定事業者へ在庫から（出荷に入る）
+    out("SH-1", 10, "2026-06-04", { shipType: "stock", fulfillment: "warehouse" }),     // 認定パートナーへ在庫から（出荷に入る）
     out("SH-2", 30, "2026-05-29", { shipType: "dropship", fulfillment: "direct", poNumber: "PO-45" }),
     out("SH-3", 200, "2026-07-30", { shipType: "dropship", fulfillment: "direct", poNumber: "PO-47" }),
     out("SH-4", 60, "2026-07-30", { shipType: "dropship", fulfillment: "direct", poNumber: "PO-48" }),

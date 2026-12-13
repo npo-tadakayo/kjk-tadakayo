@@ -13,10 +13,5 @@
     "zure": "N9",
     "reason": "公開ページ（mitsumori.html・js/order-consent-page.js）は普通のスクリプトで money-format.js を読み込めず、円の表示を自前で持つ",
     "max": 4
-  },
-  "partner-name-count": {
-    "zure": "決定7",
-    "reason": "「認定事業者」の呼び名が画面・書類に残っている（直すたびに max を下げる）",
-    "max": 200
   }
 }

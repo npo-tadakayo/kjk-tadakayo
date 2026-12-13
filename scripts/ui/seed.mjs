@@ -54,7 +54,7 @@ export const SHIPMENT = { id: "ui-ship-1", case: CASES.A };
 // 有効な認定パートナー（2026-12-12 2-1a: パートナー管理タブのボタンの出し分けを確かめる。ダミー）
 export const PARTNER = { email: "test-partner@example.com", partnerName: "テストパートナーA" };
 
-// 認定事業者からの受注（2026-12-12 2-1c: 受注の一覧の状態の選択欄が、閲覧のみで止まるかを確かめる。ダミー）
+// 認定パートナーからの受注（2026-12-12 2-1c: 受注の一覧の状態の選択欄が、閲覧のみで止まるかを確かめる。ダミー）
 export const PARTNER_ORDER = { id: "ui-po-1", soNumber: "SO-UI-0001" };
 
 // JS の値を Firestore REST の Value に直す（使う型だけ）

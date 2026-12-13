@@ -311,7 +311,7 @@ console.log(`OK: test-functions-wiring ${n} 件`);
   console.log("OK test-functions-wiring 追加: 全件失敗で記録を消す");
 }
 
-// ===== 2026-10-21 Codex 指摘: 請求先が認定事業者（dropship）の下書きは Web 申込で使い直さない =====
+// ===== 2026-10-21 Codex 指摘: 請求先が認定パートナー（dropship）の下書きは Web 申込で使い直さない =====
 {
   const { createRequire } = await import("node:module");
   const F2 = createRequire(import.meta.url)("../functions/accept-flow.js");
@@ -456,7 +456,7 @@ console.log(`OK: test-functions-wiring ${n} 件`);
     [/dueRule: "net14"/, "dueRule"],
     [/shippedBy: me\.name, shippedByEmail: me\.email, shippedAt: now/, "shippedBy*"],
     [/warehouseIssue: admin\.firestore\.FieldValue\.delete\(\)/, "差し戻しを消す"],
-    [/po\.ref, \{ status: "shipped"/, "認定事業者の受注も出荷済に"],
+    [/po\.ref, \{ status: "shipped"/, "認定パートナーの受注も出荷済に"],
     [/poAct\.action === "set"\) tx\.update\(po\.ref/, "受注を出荷済にするのは受付済・受注確定のときだけ"],
   ]) if (!re.test(wc)) throw new Error(`warehouseComplete: ${what}が無い`);
   if (!/warehouseComplete\(me, shipmentId, "ship"/.test(blockOf("warehouseShip"))) throw new Error("warehouseShip: 発送で呼んでいない");

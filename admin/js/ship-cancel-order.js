@@ -1,10 +1,10 @@
-// admin/js/ship-cancel-order.js — 認定事業者の受注（partnerOrders）から作った出荷をキャンセルしたときの、受注の戻し先（点検9の続き）。
+// admin/js/ship-cancel-order.js — 認定パートナーの受注（partnerOrders）から作った出荷をキャンセルしたときの、受注の戻し先（点検9の続き）。
 // 決定（2026-11-13 次田さん）:「その都度、人が選ぶ」＝ キャンセルの画面で、受注をどこへ戻すかを人が選ぶ。
 // 純粋関数だけを置く（Firestore にも DOM にも触らない）。テスト: node scripts/test-ship-cancel-order.mjs
 // 呼び出し元: supply.js（キャンセルの画面・キャンセルのトランザクション）
 //
 // 受注の状態（supply.js PO_STATUS）と、出荷とのつながり:
-//   received（受付済）  … 認定事業者のポータル・発注ファイルの取り込みで入った直後
+//   received（受付済）  … 認定パートナーのポータル・発注ファイルの取り込みで入った直後
 //   confirmed（受注確定）… 「出荷へ」で出荷を依頼した時点（shipFromOrder）
 //   shipped（出荷済）    … その出荷を「発送済にする」で（markShipped・Functions の倉庫の発送完了）
 //   canceled（キャンセル）… 人が受注一覧の選択で変える
@@ -23,10 +23,10 @@ export const ORDER_RETURN_CHOICES = [
 ];
 const CHOICE_VALUES = ORDER_RETURN_CHOICES.map((c) => c.value);
 
-export const ORDER_RETURN_REQUIRED_MSG = "認定事業者の受注をどこへ戻すかを選んでください";
+export const ORDER_RETURN_REQUIRED_MSG = "認定パートナーの受注をどこへ戻すかを選んでください";
 export const ORDER_RETURN_STALE_MSG = "受注の様子が画面を開いたときと変わっています。画面を閉じて、もう一度キャンセルを開いてください";
 
-/** 認定事業者の受注から作った出荷か（partnerOrderId が入っているか） */
+/** 認定パートナーの受注から作った出荷か（partnerOrderId が入っているか） */
 export function isPartnerOrderShipment(s) {
   return !!(s && typeof s.partnerOrderId === "string" && s.partnerOrderId.trim());
 }
@@ -45,7 +45,7 @@ export function validateOrderReturn(choice) {
  * @param {object|null} p.order  受注（読めた中身。無ければ null）
  * @param {object[]} [p.shipments] 同じ受注にひも付く出荷（キャンセルにする出荷を含んでも含まなくてもよい）
  * @returns {{kind:"none"|"missing"|"others"|"ask", others?:string[]}}
- *   none    … 認定事業者の受注から作った出荷ではない（今までどおり。何も聞かない・何も変えない）
+ *   none    … 認定パートナーの受注から作った出荷ではない（今までどおり。何も聞かない・何も変えない）
  *   missing … 受注が見つからない（消されている）。受注は変えない
  *   others  … 同じ受注にほかの生きた出荷がある。受注は変えない（others に出荷番号）
  *   ask     … 戻し先を人に選ばせる
@@ -81,7 +81,7 @@ export function orderReturnWrites({ order, ship, choice, by, now, nowIso, cancel
   const from = o.status || "";
   const so = s.soNumber || "（番号なし）";
   const label = ORDER_RETURN_CHOICES.find((c) => c.value === choice).label;
-  const text = `認定事業者の受注${o.soNumber ? ` ${o.soNumber}` : ""}: ${ORDER_STATUS_LABEL[from] || from || "—"} → ${ORDER_STATUS_LABEL[choice]}（${label}・${by || "—"} が選択）`;
+  const text = `認定パートナーの受注${o.soNumber ? ` ${o.soNumber}` : ""}: ${ORDER_STATUS_LABEL[from] || from || "—"} → ${ORDER_STATUS_LABEL[choice]}（${label}・${by || "—"} が選択）`;
   const logEntry = {
     at: nowIso || "", by: by || "", shipId: s._id || s.id || "", shipSoNumber: s.soNumber || "",
     from, to: choice, choiceLabel: label, cancelReason: cancelReason || "",

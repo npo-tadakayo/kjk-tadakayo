@@ -3,7 +3,7 @@
 // ・事業所へ請求する出荷＝ 送料は請求しない。配送方法（レターパック・ゆうパック）を選んでも送料欄は 0 円のまま。
 //   名目には配送方法と「送料は当法人負担」を入れる（請求書・領収証には送料が0より大きいときだけ行が出るので、0円の行は出ない）。
 //   手で金額を入れたときは、保存の前に確認を出す（止めはしない。例外の余地を残す）。
-// ・認定事業者へ請求する出荷（卸・直送）＝ 今までどおり。料金表（税込の実費）を税抜に直して送料欄に入れる（仕入れ送料の転嫁）。
+// ・認定パートナーへ請求する出荷（卸・直送）＝ 今までどおり。料金表（税込の実費）を税抜に直して送料欄に入れる（仕入れ送料の転嫁）。
 //
 // 「事業所へ請求するか」の判定は、請求書の税基準（invoice-doc.js の priceIsTaxIncluded＝supply.js の billsPartner の逆）と同じ。
 // 新しい判定は作らない（ズレると請求書と送料の扱いが食い違う）。
@@ -15,7 +15,7 @@ import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 C
 import { isLocked } from "./ship-flow.js";
 import { exclOfIncl } from "./money-rules.js";
 
-/** 事業所へ請求する出荷か（＝認定事業者に請求する出荷ではない）。請求書の判定と同じ */
+/** 事業所へ請求する出荷か（＝認定パートナーに請求する出荷ではない）。請求書の判定と同じ */
 export function billsOffice(s) { return priceIsTaxIncluded(s); }
 
 /** 料金表（税込の実費）→ 送料欄（税抜）。消費税は切り捨て（money-rules.js の exclOfIncl そのもの。2026-12-12 2-2a・決定18）。
@@ -57,14 +57,14 @@ export function autoShipFee({ office, method, packs, letterpackFee, yupackSize, 
 
 /**
  * 持ち出し → 発送 で依頼し直すときに入れ直す送料と、確認の文。
- * 事業所向け＝0円のまま（名目だけレターパックにする）。認定事業者向け＝今までどおりレターパックの送料。
+ * 事業所向け＝0円のまま（名目だけレターパックにする）。認定パートナー向け＝今までどおりレターパックの送料。
  */
 export function returnToShipFee({ office, packs, letterpackFee }) {
   const a = autoShipFee({ office, method: "letterpack", packs, letterpackFee });
   const patch = { shippingMethod: "letterpack", shippingFee: a.fee, shippingLabel: a.label };
   const confirmText = office
     ? `持ち出しから発送に変えました。\n事業所向けの出荷なので、送料は請求しません（0円のまま・名目は「${a.label}」）。この内容で依頼します。\nゆうパックなど別の送り方のときは、依頼のあと「送付先・数量を直す」で配送方法を直してください。`
-    : null; // 認定事業者向けの文は supply.js 側（今までどおり）
+    : null; // 認定パートナー向けの文は supply.js 側（今までどおり）
   const doneText = office
     ? `持ち出しから発送に変えました（送料は当法人負担・0円）`
     : `持ち出しから発送に変えたため、送料を「${a.label}」にしました`;
@@ -85,7 +85,7 @@ const OFFICE_FEE_SUFFIX = `（${OFFICE_FEE_NOTE}）`;
 /**
  * 保存する送料の名目。事業所向けで送料が 0 円より大きいまま保存するときは、「（送料は当法人負担）」を外して
  * 「送料（レターパック 1通）」の形に直す（請求書に「…当法人負担 ¥660」と印字されないように・2026-11-12 レビュー中-2）。
- * 「当法人負担」の名目を使うのは送料が 0 円のときだけ。それ以外（認定事業者向け・0円・手で書いた名目）はそのまま。
+ * 「当法人負担」の名目を使うのは送料が 0 円のときだけ。それ以外（認定パートナー向け・0円・手で書いた名目）はそのまま。
  */
 export function feeLabelForSave({ office, fee, label }) {
   const l = String(label || "").trim();
@@ -97,7 +97,7 @@ export function feeLabelForSave({ office, fee, label }) {
 /**
  * 出荷種別（請求先）を変えるときに確認の文へ添える一言（金額は自動では変えない）。
  *   ・事業所向けへ変える × 送料あり ＝ 送料を請求しない決まりの案内（2026-11-12）
- *   ・認定事業者向けへ変える × 送料0円 × 郵送する出荷 ＝ 送料を入れる案内（2026-11-12 レビュー中-4）
+ *   ・認定パートナー向けへ変える × 送料0円 × 郵送する出荷 ＝ 送料を入れる案内（2026-11-12 レビュー中-4）
  * どちらでもなければ ""。
  */
 export function shipTypeChangeFeeNote({ from, to }) {
@@ -106,7 +106,7 @@ export function shipTypeChangeFeeNote({ from, to }) {
   if (nowOffice && !wasOffice && fee > 0)
     return `送料 ${yen(fee)}（税抜）が残っています。事業所向けの出荷では送料を請求しない決まりです。請求しない場合は、変更のあと「送付先・数量を直す」で送料を0円にしてください。`;
   if (!nowOffice && wasOffice && fee === 0 && (from && from.shippingMethod) !== "none")
-    return "送料が0円です。認定事業者向けは送料を請求する運用です。変更のあと「送付先・数量を直す」で送料を入れてください。";
+    return "送料が0円です。認定パートナー向けは送料を請求する運用です。変更のあと「送付先・数量を直す」で送料を入れてください。";
   return "";
 }
 
@@ -126,7 +126,7 @@ export function invoiceFeeConfirmText(s) {
  * 出荷の修正で台数を変えて、配送方法から送料を入れ直すときの確認の文。出さないときは null（2026-11-13）。
  * 既に送料が入っている（0円より大きい）出荷で、入れ直すと送料が 0 円になるときだけ確かめる
  * （＝事業所向けの決まりで 0 円になる場合。以前は確認なしで 0 円になっていた）。
- * 新規登録・送料0円の出荷・入れ直しても送料が残る（認定事業者向けの通数の増減など）ときは出さない。
+ * 新規登録・送料0円の出荷・入れ直しても送料が残る（認定パートナー向けの通数の増減など）ときは出さない。
  * @param {object} p
  * @param {boolean} p.editing    既存の出荷の修正か
  * @param {number}  p.currentFee いま送料欄に入っている送料（税抜）

@@ -1,4 +1,4 @@
-// admin/js/order-ship-rules.js — 認定事業者の受注（partnerOrders）と出荷のつなぎの判定（純粋 ESM・2026-11-13）
+// admin/js/order-ship-rules.js — 認定パートナーの受注（partnerOrders）と出荷のつなぎの判定（純粋 ESM・2026-11-13）
 // Firestore にも DOM にも触らない。テスト: node scripts/test-order-ship-rules.mjs
 // 呼び出し元: supply.js（受注一覧の「出荷へ」の出し分け・shipFromOrder・shipWithStock＝出荷一覧の「発送済にする」）
 //

@@ -16,7 +16,7 @@
 //   E. 一部だけのキャンセル → 何も変えない
 //   F. 承諾書で受注した案件 → 取り直しの印（orderConsentStale・理由 ship_canceled）。新しい承諾書で受注確定すると印も理由も消える
 //   G. ルールが効いている: 閲覧のみ（viewer）の人はキャンセルを書けない（何も変わらない）
-//   H. 認定事業者の受注から作った出荷（2026-11-13「その都度、人が選ぶ」・admin/js/ship-cancel-order.js）:
+//   H. 認定パートナーの受注から作った出荷（2026-11-13「その都度、人が選ぶ」・admin/js/ship-cancel-order.js）:
 //      選んだ戻し先（受注確定／受付済／キャンセル）が受注に入り、記録（lastShipCancel・shipCancelLog・出荷の partnerOrderReturn）が残る。
 //      選ばないと何も変わらない／viewer は書けない／通常の出荷は受注に触れない／同じ受注にほかの生きた出荷があれば受注は変えない
 //
@@ -275,7 +275,7 @@ check("viewer: 出荷・案件・見積もりは何も変わらない", (await g
 plan = await cancelLikeScreen(shipG.id);
 check("同じ出荷を職員（staff）なら戻せる", plan.kind === "revert" && (await get(cd("cG"))).status === 2);
 
-// ---------- H. 認定事業者の受注から作った出荷 ----------
+// ---------- H. 認定パートナーの受注から作った出荷 ----------
 // 画面（supply.js doCancelShipment）と同じ手順: 戻し先の検証 → 同じ受注の出荷を先に読む → トランザクションで出荷・受注を読み直し → 判定 → 書き込み
 async function cancelPartnerLikeScreen(shipId, { choice = "", by = "職員 太郎", reason = "事業所の都合", as = STAFF, openKind = "ask" } = {}) {
   const cdb = clientDb(as);

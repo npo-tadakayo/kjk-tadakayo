@@ -56,8 +56,8 @@ function render() {
   const S = r.sales;
   const mrow = (label, m) => `<tr><td>${esc(label)}</td><td class="num">${m.count}件</td><td class="num">${yen(m.total)}</td><td class="num">${yen(m.tax)}</td>
     <td class="num">${m.direct.count}件 ${yen(m.direct.total)}</td><td class="num">${m.partner.count}件 ${yen(m.partner.total)}</td></tr>`;
-  html += section(1, "売上（期中）", "請求日（請求済にした日）が期首〜締め日の出荷です。直接＝事業所への請求、直送＝認定事業者への請求。金額は税込。請求したあとにキャンセルにした出荷は、ここ（過去の月の売上）からも消えます（経理へ報告済みの数字と合わないときは、キャンセルした出荷を確かめてください）。",
-    S.count ? table(["月", "#件数", "#税込合計", "#うち消費税", "#直接（事業所）", "#直送（認定事業者）"],
+  html += section(1, "売上（期中）", "請求日（請求済にした日）が期首〜締め日の出荷です。直接＝事業所への請求、直送＝認定パートナーへの請求。金額は税込。請求したあとにキャンセルにした出荷は、ここ（過去の月の売上）からも消えます（経理へ報告済みの数字と合わないときは、キャンセルした出荷を確かめてください）。",
+    S.count ? table(["月", "#件数", "#税込合計", "#うち消費税", "#直接（事業所）", "#直送（認定パートナー）"],
       S.byMonth.map((m) => mrow(m.month, m)).join(""), `<tr class="acc-tot">${mrow("合計", S).replace(/^<tr>|<\/tr>$/g, "")}</tr>`)
       + `<details style="margin:0 16px 14px"><summary class="acc-sub" style="cursor:pointer">明細（${S.count}件）</summary>`
       + table(["請求日", "出荷番号", "請求先", "種類", "#税込", "#うち消費税"], S.rows.map((x) => `<tr><td>${esc(x.invoicedAt)}</td><td>${esc(x.soNumber)}</td>

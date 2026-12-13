@@ -175,7 +175,7 @@ export function pickFreeTxnId(hash, exists, max = MAX_TXN_SUFFIX) {
 }
 
 // ===== 照合 =====
-/** 請求先の同一判定キー（supply.js の billToKey と同じ: 直送＝認定事業者のメール／直接＝事業所名） */
+/** 請求先の同一判定キー（supply.js の billToKey と同じ: 直送＝認定パートナーのメール／直接＝事業所名） */
 export function billToKeyOf(s) {
   return s.shipType === "dropship" ? (s.partnerEmail || s.partnerName || "") : (s.company || s.officeName || "");
 }

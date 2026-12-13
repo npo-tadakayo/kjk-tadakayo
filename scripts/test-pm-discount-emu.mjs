@@ -7,7 +7,7 @@
 //   C. 検査: 理由なし・標準額超え・同じ額は拒否／下限を下回る値引きは止めずに belowFloor と ⚠
 //   D. 受注確定（staffAcceptQuote）で作る出荷に値引きの行と記録が入る
 //   E. 台数を変える改版（reviseQuote）で値引きは外れ、活動に残る
-//   F. 出荷に値引き: 請求済は拒否・認定事業者向けは拒否・入れ直しは置き換え（1行）・外す
+//   F. 出荷に値引き: 請求済は拒否・認定パートナー向けは拒否・入れ直しは置き換え（1行）・外す
 //   G〜L（独立レビューの直し・2026-11-13）: 見積もりのある下書き・依頼済の出荷は拒否（中-1）／Web の申込で使い直す出荷の値引きは
 //     黙って消さず記録（中-1）／記録の無い値引きは行を作らず記録（低-3）／承諾書の取り直しの印（中-3）／同時の値引きは1つだけ通る（中-2）／
 //     下書きの出荷の前の値引きを「前の額」に（低-4）
@@ -176,7 +176,7 @@ await seed([
 r = await call("setShipmentDiscount", ADMIN, { shipmentId: "sFi", amount: 1000, reason: "x" });
 check("請求済は拒否", !r.ok && r.code === "failed-precondition" && /請求書を出す前/.test(r.msg));
 r = await call("setShipmentDiscount", ADMIN, { shipmentId: "sFd", amount: 1000, reason: "x" });
-check("認定事業者向けは拒否", !r.ok && /事業所向け/.test(r.msg));
+check("認定パートナー向けは拒否", !r.ok && /事業所向け/.test(r.msg));
 r = await call("setShipmentDiscount", ADMIN, { shipmentId: "sFn", amount: 1000, reason: "x" });
 check("伴走支援費の行が無い出荷は拒否", !r.ok && /標準額|伴走支援費/.test(r.msg));
 r = await call("setShipmentDiscount", ADMIN, { shipmentId: "sF", amount: 4500, reason: "出荷で値引き" });

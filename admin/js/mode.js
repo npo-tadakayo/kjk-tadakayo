@@ -189,7 +189,7 @@ export async function ensureMyPracticeCases(user) {
   // ID は Firebase Auth の UID（人ごとに一意）。メールを記号置き換えすると first.last@ と first-last@ が
   // 同じになって他人の案件を「作成済み」と見てしまう（Codex 指摘）。UID が取れないときはメールを壊さずに符号化する
   const key = user.uid || encodeURIComponent(email.toLowerCase()).replace(/%/g, "_").replace(/\./g, "_2E");
-  // 1件は準備の始め（担当者決定）、1件は伴走支援待ち
+  // 1件は準備の始め（担当営業決定）、1件は伴走支援待ち
   const plans = [
     { status: 3, label: "A", pref: "東京都", city: "練馬区", memo: "練習用：あなたが担当する案件です。事前確認から進めてみましょう。" },
     { status: 7, label: "B", pref: "大阪府", city: "堺市堺区", memo: "練習用：伴走支援の日程を決めて、記録を残してみましょう。" },

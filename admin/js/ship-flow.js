@@ -40,7 +40,7 @@ export function recordShippedLabel(s) { return isPickup(s) ? "すでに受け渡
 export function shipStatusOf(s) { return (s && s.status) || "shipped"; }
 
 // 自社の倉庫（保管場所）を通る出荷か。発送元の欄・「自社在庫から発送」のバッジはこれで出し分ける。
-//   fulfillment:"direct"    … 直送発注から自動生成（AB Circle から認定事業者へ直接）。自社在庫を通らない
+//   fulfillment:"direct"    … 直送発注から自動生成（AB Circle から認定パートナーへ直接）。自社在庫を通らない
 //   fulfillment:"warehouse" … 出荷モーダルなどから登録。自社在庫から出す
 //   未設定                  … 古いデータ・Web申込の下書き。自社在庫から出す（従来どおり）
 export function usesWarehouse(s) { return ((s && s.fulfillment) || "warehouse") !== "direct"; }

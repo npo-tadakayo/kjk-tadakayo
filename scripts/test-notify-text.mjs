@@ -298,7 +298,7 @@ t("consentSignedText", () => {
   assert.equal(s, [
     "【署名】承諾書にオンラインで署名されました [案件 #7]",
     "<users/99999> さん、内容をご確認ください",
-    "事業所: 【滋賀県 大津市】△△（担当者決定）",
+    "事業所: 【滋賀県 大津市】△△（担当営業決定）",
     "👉 https://kjk-tadakayo-admin.web.app/case-detail.html?id=cid",
   ].join("\n"));
   const none = N.consentSignedText({ kase, assignee: null });

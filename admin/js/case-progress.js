@@ -18,13 +18,13 @@
 //   3) 案件詳細だけ: 状態が「新規受信」で、対応記録に「ステータス変更」が1行も無いときは受信日（一度も変わっていない）
 //   どれでも決まらなければ「—」（分からない）。一覧では 1) だけを使う（一覧で対応記録を読まないため）。
 
-import { STATUS_LABELS, LOST } from "./constants.js";
+import { STATUS_LABELS, STATUS_LABEL_ALIASES, LOST } from "./constants.js";
 
 export const PROGRESS_STEPS = [
   { key: "intake",  label: "受付",     tip: "問い合わせを受け、内容と重複を確かめる段階です（状態: 新規受信・確認中で、見積もりがまだ無いとき）。" },
   { key: "quote",   label: "見積",     tip: "見積もりを出して、お返事（発注）を待つ段階です（状態: 新規受信・確認中で、見積もりがあるとき）。" },
   { key: "order",   label: "発注",     tip: "発注を受けて受注確定にした段階です（状態: 受注確定）。" },
-  { key: "prep",    label: "準備",     tip: "担当を決め、事前準備を進める段階です（状態: 担当者決定・事前準備中）。" },
+  { key: "prep",    label: "準備",     tip: "担当を決め、事前準備を進める段階です（状態: 担当営業決定・事前準備中）。" },
   { key: "ship",    label: "出荷",     tip: "カードリーダーなどを発送する段階です。案件詳細では出荷の状態（下書き・依頼済み・発送済み）から決めます。一覧では案件の状態から決めます（伴走支援待ち以降なら済）。" },
   { key: "support", label: "伴走支援", tip: "訪問・オンラインで伴走支援をする段階です（状態: 伴走支援待ち・伴走支援実施済）。" },
   { key: "apply",   label: "申請",     tip: "申請書類をそろえ、申請・採択・入金を待つ段階です（状態: 書類準備完了・申請ガイド中・申請完了・採択待ち・採択・入金待ち）。" },
@@ -149,7 +149,8 @@ export function stageSince(kase, { activities = null } = {}) {
   if (changes.length) {
     const subj = changes[0].a.subject;
     const to = subj.slice(subj.lastIndexOf("→") + 1).trim();
-    return to === STATUS_LABELS[status] ? { at: changes[0].d, source: "activity" } : { at: null, source: null };
+    const names = [STATUS_LABELS[status], ...(STATUS_LABEL_ALIASES[status] || [])]; // 前の名前で残った記録も同じ状態（2-6b）
+    return names.includes(to) ? { at: changes[0].d, source: "activity" } : { at: null, source: null };
   }
   if (status === 1) {
     const r = toDate(kase.receivedAt) || toDate(kase.createdAt);

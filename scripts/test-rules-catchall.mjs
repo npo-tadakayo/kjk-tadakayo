@@ -139,8 +139,8 @@ await t("staff は出荷・見積・承諾書を書ける", async () => {
   await yes(setDoc(doc(db, "quotes", "q1"), { a: 1 }));
   await yes(setDoc(doc(db, "consentRequests", "r1"), { status: "pending" }));
 });
-await t("staff は認定事業者の発注を取り込める（partnerOrders の作成）", () => yes(addDoc(collection(as(STAFF), "partnerOrders"), { partnerEmail: PARTNER })));
-await t("認定事業者は自分の発注を作れる（従来どおり）", () => yes(addDoc(collection(as(PARTNER), "partnerOrders"), { partnerEmail: PARTNER })));
+await t("staff は認定パートナーの発注を取り込める（partnerOrders の作成）", () => yes(addDoc(collection(as(STAFF), "partnerOrders"), { partnerEmail: PARTNER })));
+await t("認定パートナーは自分の発注を作れる（従来どおり）", () => yes(addDoc(collection(as(PARTNER), "partnerOrders"), { partnerEmail: PARTNER })));
 await t("viewer は案件を読めるが書けない", async () => { await yes(getDoc(doc(as(VIEWER), "cases", "c1"))); await no(updateDoc(doc(as(VIEWER), "cases", "c1"), { status: 3 })); });
 await t("未登録の @tadakayo.jp は案件を読めない", () => no(getDoc(doc(as(NOREG), "cases", "c1"))));
 await t("未認証は案件を読めない", () => no(getDoc(doc(anon(), "cases", "c1"))));

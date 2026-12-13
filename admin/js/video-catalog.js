@@ -66,7 +66,7 @@ const CRM = [
   { id: "U4", no: 4, title: "請求・入金・経理報告", duration: "7分22秒", version: "v1.4", updated: "2026-11-08",
     desc: "請求書（発行日を入れて発行・支払期限は発行日から14日）、伴走支援が終わったときの請求書の確認と毎朝のまとめ、領収証（用途区分A/B）、入金と入金明細CSVの取り込み、未集金、返金明細書", file: "crm-u4",
     roles: ["供給管理", "経理"] },
-  { id: "U5", no: 5, title: "認定事業者とのやりとり", duration: "3分40秒", version: "v1.3", updated: "2026-09-14",
+  { id: "U5", no: 5, title: "認定パートナー（旧称：認定事業者）とのやりとり", duration: "3分40秒", version: "v1.3", updated: "2026-09-14",
     desc: "ポータル登録、発注ファイルの取り込み、卸価格", file: "crm-u5",
     roles: ["供給管理"] },
   { id: "U6", no: 6, title: "設定と管理", duration: "6分42秒", version: "v1.5", updated: "2026-11-08",

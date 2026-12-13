@@ -24,7 +24,7 @@ const entries = (c) => Object.entries(seed[c]);
 eq(Object.keys(seed.offices).length, 12, "事業所12");
 eq(Object.keys(seed.cases).length, 12, "案件12");
 eq(Object.keys(seed.shipments).length, 5, "出荷5（2026-10-21 依頼済を追加）");
-eq(Object.keys(seed.partners).length, 1, "認定事業者1");
+eq(Object.keys(seed.partners).length, 1, "認定パートナー1");
 // 見積は「3つの場面（1事業所・同一法人複数・改版済み）」を、改版の2版を含め5件で持つ
 eq(Object.keys(seed.quotes).length, 5, "見積5件（3つの場面）");
 const actCount = {};
@@ -159,8 +159,8 @@ eq(v1.estNo, v2.estNo, "改版でも見積番号は引き継ぐ");
 ok(vals("quotes").some((q) => !q.groupId && q.version === 1 && q.status === "issued"), "1事業所の見積がある");
 // 見積の合計は本番と同じ計算
 for (const q of vals("quotes")) ok(q.amounts.totalIncl > 0 && q.amounts.selfPay >= 0, "見積の金額が入っている");
-// 認定事業者のIDは example.jp
-for (const id of Object.keys(seed.partners)) ok(id.endsWith("@example.jp"), "認定事業者のID");
+// 認定パートナーのIDは example.jp
+for (const id of Object.keys(seed.partners)) ok(id.endsWith("@example.jp"), "認定パートナーのID");
 
 // 採番：seed の最大値の次から振られる
 const maxCase = Math.max(...vals("cases").map((c) => c.caseNumber));

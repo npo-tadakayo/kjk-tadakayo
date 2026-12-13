@@ -8,13 +8,13 @@
 //   ・案件にひも付く出荷が全部キャンセル（一部だけのキャンセルは戻さない）
 //   ・発送したことのある出荷が無い（キャンセル前の状態 statusBeforeCancel が発送済・請求済・入金済のものも含めて無い）
 //   ・入金の記録が1件も無い（返金済みでも「入金があった」として扱う）・請求書を発行・送付した記録が無い
-//   ・案件が 3 受注確定・5 担当者決定・6 事前準備中
+//   ・案件が 3 受注確定・5 担当営業決定・6 事前準備中
 // 入金・請求・発送の記録がある、または 7 伴走支援待ち以降の案件は「自動では戻さない」（保留）。画面に理由を出し、対応記録に残す。
 // 入金・消込の処理と金額には触れない（ここは読むだけ）。
 import { shipStatusOf, paymentsOf } from "./ship-flow.js";
 
 export const REVERT_TO_STATUS = 2;              // 確認中（見積もりを送って返事を待つ段階）
-export const REVERT_FROM_STATUSES = [3, 5, 6];  // 受注確定・担当者決定・事前準備中
+export const REVERT_FROM_STATUSES = [3, 5, 6];  // 受注確定・担当営業決定・事前準備中
 export const HOLD_PROGRESSED_STATUSES = [7, 8, 9, 10, 11, 12]; // 伴走支援待ち以降（日程が決まっている・支援が進んでいる）
 const ENGAGED = [...REVERT_FROM_STATUSES, ...HOLD_PROGRESSED_STATUSES];
 const SHIPPED_LIKE = ["shipped", "invoiced", "paid"];
