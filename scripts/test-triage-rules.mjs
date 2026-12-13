@@ -1,0 +1,218 @@
+// 振り分け担当（2026-12-14 第1段）の純粋関数のテスト。依存なし。node scripts/test-triage-rules.mjs
+//   ・設定の読み方（admin/js/triage-rules.js＝functions/triage-rules.mjs と同じ）: 空の県・県が不明は既定の人（次田さん）
+//   ・振り分け待ちの判定（admin/js/triage-wait.js）: 担当なし・終わっていない・県で絞る
+//   ・受付通知の2行（functions/notify-text.mjs）: 📍 伺える方・🧭 振り分け担当・担当あり・県が不明・まとめ
+//   ・振り分けた人を書く条件（functions/accept-flow.js の shouldRecordTriage）
+//   ・画面・Functions との結線（読んで確かめる）
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  TRIAGE_DEFAULT_EMAIL, cleanEmails, triageEmailsFor, fullTriageMap, triageMapForSave, prefecturesOfTriager, isTriageDefault,
+} from "../admin/js/triage-rules.js";
+import { isTriageWaiting, triageScope, inTriageScope, prefectureOfCase, triageWaitingCases } from "../admin/js/triage-wait.js";
+import { PREFECTURES } from "../admin/js/area.js";
+import * as NT from "../functions/notify-text.mjs";
+import { createRequire } from "node:module";
+
+const Flow = createRequire(import.meta.url)("../functions/accept-flow.js");
+let n = 0;
+const t = (name, fn) => { try { fn(); n++; } catch (e) { console.error(`NG: ${name}\n${e.stack}`); process.exit(1); } };
+const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+const DEF = TRIAGE_DEFAULT_EMAIL;
+
+// ---------- 設定の読み方 ----------
+t("設定の読み方: 値が無い県・空の県・県が不明は既定の人", () => {
+  assert.equal(PREFECTURES.length, 47);
+  const map = { "東京都": ["a@example.test", "b@example.test"], "大阪府": [], "京都府": ["", "  "], "愛知県": "a@example.test" };
+  assert.deepEqual(triageEmailsFor(map, "東京都"), ["a@example.test", "b@example.test"]);
+  assert.deepEqual(triageEmailsFor(map, "大阪府"), [DEF]);          // 空にした県
+  assert.deepEqual(triageEmailsFor(map, "京都府"), [DEF]);          // 空文字だけ
+  assert.deepEqual(triageEmailsFor(map, "愛知県"), [DEF]);          // 配列でない値
+  assert.deepEqual(triageEmailsFor(map, "北海道"), [DEF]);          // 値が無い県
+  assert.deepEqual(triageEmailsFor(map, ""), [DEF]);                // 県が不明
+  assert.deepEqual(triageEmailsFor(map, null), [DEF]);
+  assert.deepEqual(triageEmailsFor(undefined, "東京都"), [DEF]);    // 設定そのものが無い
+  assert.deepEqual(triageEmailsFor(null, ""), [DEF]);
+});
+t("設定の読み方: 重複（大文字小文字の違いも）・空白を整える", () => {
+  assert.deepEqual(cleanEmails([" A@example.test ", "a@example.test", "", null, "b@example.test"]), ["A@example.test", "b@example.test"]);
+  assert.deepEqual(cleanEmails(undefined), []);
+});
+t("全県ぶんの値: 47県すべてに1人以上・保存する値も同じ（空の県は作らない）", () => {
+  const full = fullTriageMap({ "東京都": ["a@example.test"], "大阪府": [] }, PREFECTURES);
+  assert.equal(Object.keys(full).length, 47);
+  assert.deepEqual(full["東京都"], ["a@example.test"]);
+  assert.deepEqual(full["大阪府"], [DEF]);
+  assert.deepEqual(full["沖縄県"], [DEF]);
+  for (const p of PREFECTURES) assert.ok(full[p].length >= 1, p);
+  assert.deepEqual(triageMapForSave({}, PREFECTURES), fullTriageMap({}, PREFECTURES));
+  assert.equal(Object.keys(triageMapForSave(undefined, PREFECTURES)).length, 47);
+});
+t("受け持つ県: 未設定の県は既定の人の受け持ち", () => {
+  const map = { "東京都": ["a@example.test"], "大阪府": ["A@example.test", "b@example.test"] };
+  assert.deepEqual(prefecturesOfTriager(map, "a@example.test", PREFECTURES), ["東京都", "大阪府"]); // 大文字小文字は同じ人
+  assert.deepEqual(prefecturesOfTriager(map, "b@example.test", PREFECTURES), ["大阪府"]);
+  assert.equal(prefecturesOfTriager(map, DEF, PREFECTURES).length, 45); // 東京・大阪以外は既定の人
+  assert.deepEqual(prefecturesOfTriager(map, "nobody@example.test", PREFECTURES), []);
+  assert.deepEqual(prefecturesOfTriager(map, "", PREFECTURES), []);
+  assert.ok(isTriageDefault(DEF.toUpperCase()));
+  assert.ok(!isTriageDefault("a@example.test"));
+});
+
+// ---------- 振り分け待ち ----------
+const kase = (o = {}) => ({ _id: "c", status: 1, assignedUserId: null, officeId: "o-tokyo", ...o });
+const offices = { "o-tokyo": { prefecture: "東京都" }, "o-osaka": { prefecture: "大阪府" }, "o-addr": { address: "福岡県福岡市博多区1-1" }, "o-none": {} };
+t("振り分け待ちの条件: 担当なし・対象外でない・失注／完了でない", () => {
+  assert.equal(isTriageWaiting(kase()), true);
+  for (const st of [1, 2, 3, 5, 7, 12]) assert.equal(isTriageWaiting(kase({ status: st })), true, `status ${st}`);
+  assert.equal(isTriageWaiting(kase({ status: 4 })), false);  // 失注
+  assert.equal(isTriageWaiting(kase({ status: 13 })), false); // 完了
+  assert.equal(isTriageWaiting(kase({ assignedUserId: "a@example.test" })), false);
+  assert.equal(isTriageWaiting(kase({ assignedUserId: "  " })), true);
+  assert.equal(isTriageWaiting(kase({ archived: true })), false);
+  assert.equal(isTriageWaiting(kase({ mergedInto: "x" })), false);
+  assert.equal(isTriageWaiting(null), false);
+});
+t("案件の県: 事業所の都道府県 → 住所から推定 → 不明", () => {
+  assert.equal(prefectureOfCase(kase(), offices), "東京都");
+  assert.equal(prefectureOfCase(kase({ officeId: "o-addr" }), offices), "福岡県");
+  assert.equal(prefectureOfCase(kase({ officeId: "o-none" }), offices), "");
+  assert.equal(prefectureOfCase(kase({ officeId: "x" }), offices), "");
+});
+t("振り分け待ちの範囲: 管理者・既定の人は全部（県が不明も）。ほかの人は受け持つ県だけ", () => {
+  const settings = { triageAssignees: { "東京都": ["tri@example.test"], "大阪府": ["tri@example.test", "o@example.test"] } };
+  const cases = [
+    kase({ _id: "tokyo" }), kase({ _id: "osaka", officeId: "o-osaka" }), kase({ _id: "fukuoka", officeId: "o-addr" }),
+    kase({ _id: "unknown", officeId: "o-none" }), kase({ _id: "done", status: 13 }), kase({ _id: "taken", assignedUserId: "x@example.test" }),
+  ];
+  const ids = (ctx) => triageWaitingCases(cases, { settings, officesById: offices, ...ctx }).map((c) => c._id);
+  assert.deepEqual(ids({ myEmail: "any@example.test", isAdmin: true }), ["tokyo", "osaka", "fukuoka", "unknown"]);
+  assert.deepEqual(ids({ myEmail: DEF, isAdmin: false }), ["tokyo", "osaka", "fukuoka", "unknown"]); // 既定の人＝管理者でなくても全部
+  assert.deepEqual(ids({ myEmail: "tri@example.test", isAdmin: false }), ["tokyo", "osaka"]);
+  assert.deepEqual(ids({ myEmail: "o@example.test", isAdmin: false }), ["osaka"]);
+  assert.deepEqual(ids({ myEmail: "nobody@example.test", isAdmin: false }), []);
+  // 設定が無い（全県が既定の人）なら、既定の人でない人には何も出ない
+  assert.deepEqual(triageWaitingCases(cases, { settings: {}, officesById: offices, myEmail: "tri@example.test", isAdmin: false }), []);
+  const sc = triageScope({ settings, myEmail: "tri@example.test", isAdmin: false });
+  assert.equal(inTriageScope("", sc), false);          // 県が不明は受け持つ人がいない（既定の人の分）
+  assert.equal(inTriageScope("大阪府", sc), true);
+  assert.equal(inTriageScope("", { all: true, prefectures: [] }), true);
+});
+
+// ---------- 受付通知の2行 ----------
+const U = (id, name, extra = {}) => ({ email: `${id}@example.test`, displayName: name, chatUserId: id, ...extra });
+const m = (id) => `<users/${id}>`;
+t("🧭 振り分け担当: メンション・県名・複数人・ほかN名・県が不明", () => {
+  assert.equal(NT.triageMentionLine([U("111111", "次田")], "東京都"), `🧭 振り分け担当（東京都）: ${m("111111")}`);
+  assert.equal(NT.triageMentionLine([U("111111", "A"), U("222222", "B")], "東京都"), `🧭 振り分け担当（東京都）: ${m("111111")} ${m("222222")}`);
+  assert.equal(NT.triageMentionLine([U("111111", "A")], ""), `🧭 振り分け担当（県が不明）: ${m("111111")}`);
+  // chat のユーザーIDが無い人は名前だけ（メンションにならない普通の文字）
+  assert.equal(NT.triageMentionLine([{ email: "x@example.test", displayName: "名無 太郎" }], "東京都"), "🧭 振り分け担当（東京都）: 名無 太郎さん");
+  assert.equal(NT.triageMentionLine([], "東京都"), "");
+  const many = Array.from({ length: 12 }, (_, i) => U(String(100000 + i), `P${i}`));
+  const line = NT.triageMentionLine(many, "東京都", { max: 10 });
+  assert.ok(line.endsWith("ほか2名") && line.split("<users/").length === 11, line);
+  // 県名・名前に Chat の書式・メンションに化ける記号が入っていても無害にする
+  assert.equal(NT.triageMentionLine([{ email: "x@example.test", displayName: "<users/all>" }], "<b>東京</b>"), "🧭 振り分け担当（b東京/b）: users/allさん");
+});
+t("担当: ◯◯さん", () => {
+  assert.equal(NT.assignedLine("職員 一郎"), "担当: 職員 一郎さん");
+  assert.equal(NT.assignedLine(""), "");
+  assert.equal(NT.assignedLine(null), "");
+  assert.equal(NT.assignedLine("<users/all>"), "担当: users/allさん");
+});
+t("2行（intakeAssignLines）: 伺える方＋振り分け担当／担当ありは担当の行／県が不明は伺える方なし", () => {
+  const area = [U("444444", "伺え", { serviceAreas: ["大阪府"], active: true, role: "staff" })];
+  const tri = [U("333333", "振分")];
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: area, triageUsers: tri }),
+    [`📍 この地域（大阪府）に伺える方: ${m("444444")}`, `🧭 振り分け担当（大阪府）: ${m("333333")}`]);
+  // 伺える人がいなければ 📍 は出さない
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: [], triageUsers: tri }), [`🧭 振り分け担当（大阪府）: ${m("333333")}`]);
+  // 練習生・無効の人は伺える方に出さない（今までの絞り込み）
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: [U("555555", "練習", { serviceAreas: ["大阪府"], active: true, role: "trainee" })], triageUsers: tri }),
+    [`🧭 振り分け担当（大阪府）: ${m("333333")}`]);
+  // 担当が決まっている: 🧭 の代わりに「担当」
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: area, triageUsers: tri, assignedName: "職員 一郎" }),
+    [`📍 この地域（大阪府）に伺える方: ${m("444444")}`, "担当: 職員 一郎さん"]);
+  // 県が不明: 伺える方は出さず、振り分け担当（県が不明）
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "", areaUsers: area, triageUsers: [U("111111", "次田")] }), [`🧭 振り分け担当（県が不明）: ${m("111111")}`]);
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "", areaUsers: [], triageUsers: [], assignedName: "職員 一郎" }), ["担当: 職員 一郎さん"]);
+  assert.deepEqual(NT.intakeAssignLines({}), []);
+});
+t("まとめ（groupIntakeLines）: 全部同じなら1組・違えば案件ごとに見出し付き", () => {
+  const a = ["📍 この地域（東京都）に伺える方: x", "🧭 振り分け担当（東京都）: y"];
+  assert.deepEqual(NT.groupIntakeLines([{ caseNumber: 1, lines: a }, { caseNumber: 2, lines: a }]), a);
+  assert.deepEqual(NT.groupIntakeLines([{ caseNumber: 1, lines: a }]), a);
+  const b = ["🧭 振り分け担当（大阪府）: z"];
+  assert.deepEqual(NT.groupIntakeLines([{ caseNumber: 1, lines: a }, { caseNumber: 2, lines: b }]), ["案件 #1", ...a, "案件 #2", ...b]);
+  assert.deepEqual(NT.groupIntakeLines([{ caseNumber: 1, lines: a }, { caseNumber: 2, lines: [] }]), a); // 行が無い案件は数えない
+  assert.deepEqual(NT.groupIntakeLines([]), []);
+  assert.deepEqual(NT.groupIntakeLines(null), []);
+});
+t("既定の人の名前と、notify-text が読む既定のメールは triage-rules と同じ", () => {
+  assert.equal(NT.TRIAGE_DEFAULT_EMAIL, DEF);
+  assert.ok(NT.TRIAGE_DEFAULT_NAME);
+});
+
+// ---------- 振り分けた人を書く条件 ----------
+const tsx = (ms) => ({ toMillis: () => ms });
+t("shouldRecordTriage: 空→人・assignedBy あり・assignedAt が変わった・まだ入っていない", () => {
+  const b = { assignedUserId: null };
+  const a = { assignedUserId: "s@example.test", assignedBy: "a@example.test", assignedAt: tsx(1) };
+  assert.equal(Flow.shouldRecordTriage(b, a), true);
+  assert.equal(Flow.shouldRecordTriage({}, a), true);
+  assert.equal(Flow.shouldRecordTriage(b, { ...a, assignedBy: "s@example.test" }), true);          // 自分で自分も書く
+  assert.equal(Flow.shouldNotifyAssign(b, { ...a, assignedBy: "s@example.test" }), true);          // 通知の判定とは別（通知の取りやめは index.js の isSelfAssign）
+  assert.equal(Flow.shouldRecordTriage({ assignedUserId: "x@example.test" }, a), false);           // 付け替え
+  assert.equal(Flow.shouldRecordTriage(b, { ...a, triagedBy: "old@example.test" }), false);        // 一度入ったら上書きしない
+  assert.equal(Flow.shouldRecordTriage(b, { ...a, assignedBy: "" }), false);                        // 決めた人がいない
+  const { assignedBy, ...noBy } = a; assert.equal(Flow.shouldRecordTriage(b, noBy), false);        // 統合
+  assert.equal(Flow.shouldRecordTriage(b, { assignedUserId: "s@example.test", assignedBy: "a@example.test" }), false); // assignedAt なし
+  assert.equal(Flow.shouldRecordTriage({ assignedAt: tsx(1) }, { ...a, assignedAt: tsx(1) }), false); // assignedAt が変わっていない
+  assert.equal(Flow.shouldRecordTriage(b, { ...a, archived: true }), false);
+  assert.equal(Flow.shouldRecordTriage(b, { ...a, mergedInto: "z" }), false);
+  assert.equal(Flow.shouldRecordTriage(b, { ...a, assignedUserId: null }), false);                 // 担当を外した
+  // 書き込み後の再発火（triagedBy が入った後・担当は変わらない）: 通知の判定も記録の判定も false
+  const done = { ...a, triagedBy: "a@example.test" };
+  assert.equal(Flow.shouldNotifyAssign(done, done), false);
+  assert.equal(Flow.shouldRecordTriage(done, done), false);
+});
+
+// ---------- 結線（読んで確かめる） ----------
+t("結線: Functions（index.js）", () => {
+  const idx = read("functions/index.js");
+  // 通知しない return（自分で自分）より前に記録する
+  const rec = idx.indexOf("await recordTriagedBy(caseId, before, after)");
+  const selfRet = idx.indexOf('if (nt.isSelfAssign(assignee, by))');
+  assert.ok(rec > 0 && selfRet > rec, "記録は自分で自分の return より前");
+  assert.match(idx, /async function recordTriagedBy[\s\S]*db\.runTransaction[\s\S]*cur\.triagedBy[\s\S]*tx\.update\(ref, \{ triagedBy: by, triagedByName: name, triagedAt:/);
+  // 受付通知: 5種類すべてで intakeLinesFor を付ける（【新規】【追記】【見積】×2【受注】×4）
+  assert.equal((idx.match(/intakeLinesFor\(/g) || []).length, 1 + 7 + 0, "呼び出し（定義1＋【追記】【新規】【見積】2・【受注】4）");
+  for (const re of [
+    /NOTIFY_HEADS\.lpAppend\}[^\n]*\$\{intakeLp\}/,
+    /NOTIFY_HEADS\[lpNewHeadKey\(intent\)\]\}[^\n]*\$\{intakeNew\}/,
+    /NOTIFY_HEADS\.quote\}見積もり作成 [^\n]*\$\{intakeQ\}/,
+    /\+ intakeG,/,
+    /acceptChatSupplyLine\(\[acc\]\) \+ intakeOrder/,
+    /acceptChatSupplyLine\(outs\) \+ intakeOrder/,
+    /acceptChatSupplyLine\(newly\) \+ intakeA/,
+    /acceptChatSupplyLine\(\[acc\]\) \+ intakeAq/,
+  ]) assert.match(idx, re, String(re));
+  // 【見積】の通知のオン・オフ（notifyQuoteChat）は今までどおり
+  assert.equal((idx.match(/notifySettings\.notifyQuoteChat === true/g) || []).length, 2);
+  assert.match(idx, /loadTriage = \(\) => \(_tr \|\|= import\("\.\/triage-rules\.mjs"\)\)/);
+});
+t("結線: ルール・設定・ホーム・案件一覧", () => {
+  assert.match(read("firestore.rules"), /caseTriageUntouched\(\)[\s\S]*affectedKeys\(\)\.hasAny\(\['triagedBy', 'triagedByName', 'triagedAt'\]\)/);
+  assert.match(read("firestore.rules"), /allow update: if isEditor\(\) && caseStatusChangeAllowed\(\) && caseTriageUntouched\(\)/);
+  const st = read("admin/js/settings.js");
+  assert.match(st, /triageAssignees/); assert.match(st, /triageMapForSave/);
+  assert.match(read("admin/settings.html"), /id="triageList"/);
+  const dash = read("admin/js/dashboard.js");
+  assert.match(dash, /triageWaitingCases/); assert.match(dash, /triage=wait/);
+  const cs = read("admin/js/cases.js");
+  assert.match(cs, /triageWaitingCases|isTriageWaiting/); assert.match(cs, /triageFilter/);
+  assert.match(read("admin/cases.html"), /id="triageFilter"/);
+});
+
+console.log(`ok triage-rules（${n}件）`);

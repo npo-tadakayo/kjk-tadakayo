@@ -14,8 +14,9 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, PREFO, putPrefOffices, deletePrefOffices, readActivities, putMissingCaseReply, MISSING_CASE_ACT, putGroupReplyMarks, deleteReplyWaitData, readReplyWaitDays } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, PREFO, putPrefOffices, deletePrefOffices, readActivities, putMissingCaseReply, MISSING_CASE_ACT, putGroupReplyMarks, deleteReplyWaitData, readReplyWaitDays, TRIAGE, putTriageData, deleteTriageData, readTriageSettings } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
+import { TRIAGE_DEFAULT_EMAIL } from "../../admin/js/triage-rules.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
 
@@ -1937,6 +1938,119 @@ async function runReplyWaitRole(browser, role) {
   await ctx.close();
 }
 
+// 振り分け担当と「振り分け待ち」（2026-12-14 第1段）: 設定の「振り分け担当」（管理者だけ・47県・候補・保存）と、ホームの「振り分け待ち」の行・案件一覧の絞り込み。
+// 閲覧のみ→スタッフ→管理者の順（管理者が設定を書き換えるので最後）。終わったら足した案件・事業所・設定を消す
+async function runTriage(browser) {
+  await putTriageData();
+  try {
+    for (const roleKey of ["viewer", "staff", "admin"]) await runTriageRole(browser, roleKey);
+  } finally {
+    await deleteTriageData().catch(() => {});
+  }
+}
+async function runTriageRole(browser, role) {
+  const S = "振り分け担当";
+  const ctx = await browser.newContext({ locale: "ja-JP", timezoneId: "Asia/Tokyo" });
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on("pageerror", (e) => errs.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error") errs.push(`console.error: ${m.text()}`); });
+  page.on("dialog", (d) => { d.accept().catch(() => {}); });
+  // ホームの「今日やること」の行（件数が合うまで待つ）。admin＝全部（東京・大阪・県が不明の3件）／スタッフ＝受け持つ大阪府の1件／閲覧のみ＝受け持ちなしで行そのものが出ない
+  const expected = { admin: 3, staff: 1, viewer: 0 }[role];
+  const triRow = () => page.locator("#todoList .todo-row", { hasText: "振り分け待ち" });
+  await check(role, S, `ログインしてホームを開ける`, async () => {
+    await login(ctx, page, USERS[role]);
+    await page.goto(`${BASE}/dashboard.html?emu=1`);
+    await page.locator("#todoList .todo-row").first().waitFor({ timeout: WAIT });
+  });
+  if (expected > 0) {
+    await check(role, S, `ホーム: 「振り分け待ち」の行が ${expected}件（${role === "admin" ? "全部・県が不明を含む" : "自分が受け持つ県の分だけ"}。完了・失注・担当ありは数えない）`, async () => {
+      await page.waitForFunction((n) => { const r = [...document.querySelectorAll("#todoList .todo-row")].find((x) => x.innerText.includes("振り分け待ち")); return r && r.innerText.includes(`${n}件`); }, expected, { timeout: WAIT })
+        .catch(async () => { throw new Error(`件数が ${expected} にならない: ${(await page.locator("#todoList").innerText()).replace(/\s+/g, " ").slice(0, 200)}`); });
+    });
+    await check(role, S, "「開く」で案件一覧が「振り分け待ち」の絞り込みで開き、同じ件数だけ出る", async () => {
+      await Promise.all([page.waitForURL(/cases\.html\?[^#]*triage=wait/, { timeout: WAIT }), triRow().locator("a.todo-open").click()]);
+      await page.waitForFunction((n) => document.querySelectorAll("#casesBody tr[data-href]").length === n && document.getElementById("triageFilter")?.value === "wait", expected, { timeout: WAIT })
+        .catch(async () => { throw new Error(`一覧が ${expected} 件・絞り込み「振り分け待ち」にならない: 行 ${await page.locator("#casesBody tr[data-href]").count()}・選択 ${await page.locator("#triageFilter").inputValue().catch(() => "?")}`); });
+      const t = await page.locator("#casesBody").innerText();
+      assert(!t.includes("振分完了") && !t.includes("振分失注") && !t.includes("振分担当あり"), "完了・失注・担当ありの案件が出ている");
+      if (role === "staff") assert(t.includes("振分大阪") && !t.includes("振分東京") && !t.includes("振分不明"), `スタッフの一覧: ${t.replace(/\s+/g, " ").slice(0, 120)}`);
+      if (role === "admin") assert(t.includes("振分東京") && t.includes("振分大阪") && t.includes("振分不明"), `管理者の一覧: ${t.replace(/\s+/g, " ").slice(0, 120)}`);
+    });
+    await check(role, S, "絞り込みを「すべて」に戻すと、ほかの案件も出る", async () => {
+      await page.selectOption("#triageFilter", "");
+      await page.waitForFunction((n) => document.querySelectorAll("#casesBody tr[data-href]").length > n, expected, { timeout: WAIT });
+    });
+  } else {
+    await check(role, S, "ホーム: 受け持ちが無い人には「振り分け待ち」の行が出ない（0件の行を並べない）", async () => {
+      await page.waitForFunction(() => (document.querySelector("#todoList")?.innerText || "").includes("止まっている案件"), null, { timeout: WAIT });
+      await page.waitForTimeout(800); // 事業所・案件が届いたあとで出ないこと
+      assert((await triRow().count()) === 0, "行が出ている");
+    });
+    await check(role, S, "案件一覧の絞り込みに「振り分け待ち」があり、選ぶと0件になる", async () => {
+      await page.goto(`${BASE}/cases.html?emu=1&triage=wait`);
+      await page.locator("#triageFilter").waitFor({ timeout: WAIT });
+      await page.waitForFunction(() => document.getElementById("triageFilter").value === "wait" && document.getElementById("emptyEl").style.display === "block", null, { timeout: WAIT });
+    });
+  }
+  // 設定: 管理者だけ（ほかのロールは画面に入れない）
+  await check(role, S, role === "admin" ? "設定: 「振り分け担当」が47県の行で出る（未設定の県は「未設定」）" : "設定: 管理者でないと「振り分け担当」を見られない", async () => {
+    await page.goto(`${BASE}/settings.html?emu=1`);
+    if (role !== "admin") {
+      await page.waitForFunction(() => (document.body.innerText || "").includes("管理者のみ"), null, { timeout: WAIT });
+      assert((await page.locator("#triageList .triage-row").count()) === 0, "管理者でないのに行が出ている");
+      return;
+    }
+    await page.waitForFunction(() => document.querySelectorAll("#triageList .triage-row").length === 47, null, { timeout: WAIT });
+    const tokyo = await page.locator('#triageList .triage-row[data-pref="東京都"]').innerText();
+    assert(tokyo.includes("未設定"), `東京都: ${tokyo}`);
+    const osaka = await page.locator('#triageList .triage-row[data-pref="大阪府"]').innerText();
+    assert(osaka.includes(USERS[TRIAGE.osakaTriager].name) && !osaka.includes("未設定"), `大阪府（保存済み）: ${osaka}`);
+  });
+  if (role === "admin") {
+    await check(role, S, "設定: 候補はトレーナー名簿の人が先頭・練習生と閲覧のみは出ない", async () => {
+      await page.locator('#triageList .triage-row[data-pref="北海道"] .triage-edit').click();
+      const pk = page.locator('.triage-picker[data-pref="北海道"]');
+      await pk.waitFor({ timeout: WAIT });
+      const t = await pk.innerText();
+      assert(t.includes(USERS.admin.name) && t.includes(USERS.staff.name), `候補: ${t.replace(/\s+/g, " ")}`);
+      assert(!t.includes(USERS.trainee.name) && !t.includes(USERS.viewer.name), "練習生・閲覧のみが候補に出ている");
+      assert(t.indexOf("トレーナーの人") >= 0 && (t.indexOf("スタッフ・管理者") < 0 || t.indexOf("トレーナーの人") < t.indexOf("スタッフ・管理者")), "トレーナーが先頭でない");
+    });
+    await check(role, S, "設定: 北海道に2人選んで保存すると、全県が保存され（空の県なし）、選んだ2人と、未設定の県は既定の人になる", async () => {
+      const pk = page.locator('.triage-picker[data-pref="北海道"]');
+      await pk.locator(`input.triage-pick[value="${USERS.admin.email}"]`).check();
+      await pk.locator(`input.triage-pick[value="${USERS.staff.email}"]`).check();
+      await pk.locator(".triage-ok").click();
+      await page.waitForFunction((n) => document.querySelector('#triageList .triage-row[data-pref="北海道"]')?.innerText.includes(n), USERS.admin.name, { timeout: WAIT });
+      await page.click("#saveBtn");
+      const t0 = Date.now();
+      let saved = null;
+      while (Object.keys((saved = await readTriageSettings()) || {}).length !== 47) { if (Date.now() - t0 > WAIT) throw new Error(`保存されない（県の数 ${Object.keys(saved || {}).length}）`); await page.waitForTimeout(200); }
+      const keys = Object.keys(saved);
+      assert(keys.length === 47, `県の数 ${keys.length}`);
+      assert(keys.every((k) => saved[k].length >= 1 && saved[k].every((e) => e)), "空の県がある");
+      assert(JSON.stringify(saved["北海道"]) === JSON.stringify([USERS.admin.email, USERS.staff.email]), `北海道: ${JSON.stringify(saved["北海道"])}`);
+      assert(JSON.stringify(saved["大阪府"]) === JSON.stringify([USERS.staff.email]), `大阪府: ${JSON.stringify(saved["大阪府"])}`);
+      assert(saved["東京都"].length === 1 && saved["東京都"][0] === TRIAGE_DEFAULT_EMAIL, `東京都（未設定→既定）: ${JSON.stringify(saved["東京都"])}`);
+    });
+    await check(role, S, "設定: 大阪府の人を全員外して決めると、未設定に戻り、保存すると既定の人が入る（空の県は作らない）", async () => {
+      await page.locator('#triageList .triage-row[data-pref="大阪府"] .triage-edit').click();
+      const pk = page.locator('.triage-picker[data-pref="大阪府"]');
+      await pk.waitFor({ timeout: WAIT });
+      await pk.locator("input.triage-pick:checked").first().uncheck();
+      await pk.locator(".triage-ok").click();
+      await page.waitForFunction(() => document.querySelector('#triageList .triage-row[data-pref="大阪府"]')?.innerText.includes("未設定"), null, { timeout: WAIT });
+      await page.click("#saveBtn");
+      const t0 = Date.now();
+      while ((await readTriageSettings())?.["大阪府"]?.[0] !== TRIAGE_DEFAULT_EMAIL) { if (Date.now() - t0 > WAIT) throw new Error(`大阪府が既定にならない: ${JSON.stringify((await readTriageSettings())?.["大阪府"])}`); await page.waitForTimeout(200); }
+    });
+  }
+  await check(role, S, "ページのエラーが0件", () => { assert(errs.length === 0, errs.join(" / ").slice(0, 160)); });
+  await ctx.close();
+}
+
 const t0 = Date.now();
 let server, browser;
 try {
@@ -1972,6 +2086,8 @@ try {
   if (roles.includes("admin") && roles.includes("staff") && roles.includes("viewer")) {
     console.log("== やりとりと返事待ち（閲覧のみ・スタッフ・管理者・U10）"); // 対応記録と設定を書き換えて消すので最後に回す
     await runReplyWait(browser);
+    console.log("== 振り分け担当と振り分け待ち（閲覧のみ・スタッフ・管理者・第1段）"); // 案件・事業所・設定を足して消すので最後に回す
+    await runTriage(browser);
   }
 } catch (e) {
   record("-", "準備", "テストの準備", false, e.message);

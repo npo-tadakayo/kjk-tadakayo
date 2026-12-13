@@ -171,9 +171,17 @@ service cloud.firestore {
         || !orderByConsentOn()
         || isAdmin();
     }
+    // 2026-12-14 第1段: 「振り分けた人」（triagedBy・triagedByName・triagedAt）は Functions（onCaseAssigned）だけが書く。
+    //   画面（クライアント）は作るときも変えるときも触れない（管理者も。直す画面は第3段で Callable にする）。
+    function caseTriageUntouchedOnCreate() {
+      return !request.resource.data.keys().hasAny(['triagedBy', 'triagedByName', 'triagedAt']);
+    }
+    function caseTriageUntouched() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['triagedBy', 'triagedByName', 'triagedAt']);
+    }
     match /cases/{caseId} {
-      allow create: if isEditor() && caseCreateAllowed();
-      allow update: if isEditor() && caseStatusChangeAllowed();
+      allow create: if isEditor() && caseCreateAllowed() && caseTriageUntouchedOnCreate();
+      allow update: if isEditor() && caseStatusChangeAllowed() && caseTriageUntouched();
       allow delete: if isAdmin();
     }
     // 案件の下のサブコレクション（2026-12-12 時点で使っていない）の update・delete は今まで通り isEditor

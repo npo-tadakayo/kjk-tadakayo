@@ -2,7 +2,8 @@ import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正�
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { jstParts, jstMonthKey, shiftMonth } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
-import { gateRole, applyViewerMode, hasRole, ROLE } from "/js/role.js";
+import { gateRole, applyViewerMode, hasRole, isAdmin as isAdminRole, ROLE } from "/js/role.js";
+import { triageWaitingCases } from "/js/triage-wait.js"; // 振り分け待ち（担当がいない・終わっていない案件。自分が受け持つ県の分・管理者と次田さんは全部・2026-12-14 第1段）
 import { homeCardInfo } from "/js/learning-core.js"; // 練習生のホームの育成コースのカード（2026-12-13 U2b）
 import { QUIZZES } from "/js/learning-quiz.js";
 import { getAuth, onAuthStateChanged, signOut }
@@ -35,6 +36,8 @@ let todoCasesError = false;
 let todoShipments = null;
 let todoShipmentsError = false;
 let myEmail = "";
+let amAdmin = false;     // 振り分け待ちの範囲（管理者は全部）
+let officesById = null;  // 案件の県を引く（届くまでは null）。振り分け待ちの範囲が「受け持つ県」の人は、届くまで行を出さない
 let allCasesCache = []; // 担当の切替で集計し直すために持っておく（対象外を除く）
 let appSettings = {};   // appConfig/settings（止まっている案件の日数 stageStale を読む。届くまでは既定値）
 let caseOwners = {};    // caseId → 担当。出荷の担当照合用なので対象外の案件も含める（出荷画面と同じ範囲）
@@ -103,9 +106,17 @@ function renderTodo() {
       : { state: "ok", tone: "warn",
           count: countDue(replyWaiting, caseById, new Date(), rcfg, { match: (k) => !mineOnly() || matchAssignee(k.assignedUserId, ASSIGNEE_ME, myEmail) }), // 案件ごとに1件
           ...(replyWaiting.length >= REPLY_READ_LIMIT ? { note: `新しい順に最大${REPLY_READ_LIMIT}件までを数えています` } : {}) }) };
+  // 振り分け待ち: 0件のときは行を出さない（受け持ちのない人のホームに「なし」を並べない）。県は案件→事業所→住所で決める
+  const triageRow = (() => {
+    if (todoCasesError) return null;
+    if (!todoCases || !officesById) return null;
+    const n = triageWaitingCases(todoCases, { settings: appSettings, myEmail, isAdmin: amAdmin, officesById }).length;
+    return n > 0 ? { icon: "ti-route", label: "振り分け待ち（担当がまだいない案件）", href: "/cases.html?triage=wait", state: "ok", count: n, tone: "warn" } : null;
+  })();
   const rows = [
     { icon: "ti-inbox", label: "新しく届いた問い合わせ", href: "/cases.html?status=1",
       ...countRow(allTodo, todoCasesError, (c) => c.status === 1) },
+    ...(triageRow ? [triageRow] : []),
     { icon: "ti-user-question", label: "担当営業が決まっていない案件", href: "/cases.html?assigned=none",
       ...countRow(allTodo, todoCasesError, (c) => ENGAGED.includes(c.status) && !c.assignedUserId) },
     // 止まっている案件: 進み具合の帯で黄・赤のもの。赤があれば赤、黄だけなら黄（案件一覧の ?stale=warn と同じ数）
@@ -127,7 +138,7 @@ function renderTodo() {
       ...shipRow("noReceipt") },
   ];
   // 新しく届いた問い合わせ・担当が決まっていない案件は、まだ誰の担当でもないので全員分のまま
-  const shared = (href) => href.includes("assigned=none") || href.includes("status=1");
+  const shared = (href) => href.includes("assigned=none") || href.includes("status=1") || href.includes("triage=wait");
   el.innerHTML = rows.map((r) => ({ ...r, href: shared(r.href) ? r.href : withMe(r.href) }))
     .map(todoRowHtml).join("");
 }
@@ -343,6 +354,7 @@ onAuthStateChanged(auth, async (user) => {
   // 練習生には「はじめての方へ」の代わりに育成コースの進み具合を出す。スタッフ以上は今までどおり
   if (hasRole(myRole, ROLE.TRAINEE)) initTraineeCard(user.email); else initOnboarding(user.email);
   myEmail = user.email;
+  amAdmin = isAdminRole(myRole);
   // 統計とファネルも「自分の分」に合わせる（担当営業が決まっていない案件の行だけは全員分）
   // 一度も選んだことがない人は「自分の分」で始める。選んだ人は今までどおり覚えた値（loadPref の既定値が ME になる）
   const assigneeSel = document.getElementById("assigneeFilter");
@@ -356,6 +368,11 @@ onAuthStateChanged(auth, async (user) => {
 
   // 担当者名の補完用（読めなければ案件の名前だけで補う）
   try { usersList = (await getDocs(collection(db, "users"))).docs.map((d) => ({ _id: d.id, ...d.data() })); } catch (_) { usersList = []; }
+  // 事業所（案件の都道府県を引く。振り分け待ちの範囲に使う）。読めなければ県は不明として数える（全部の範囲の人には影響しない）
+  onSnapshot(collection(db, "offices"), (snap) => {
+    officesById = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
+    renderTodo();
+  }, () => { officesById = {}; renderTodo(); });
   const q = query(collection(db, "cases"), orderBy("receivedAt", "desc"));
   onSnapshot(q, (snap) => {
     const everyCase = snap.docs.map((d) => ({ _id: d.id, ...d.data() }));

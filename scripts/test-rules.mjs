@@ -180,6 +180,14 @@ await check(G, "admin は cases に書ける", true, () => setDoc(doc(prod(ADMIN
 await check(G, "admin は他人の users を読める", true, () => getDoc(doc(prod(ADMIN), "users", TRAINEE)));
 await check(G, "admin は users を書ける（ロール変更）", true, () => updateDoc(doc(prod(ADMIN), "users", TRAINEE), { role: "trainee" }));
 
+// 振り分けた人（triagedBy・triagedByName・triagedAt）は Functions だけが書く（2026-12-14 第1段・決定1）。画面（staff・admin とも）は作るときも変えるときも書けない
+await check(G, "staff は cases に triagedBy を付けて作れない（振り分け担当）", false, () => setDoc(doc(prod(STAFF), "cases/new-tri1"), { ...newCase, triagedBy: "staff@tadakayo.jp" }));
+await check(G, "staff は cases の triagedBy を書き換えられない（振り分け担当）", false, () => updateDoc(doc(prod(STAFF), "cases/c1"), { triagedBy: "staff@tadakayo.jp", updatedAt: 2 }));
+await check(G, "staff は cases の triagedByName を書き換えられない（振り分け担当）", false, () => updateDoc(doc(prod(STAFF), "cases/c1"), { triagedByName: "x" }));
+await check(G, "staff は cases の triagedAt を書き換えられない（振り分け担当）", false, () => updateDoc(doc(prod(STAFF), "cases/c1"), { triagedAt: 1 }));
+await check(G, "admin も cases の triagedBy を書き換えられない（振り分け担当）", false, () => updateDoc(doc(prod(ADMIN), "cases/c1"), { triagedBy: "admin@tadakayo.jp" }));
+await check(G, "staff は triagedBy 以外の項目を今までどおり書ける（担当の保存など）", true, () => updateDoc(doc(prod(STAFF), "cases/c1"), { assignedUserId: STAFF, assignedUserName: "x", assignedBy: STAFF, updatedAt: 3 }));
+
 // role 未設定の既存登録者: 従来どおり登録済み扱い
 await check(G, "role 未設定の登録者は cases を読める（従来どおり）", true, () => getDoc(doc(prod(LEGACY), "cases/c1")));
 // 注: isEditor() は userData().role を直接読むので、role 未設定だと評価エラー＝書けない（従来どおり。今回は変えない）

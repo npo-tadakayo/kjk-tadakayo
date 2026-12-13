@@ -510,3 +510,52 @@ export async function readReplyWaitDays() {
   const f = (await r.json()).fields || {};
   return f.replyWaitDays?.integerValue != null ? Number(f.replyWaitDays.integerValue) : (f.replyWaitDays?.stringValue ?? null);
 }
+
+// 振り分け担当と「振り分け待ち」（2026-12-14 第1段）の確認用。担当がいない案件を県ごとに足し、設定に振り分け担当（大阪府＝スタッフ）を入れる。
+// 他の確認の件数を変えないよう、seed には入れず、確かめる直前に足して直後に消す（deleteTriageData が設定も消す＝種の最初は設定が無い）
+export const TRIAGE = {
+  osakaTriager: "staff", // 大阪府の振り分け担当（USERS のキー）
+  cases: [
+    { id: "ui-tri-tokyo", n: 81, office: "【確認用】振分東京", prefecture: "東京都", status: 2 },
+    { id: "ui-tri-osaka", n: 82, office: "【確認用】振分大阪", prefecture: "大阪府", status: 1 },
+    { id: "ui-tri-unknown", n: 83, office: "【確認用】振分不明", address: "テスト不明市9-9-9", status: 1 }, // 県が分からない
+    { id: "ui-tri-done", n: 84, office: "【確認用】振分完了", prefecture: "東京都", status: 13 },          // 完了は数えない
+    { id: "ui-tri-lost", n: 85, office: "【確認用】振分失注", prefecture: "大阪府", status: 4 },            // 失注は数えない
+    { id: "ui-tri-taken", n: 86, office: "【確認用】振分担当あり", prefecture: "大阪府", status: 1, assigned: true }, // 担当がいる
+  ],
+};
+export async function putTriageData() {
+  assertLocal();
+  const now = new Date();
+  for (const c of TRIAGE.cases) {
+    await req("PATCH", `${DOCS()}/offices/office-${c.id}`, { fields: fields({
+      corpName: "【確認用】振分法人", officeName: c.office, phone: "050-0000-0000", createdAt: now, updatedAt: now,
+      ...(c.prefecture ? { prefecture: c.prefecture, city: "テスト市", address: `${c.prefecture}テスト市1-1` } : { address: c.address }),
+    }) });
+    await req("PATCH", `${DOCS()}/cases/${c.id}`, { fields: fields({
+      caseNumber: c.n, officeId: `office-${c.id}`, officeName: c.office, corpName: "【確認用】振分法人",
+      contactName: "テスト 担当", contactEmail: "contact@example.com", contactPhone: "050-0000-0000",
+      source: "manual", status: c.status,
+      assignedUserId: c.assigned ? USERS.admin.email : null, assignedUserName: c.assigned ? USERS.admin.name : null,
+      referralSource: null, receivedAt: now, updatedAt: now, cardReaders: [],
+    }) });
+  }
+  await req("PATCH", `${DOCS()}/appConfig/settings`, { fields: fields({ triageAssignees: { "大阪府": [USERS[TRIAGE.osakaTriager].email] } }) });
+}
+export async function deleteTriageData() {
+  assertLocal();
+  for (const c of TRIAGE.cases) {
+    await req("DELETE", `${DOCS()}/cases/${c.id}`).catch(() => {});
+    await req("DELETE", `${DOCS()}/offices/office-${c.id}`).catch(() => {});
+  }
+  await req("DELETE", `${DOCS()}/appConfig/settings`).catch(() => {});
+}
+// 設定に保存された triageAssignees を { 県: [メール] } で返す（無ければ null）
+export async function readTriageSettings() {
+  assertLocal();
+  const r = await fetch(`${DOCS()}/appConfig/settings`, { headers: { Authorization: "Bearer owner" } });
+  if (!r.ok) return null;
+  const m = (await r.json()).fields?.triageAssignees?.mapValue?.fields;
+  if (!m) return null;
+  return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, (v.arrayValue?.values || []).map((x) => x.stringValue)]));
+}

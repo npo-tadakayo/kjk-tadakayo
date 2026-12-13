@@ -6,7 +6,8 @@ import { getAuth, onAuthStateChanged, signOut }
 import { getFirestore, collection, query, orderBy, onSnapshot,
   addDoc, setDoc, serverTimestamp, doc, getDoc, getDocs, runTransaction }
   from "/js/fs.js";
-import { gateRole, applyViewerMode } from "/js/role.js";
+import { gateRole, applyViewerMode, isAdmin as isAdminRole } from "/js/role.js";
+import { triageWaitingCases } from "/js/triage-wait.js"; // 振り分け待ち（2026-12-14 第1段）
 import {
   STATUS_LABELS, SOURCE_LABELS, PHASES, LOST, ENGAGED_STATUSES,
   DEADLINE, daysUntilDeadline, resolveDeadline, deadlineLabel,
@@ -125,6 +126,7 @@ function updateDeadlineBanner() {
 let allCases = [];
 let sortState = { field: "receivedAt", dir: "desc" };
 let myEmail = ""; // 「担当：自分」の照合に使う（ログイン中の人のアドレス）
+let amAdmin = false; // 振り分け待ちの範囲（管理者は全部）に使う
 let userNames = new Map(); // 担当の表示名（users から。読めなければ空で、案件の写しの名前を使う）
 
 // URLパラメータでの初期絞り込み（ダッシュボード「今日やること」からの遷移用）。
@@ -212,6 +214,7 @@ function currentFilters() {
     cityFilter: document.getElementById("cityFilter")?.value || "",
     assigneeFilter: document.getElementById("assigneeFilter")?.value || "",
     staleFilter: document.getElementById("staleFilter")?.value || "",
+    triageFilter: document.getElementById("triageFilter")?.value || "",
   };
 }
 
@@ -343,7 +346,7 @@ function renderCases() {
     tbody.innerHTML = ""; // 前回の行を残すと、絞り込みで0件のとき古い行がDOMに居座る
     // B1: 「条件に合致しない」と「そもそも0件」を区別
     const hasFilter = !!(f.search || f.statusFilter || f.sourceFilter || f.quoteFilter || f.intentFilter || f.referralFilter || f.lostFilter
-      || f.regionFilter || f.prefFilter || f.cityFilter || urlAssignedNone || !!workKey || firstContactOnly || f.staleFilter);
+      || f.regionFilter || f.prefFilter || f.cityFilter || urlAssignedNone || !!workKey || firstContactOnly || f.staleFilter || f.triageFilter);
     const msg = empty.querySelector("p");
     if (msg) msg.textContent = hasFilter
       ? "条件に合う案件がありません（検索・絞り込みを変えてみてください）"
@@ -481,7 +484,17 @@ document.addEventListener("keydown", (e) => {
 function visibleCases(f, now = new Date()) {
   return allCases.filter((c) => matchFilters(c, f) && matchAssignedNone(c) && matchWork(c, workKey)
     && (!firstContactOnly || firstContactOver(c, now) > 0)
-    && (!f.staleFilter || (!c.archived && staleFilterMatch(progressOf(c, now).level, f.staleFilter))));
+    && (!f.staleFilter || (!c.archived && staleFilterMatch(progressOf(c, now).level, f.staleFilter)))
+    && (!f.triageFilter || triageIds().has(c._id)));
+}
+// 振り分け待ち（担当がいない・終わっていない案件。範囲はホームのカードと同じ＝自分が受け持つ県の分・管理者と次田さんは全部）。選んだときだけ数える
+let triageIdsCache = null;
+function triageIds() {
+  if (!triageIdsCache || triageIdsCache.src !== allCases || triageIdsCache.settings !== appSettings || triageIdsCache.offices !== officesById) {
+    triageIdsCache = { src: allCases, settings: appSettings, offices: officesById,
+      ids: new Set(triageWaitingCases(allCases, { settings: appSettings, myEmail, isAdmin: amAdmin, officesById }).map((c) => c._id)) };
+  }
+  return triageIdsCache.ids;
 }
 function getFilteredCases() {
   return sortCases(visibleCases(currentFilters())); // 並び順も画面と同じ
@@ -621,6 +634,7 @@ onAuthStateChanged(auth, async (user) => {
   const myRole = await gateRole(db, user);
   if (!myRole) return;
   applyViewerMode(myRole);
+  amAdmin = isAdminRole(myRole);
 
   document.getElementById("userEmail").textContent = user.displayName || user.email;
   // 全角で入れたメール・電話は、欄を離れたときに半角へ直して見せる（保存時にも直す）
@@ -641,6 +655,13 @@ onAuthStateChanged(auth, async (user) => {
   if (urlStale) {
     const sel = document.getElementById("staleFilter");
     if (sel && sel.querySelector(`option[value="${urlStale}"]`)) sel.value = urlStale;
+  }
+
+  // ?triage=wait（ホーム「振り分け待ち」からの遷移）を「振り分け待ち」の選択欄へ反映
+  const urlTriage = urlParams.get("triage");
+  if (urlTriage) {
+    const sel = document.getElementById("triageFilter");
+    if (sel && sel.querySelector(`option[value="${urlTriage}"]`)) sel.value = urlTriage;
   }
 
   document.getElementById("logoutBtn").addEventListener("click", () => signOut(auth).then(() => location.href = "/index.html"));
@@ -666,6 +687,7 @@ onAuthStateChanged(auth, async (user) => {
   });
   document.getElementById("statusFilter").addEventListener("change", renderCases);
   document.getElementById("staleFilter")?.addEventListener("change", renderCases);
+  document.getElementById("triageFilter")?.addEventListener("change", renderCases);
   document.getElementById("sourceFilter").addEventListener("change", renderCases);
   document.getElementById("quoteFilter")?.addEventListener("change", renderCases);
   document.getElementById("intentFilter")?.addEventListener("change", renderCases);
@@ -717,7 +739,7 @@ onAuthStateChanged(auth, async (user) => {
   bindPrefSelect(assigneeSel, "cases.assignee", renderCases);
   // ホームを「自分の分」で見ていたときは ?assignee=me が付いてくる
   const urlAssignee = urlParams.get("assignee") === "me" ? "__me" : "";
-  if (urlAssignee || urlParams.get("assignee") === "all" || urlAssignedNone || urlStatus || urlStale || workKey) { assigneeSel.value = urlAssignee; assigneeSel.dataset.pref = urlAssignee; }
+  if (urlAssignee || urlParams.get("assignee") === "all" || urlAssignedNone || urlStatus || urlStale || urlTriage || workKey) { assigneeSel.value = urlAssignee; assigneeSel.dataset.pref = urlAssignee; }
   document.getElementById("workClear")?.addEventListener("click", clearWork);
   updateWorkBanner();
   updateSortIndicators();

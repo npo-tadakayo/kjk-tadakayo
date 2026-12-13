@@ -1485,3 +1485,21 @@ sequenceDiagram
 **出すとき**: Functions（`webhookMitsumori` だけ）を先に → hosting lp（`mitsumori.html`・`js/service-type-plan.js?v=20261204a`・`fonts/NotoSansJP-subset.woff2`）→ hosting admin（`quote-admin.js`）。Functions を先に出せば、旧画面（種別なし）も新画面も受けられる。
 
 **運用**: 本番反映が 12/7 より遅れたら、`appConfig/settings.mitsumoriLegacyCloseDate` を「反映日＋2週間」に入れる（既定 2026-12-21 のままだと古い画面の猶予が短くなる）。
+
+## §C30 振り分け担当と受付通知の2行・振り分け待ち（2026-12-14・第1段・ブランチ `triage-1`）
+
+**目的**: 新しい問い合わせの最初の担当（振り分け）を県ごとの担当に任せ、受付の通知に名前を出し、担当がまだいない案件を「振り分け待ち」として見える化する。設計は `side-session-notes/…/設計_第1段_振り分け担当と受付通知_20261214.md`（決定1〜4）。さかのぼり（決定4）はこの段に含めない（本番に出したあとで別に行う）。
+
+**データモデル**
+- `appConfig/settings.triageAssignees` = `{ "東京都": ["mail@…", …], … }`。**空の県は作らない**: 値が無い県・空の県・県が不明の案件は既定の人（`yoshinao-tsukuda@tadakayo.jp`）として読む（`admin/js/triage-rules.js`＝`functions/triage-rules.mjs`）。保存時は47県すべてに1人以上を入れて書く（`triageMapForSave`）。管理者だけが書ける（`appConfig` の既存ルール）
+- `cases.triagedBy`（メール）・`triagedByName`（users の表示名）・`triagedAt`（= assignedAt）。**一度入ったら上書きしない**。クライアントは作成・更新とも書けない（`firestore.rules` の `caseTriageUntouched`／`caseTriageUntouchedOnCreate`。管理者も不可・直す画面は第3段で Callable にする）
+
+**振り分けた人の記録（Functions `onCaseAssigned`）**: 条件は `accept-flow.js` の `shouldRecordTriage`（担当が空→人・triagedBy がまだ無い・assignedBy がある・assignedAt が変わった・対象外／統合元でない）。「自分で自分」の通知取りやめ（isSelfAssign）の**前**に `recordTriagedBy` が書く（トランザクションで最新の案件を読み直して「まだ空」を確かめる）。統合（mergeInto）は assignedBy が無いので書かれない。この書き込みで再発火しても、担当が変わっていないので `shouldNotifyAssign` が false＝ループしない。
+
+**受付通知の2行**（`notify-text.mjs` の `intakeAssignLines`・`groupIntakeLines`。`index.js` の `intakeLinesFor`）: 【新規】【新規・ご発注】【追記】【見積】【受注】の5種類。`📍 この地域（◯◯県）に伺える方: @…`（県が分かり該当者がいるときだけ）＋ `🧭 振り分け担当（◯◯県）: @…`／担当が決まっていれば `担当: ◯◯さん`（🧭 の代わり）／県が不明なら `🧭 振り分け担当（県が不明）: @次田さん`（📍 は出さない）。県は 渡された県 → 事業所の prefecture → 事業所の住所からの推定。まとめ見積もり・まとめ受注は案件ごとに行を作り、全部同じなら1組・違えば「案件 #番号」の見出しで分ける。【見積】の ON/OFF（`notifyQuoteChat`）は変えていない。
+
+**画面**: 設定「振り分け担当（都道府県ごと）」（`admin/js/triage-ui.js`・管理者だけの画面）／ホーム「振り分け待ち」（0件は出さない・`admin/js/triage-wait.js`・範囲は受け持つ県／管理者と既定の人は全部）／案件一覧の絞り込み「振り分け待ち」と `?triage=wait`。
+
+**テスト**: `scripts/test-triage-rules.mjs`（読み方・待ちの判定・2行の文言・記録の条件・結線）／`scripts/test-triage-emu.mjs`（onCaseAssigned と LP の【新規】【追記】の実際の投稿文）／`scripts/test-rules.mjs`（triagedBy をクライアントが書けない）／`scripts/ui/screens.test.mjs`（設定・ホーム・案件一覧）。
+
+**出し直す Functions**: `onCaseAssigned`・`webhookLpInquiry`・`webhookMitsumori`・`acceptQuote`（承諾書の同意の道 `acceptQuoteByConsent` も同じ関数の中）。スタッフが電話などで受注確定する `staffAcceptQuote` の通知は今回は変えていない。`notify-text.mjs`・`triage-rules.mjs`・`accept-flow.js` を読む関数は全部再デプロイが要る。firestore.rules も出す。

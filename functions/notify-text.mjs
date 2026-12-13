@@ -9,6 +9,7 @@
 // 初期連絡の判定は ./first-contact.mjs（admin/js/first-contact.js とバイト単位で同じ。scripts/check-shared-sync.sh で検査）。
 
 import { countBusinessDaysOver, JP_HOLIDAYS, jstDateString } from "./first-contact.mjs";
+import { TRIAGE_DEFAULT_EMAIL } from "./triage-rules.mjs";
 
 // ===== 定数（admin/js/constants.js と一致させる。test-notify-text.mjs が検査）=====
 export const STATUS_LABELS = {
@@ -328,3 +329,59 @@ export function areaMentionLine(users, prefecture, { max = AREA_MENTION_MAX } = 
   const rest = hits.length - shown.length;
   return `📍 この地域（${cleanText(prefecture)}）に伺える方: ${shown.join(" ")}${rest > 0 ? ` ほか${rest}名` : ""}`;
 }
+
+// ===== 受付通知の「伺える方」「振り分け担当」の2行（2026-12-14 第1段・決定2）=====
+// 【新規】【新規・ご発注】【追記】【見積】【受注】の5種類に同じ2行を付ける。
+//   📍 この地域（◯◯県）に伺える方: @…        … 県が分かり、伺える人がいるときだけ（areaMentionLine）
+//   🧭 振り分け担当（◯◯県）: @…              … 担当がまだいない案件
+//   担当: ◯◯さん                             … 担当がすでに決まっている案件（🧭 の行の代わり）
+//   🧭 振り分け担当（県が不明）: @次田さん     … 県が分からない案件（伺える方の行は出さない）
+/** 「🧭 振り分け担当（◯◯県）: <users/1> …」。県が空なら「県が不明」。担当の人（users の文書。無ければ {email}）が空なら "" */
+export function triageMentionLine(triageUsers, prefecture, { max = AREA_MENTION_MAX } = {}) {
+  const list = (triageUsers || []).filter(Boolean);
+  if (!list.length) return "";
+  const p = cleanText(prefecture);
+  const shown = list.slice(0, Math.max(1, max)).map((u) => mentionOf(u));
+  const rest = list.length - shown.length;
+  return `🧭 振り分け担当（${p || "県が不明"}）: ${shown.join(" ")}${rest > 0 ? ` ほか${rest}名` : ""}`;
+}
+
+/** 「担当: ◯◯さん」。名前が無ければ "" */
+export function assignedLine(name) {
+  const n = cleanText(name);
+  return n ? `担当: ${n}さん` : "";
+}
+
+/**
+ * 受付通知に足す行（配列）。
+ * @param {{prefecture?:string, areaUsers?:object[], triageUsers?:object[], assignedName?:string}} p
+ *   areaUsers    … 伺える地域にその県を選んでいる人（users の文書・email 付き）
+ *   triageUsers  … その県の振り分け担当（settings.triageAssignees → users の文書。未設定の県・県が不明は次田さん）
+ *   assignedName … すでに決まっている担当の名前（無ければ振り分け担当の行を出す）
+ */
+export function intakeAssignLines({ prefecture, areaUsers, triageUsers, assignedName } = {}) {
+  const p = cleanText(prefecture);
+  const lines = [];
+  if (p) { const a = areaMentionLine(areaUsers, p); if (a) lines.push(a); }
+  const who = assignedLine(assignedName);
+  lines.push(who || triageMentionLine(triageUsers, p));
+  return lines.filter(Boolean);
+}
+
+/**
+ * 複数の事業所（まとめ見積もり・まとめ受注）の行をまとめる。全部同じ行なら1組だけ、違うときは案件ごとに「案件 #番号」の見出しを付ける
+ * （県が違う・担当が違うことがあるので、混ぜずに案件ごとに分ける）。
+ * @param {{caseNumber?:any, lines:string[]}[]} items
+ * @returns {string[]}
+ */
+export function groupIntakeLines(items) {
+  const list = (items || []).filter((i) => i && Array.isArray(i.lines) && i.lines.length);
+  if (!list.length) return [];
+  const key = (i) => i.lines.join("\n");
+  if (list.every((i) => key(i) === key(list[0]))) return list[0].lines.slice();
+  return list.flatMap((i) => [`案件 #${cleanText(i.caseNumber) || "?"}`, ...i.lines]);
+}
+
+/** 次田さんの表示名（users に文書が無いときの代わり）。triage-rules の既定のメールのときだけ使う */
+export const TRIAGE_DEFAULT_NAME = "次田";
+export { TRIAGE_DEFAULT_EMAIL };
