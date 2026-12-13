@@ -16,6 +16,8 @@
 #     functions は CommonJS で ESM の admin 側を require できないため、拡張子だけ .mjs にしたバイト単位で同じコピーを置く。
 #   ・functions/reply-wait.mjs … 返事待ちの判定（印を付ける項目・状態が進んだかの判定・日数）。正本は admin/js/reply-wait.js
 #     （2026-12-13 画面の改良 第4弾 U10: ホーム・やりとり・案件詳細の画面と、見積メールの対応記録に印を付ける Functions が同じ項目名・判定を使う）
+#   ・functions/reward-core.mjs … 伴走実績と報酬の数え方（完了の判定・報酬の行・月次の報告）。正本は admin/js/reward-core.js
+#     （2026-12-14 第2段: 第3段の Callable と画面が同じ数え方を使う）
 # 違っていたら正本（admin 側）からコピーし直して揃える。
 cd "$(dirname "$0")/.."
 ok=1
@@ -83,6 +85,12 @@ if cmp -s admin/js/reply-wait.js functions/reply-wait.mjs; then
   echo "OK: admin/js/reply-wait.js と functions/reply-wait.mjs は一致"
 else
   echo "NG: admin/js/reply-wait.js と functions/reply-wait.mjs が違う。cp admin/js/reply-wait.js functions/reply-wait.mjs"
+  ok=0
+fi
+if cmp -s admin/js/reward-core.js functions/reward-core.mjs; then
+  echo "OK: admin/js/reward-core.js と functions/reward-core.mjs は一致"
+else
+  echo "NG: admin/js/reward-core.js と functions/reward-core.mjs が違う。cp admin/js/reward-core.js functions/reward-core.mjs"
   ok=0
 fi
 [ "$ok" = "1" ] && exit 0 || exit 1
