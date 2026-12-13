@@ -18,6 +18,7 @@ import { esc } from "./html-escape.js";
 import { PHASES, STATUS_LABELS, STATUS_ORDER, LOST } from "./constants.js";
 import { PRE_KEYS, ONSITE_KEYS, DOC_FIELDS } from "./learning-core.js";
 import { completionWarnings } from "./case-complete-check.js";
+import { stepHelp, helpLinkHtml } from "./help-links.js"; // 「?」（マニュアルへ・U5）
 
 /** 区切りの番号 → 5つの大きな見出し（PHASES）の添字 */
 export const STEP_TO_PHASE_INDEX = [0, 0, 0, 1, 1, 2, 3, 4];
@@ -233,5 +234,5 @@ export function checksHtml(stage) {
   const lis = stage.checks.map((c) =>
     `<li class="cp-check cp-check-${c.state}" data-check="${esc(c.key)}"><span class="cp-check-mark" aria-hidden="true">${CHECK_MARK[c.state]}</span>`
     + `<span class="visually-hidden">${CHECK_JA[c.state]}：</span><span class="cp-check-label">${esc(c.label)}</span></li>`).join("");
-  return `<div class="cp-checks" data-stage="${esc(stage.stepKey)}"><div class="cp-checks-title">いまの区切り（${esc(PROGRESS_STEPS[stage.stepIndex].label)}）で確かめること</div><ul>${lis}</ul></div>`;
+  return `<div class="cp-checks" data-stage="${esc(stage.stepKey)}"><div class="cp-checks-title">いまの区切り（${esc(PROGRESS_STEPS[stage.stepIndex].label)}）で確かめること${helpLinkHtml(stepHelp(stage.stepKey))}</div><ul>${lis}</ul></div>`;
 }

@@ -1349,3 +1349,11 @@ th.sortable .sort-ind { font-size: 10px; color: var(--color-primary); }
 .trainee-card .trainee-next { margin: 0 0 6px; line-height: 1.7; }
 .trainee-card .trainee-left { margin: 0 0 10px; font-size: 14px; }
 .trainee-card .trainee-meta { margin: 0 0 12px; font-size: 13px; color: var(--color-ink-muted); }
+
+/* 「?」リンク（マニュアルの節へ・U5）。文字は濃い色（6:1以上）・押す範囲は 24px 以上・枠線で見分ける */
+.help-q { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; margin-left: 6px; border: 1.5px solid var(--color-ink-muted); border-radius: 50%; color: var(--color-ink); background: var(--color-surface); font-size: 13px; font-weight: 700; line-height: 1; text-decoration: none; vertical-align: middle; }
+.help-q:hover { background: var(--color-primary-soft); }
+.help-q:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; }
+.tabs-help { display: flex; justify-content: flex-end; align-items: center; margin: calc(-1 * var(--space-3)) 0 var(--space-3); font-size: 12px; color: var(--color-ink-muted); }
+/* 入力欄の下の1行説明（U5）。文字は --color-ink-muted（白地で 6:1 以上） */
+.field-hint { display: block; flex-basis: 100%; margin: 2px 0 0; font-size: 12px; line-height: 1.5; color: var(--color-ink-muted); font-weight: 400; }
