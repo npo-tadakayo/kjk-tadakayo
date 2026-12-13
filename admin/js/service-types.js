@@ -66,6 +66,18 @@ export function isServiceType(name) {
   return typeof name === "string" && SERVICE_TYPE_NAMES.includes(name);
 }
 
+/** 見積もりを作る前に事業種別を先に選んでもらう必要があるか（空・空白だけのとき true。「その他」「一覧外」は止めない・2026-12-13 U6） */
+export function needsServiceTypeBeforeQuote(serviceType) {
+  return !(typeof serviceType === "string" && serviceType.trim());
+}
+
+/** 事業所番号・都道府県が未登録か（金額には関係しない。見積もり作成画面の案内用・2026-12-13 U6）。office が読めなかったとき（null）は false＝出さない */
+export function officeInfoMissing(office) {
+  if (!office || typeof office !== "object") return false;
+  const blank = (v) => !(typeof v === "string" ? v.trim() : v);
+  return blank(office.officeCode) || blank(office.prefecture);
+}
+
 /** 事業種別 → プランの目安のキー（houmon / kyojyu / other）。未設定・一覧に無い値・目安が分からない種別（総合事業）は null */
 export function planOfServiceType(name) {
   const t = SERVICE_TYPES.find((x) => x.name === name);

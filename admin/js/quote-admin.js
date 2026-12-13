@@ -24,7 +24,7 @@ import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正�
 import { normalizeEmail } from "/js/normalize.js";
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 // 案件の事業種別 → プランの既定値（2026-12-04・#539。見積もりページと同じ区分。スタッフが手で変える道は残す）
-import { planOfServiceType, PLAN_LABELS } from "/js/service-types.js";
+import { planOfServiceType, PLAN_LABELS, serviceTypeOptionsHtml, needsServiceTypeBeforeQuote, officeInfoMissing } from "/js/service-types.js";
 import {
   collection, query, where, onSnapshot, getDocs, doc, getDoc, setDoc, isPracticeMode, isPracticeRef,
 } from "/js/fs.js";
@@ -48,7 +48,7 @@ import { SIGNED_FILE_ACCEPT, NO_FILE_NOTE, FILE_HELP, PRACTICE_NOTE, MISSING_FIL
 import { loadSignedFiles, uploadSignedFiles, openSignedFile } from "/js/consent-signed-files.js";
 
 
-let ctx = null;         // { db, caseId, getCase, toast, userName, functions, orderByConsent?: () => boolean, onSettingsChanged?: () => void, isAdmin?: () => boolean, storage?, userEmail?, userId?, canEdit?: () => boolean }
+let ctx = null;         // { db, caseId, getCase, saveServiceType?: (v) => Promise, toast, userName, functions, orderByConsent?: () => boolean, onSettingsChanged?: () => void, isAdmin?: () => boolean, storage?, userEmail?, userId?, canEdit?: () => boolean }
 let orderConsentRec = null; // この案件の発注の承諾書（cases.orderConsentToken が指す consentRequests。無ければ null）
 let signedFiles = [];       // 署名済みの承諾書のファイル（consentSignedFiles。新しい順）
 let signedFilesError = "";  // 一覧を読めなかったとき
@@ -877,6 +877,7 @@ function openCreate() {
   const hasEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail);
   const svcType = typeof kase?.serviceType === "string" ? kase.serviceType.trim() : "";
   const defPlan = createPlanDefault(svcType);
+  const needSvc = needsServiceTypeBeforeQuote(svcType); // 事業種別が空なら、先にここで選んでもらう（2026-12-13 U6）
   const sel = (k) => (k === defPlan.plan ? " selected" : "");
   const host = document.getElementById("reviseModalHost");
   host.innerHTML = `
@@ -888,6 +889,16 @@ function openCreate() {
         <div class="modal-body" style="display:grid;gap:14px">
           <p style="font-size:12.5px;color:var(--color-ink-muted);line-height:1.8;margin:0">
             電話などで受けたご相談から、最初の見積もりを作ります。金額はこの画面では計算せず、確定額は保存時にサーバで計算します。
+          </p>
+          ${needSvc ? `<div id="cqSvcBox" style="border:1px solid var(--color-primary);border-radius:6px;padding:10px 12px">
+            <label class="form-label" for="cqSvcType">事業種別を選んでください（プランの区分が決まります）</label>
+            <select class="form-control" id="cqSvcType" required data-viewer-lock>${serviceTypeOptionsHtml("", esc, { emptyLabel: "選んでください" })}</select>
+            <p id="cqSvcMsg" style="font-size:12px;margin:6px 0 0;line-height:1.7;color:var(--color-ink-muted)">選ぶと案件の「事業種別」に保存されます。</p>
+          </div>` : ""}
+          <p id="cqOfficeNote" style="display:none;font-size:12px;margin:0;line-height:1.7;color:var(--color-ink-muted)">
+            事業所番号・都道府県が未登録です（金額には関係しません）。
+            <a href="https://www.kaigokensaku.mhlw.go.jp/" target="_blank" rel="noopener">介護サービス情報公表システム</a>で確かめられます。
+            <a href="/offices.html">事業所の画面</a>
           </p>
           <div>
             <label class="form-label" for="cqPlan">プラン</label>
@@ -938,7 +949,7 @@ function openCreate() {
         </div>
         <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
           <button class="btn btn-secondary" id="createCancel" data-tip="やめて閉じます。見積もりは作りません。">やめる</button>
-          <button class="btn btn-primary" id="createSubmit" data-viewer-lock data-tip="見積もりを作り、対応記録に残します。チェックを入れていれば、内容を事業所へメールで知らせます（PDF はまだ作りません）。">この内容で見積もりを作る</button>
+          <button class="btn btn-primary" id="createSubmit" data-viewer-lock${needSvc ? " disabled" : ""} data-tip="見積もりを作り、対応記録に残します。チェックを入れていれば、内容を事業所へメールで知らせます（PDF はまだ作りません）。">この内容で見積もりを作る</button>
         </div>
       </div>
     </div>`;
@@ -946,9 +957,54 @@ function openCreate() {
   wireNoAccompany("cq", ["cqBtx", "cqUsbx"]);
   document.getElementById("createCancel").addEventListener("click", closeCreate);
   document.getElementById("createSubmit").addEventListener("click", submitCreate);
+  if (needSvc) wireCreateServiceType();
+  showOfficeNote(kase);
   document.getElementById("createModal").addEventListener("click", (e) => {
     if (e.target.id === "createModal") closeCreate();
   });
+}
+
+// 事業種別が空のときの選択欄（2026-12-13 U6）。保存は案件詳細の事業種別の欄と同じ関数（ctx.saveServiceType＝対応記録も同じ）。
+// 保存に失敗したら作成ボタンは止めたまま。成功したらプランを自動で選び直してボタンを使えるようにする。
+function wireCreateServiceType() {
+  const sel = document.getElementById("cqSvcType");
+  const btn = document.getElementById("createSubmit");
+  const msg = document.getElementById("cqSvcMsg");
+  sel.addEventListener("change", async () => {
+    const v = sel.value;
+    btn.disabled = true;
+    if (!v) { msg.style.color = "var(--color-ink-muted)"; msg.textContent = "選ぶと案件の「事業種別」に保存されます。"; return; }
+    sel.disabled = true;
+    try {
+      if (!ctx.saveServiceType) throw new Error("保存の道がありません");
+      await ctx.saveServiceType(v);
+      const d = createPlanDefault(v);
+      document.getElementById("cqPlan").value = d.plan;
+      const hint = document.getElementById("cqPlanHint");
+      hint.textContent = d.hint;
+      hint.style.color = d.warn ? "var(--color-primary)" : "var(--color-ink-muted)";
+      msg.style.color = "var(--color-ink-muted)";
+      msg.textContent = `案件の事業種別を「${v}」にしました。`;
+      btn.disabled = false;
+    } catch (e) {
+      msg.style.color = "var(--color-primary)";
+      msg.textContent = `保存できませんでした。通信を確かめて、もう一度選んでください。（${e.message || e}）`;
+      sel.value = "";
+    } finally {
+      sel.disabled = false;
+    }
+  });
+}
+
+// 事業所番号・都道府県が未登録なら1行の案内を出す（止めない・金額には関係しない・2026-12-13 U6）。事業所が読めないときは出さない
+async function showOfficeNote(kase) {
+  try {
+    if (!kase?.officeId) return;
+    const snap = await getDoc(doc(ctx.db, "offices", kase.officeId));
+    if (!snap.exists() || !officeInfoMissing(snap.data())) return;
+    const el = document.getElementById("cqOfficeNote");
+    if (el) el.style.display = "block";
+  } catch (_) { /* 読めなければ出さない */ }
 }
 
 // 見積もりを作るときのプランの既定値（案件の事業種別から・2026-12-04）。

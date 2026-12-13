@@ -227,3 +227,28 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   seed().then((r) => console.log(`seed: ${r.docs} 件を入れた（project=${PROJECT}）`))
     .catch((e) => { console.error(e.message); process.exit(1); });
 }
+
+// 事業種別が空の案件（2026-12-13 U6・見積もりを作る画面が事業種別を先に聞くことの確認用）。
+// 一覧の件数などを変えないよう、seed には入れず、確かめる直前に足して直後に消す
+export const NOSVC_CASE = { id: "ui-case-nosvc", caseNumber: 99, office: OFFICES.A };
+const DOCS = () => `http://${FS}/v1/projects/${PROJECT}/databases/(default)/documents`;
+export async function putNoServiceCase() {
+  assertLocal();
+  const c = NOSVC_CASE, now = new Date();
+  await req("PATCH", `${DOCS()}/cases/${c.id}`, { fields: fields({
+    caseNumber: c.caseNumber, officeId: c.office.id, officeName: "【確認用】事業種別なし", corpName: c.office.corpName,
+    contactName: "テスト 担当", contactEmail: "contact@example.com", contactPhone: "050-0000-0000",
+    source: "manual", status: 3, assignedUserId: USERS.staff.email, assignedUserName: USERS.staff.name,
+    referralSource: null, receivedAt: now, updatedAt: now, cardReaders: [], serviceType: null,
+  }) });
+}
+export async function readCaseServiceType() {
+  assertLocal();
+  const r = await req("GET", `${DOCS()}/cases/${NOSVC_CASE.id}`);
+  const f = (await r.json()).fields || {};
+  return f.serviceType?.stringValue || null;
+}
+export async function deleteNoServiceCase() {
+  assertLocal();
+  await req("DELETE", `${DOCS()}/cases/${NOSVC_CASE.id}`).catch(() => {});
+}
