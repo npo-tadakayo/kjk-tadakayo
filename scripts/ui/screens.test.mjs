@@ -1147,7 +1147,10 @@ async function runRole(browser, roleKey) {
     await check(role, "出荷・請求", role === "admin"
       ? "パートナー管理タブに「編集」「停止」「削除」「認定パートナーを追加」が出る（管理者）"
       : "パートナー管理タブに「編集」「停止」「削除」「認定パートナーを追加」が出ない（「発注案内」「宛名」は出る）", async () => {
-      await page.click('button.tab[data-tab="partners"]');
+      // タブのボタンは画面の準備（initTabs）が終わる前に押すと効かず、パートナー管理の欄が隠れたままになる（CI でときどき）。
+      // ?tab=partners で開けば、準備の中でタブが開く
+      await page.goto(`${BASE}/supply.html?emu=1&tab=partners`);
+      await page.waitForFunction(() => document.getElementById("tab-partners")?.classList.contains("active"), null, { timeout: WAIT });
       await waitText(page, "#partnersBody", [PARTNER.partnerName]);
       // 行の文字が先に出て、ボタンが描き直しで後から出ることがある（CI で 12/13 に3回）。
       // 名前を含む行がほかのテストの登録で2行になると locator が1つに決まらず待ちが失敗していた（12/14）。名前が完全に一致する行を DOM で待つ
@@ -1156,20 +1159,28 @@ async function runRole(browser, roleKey) {
           && [...tr.querySelectorAll("a")].some((a) => a.textContent.includes("宛名"))),
       PARTNER.partnerName, { timeout: WAIT }).then(() => true, () => false);
       assert(guideShown, "「発注案内」が出ていない");
-      // 見えているかは、名前が完全に一致する行の中を DOM で直接見る（locator の行の特定で揺れないように）
-      const st = await page.evaluate((name) => {
+      // 見えているかは、名前が完全に一致する行の中を DOM で直接見る（locator の行の特定で揺れないように）。
+      // 描き直しの途中で読むと一時的に見えないことがあるので、期待どおりになるまで待ち、待ちきれなかったときの状態で知らせる
+      const want = role === "admin";
+      // （ページの中で動く関数は文字列から作れない＝CSP のため、同じ判定を2か所に書く）
+      const ok = await page.waitForFunction(([name, w]) => {
         const tr = [...document.querySelectorAll("#partnersBody tr")].find((x) => x.querySelector("strong")?.textContent.trim() === name);
-        const vis = (el) => !!el && el.offsetParent !== null && getComputedStyle(el).visibility !== "hidden";
-        const btn = document.getElementById("newPartnerBtn");
+        const vis = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+        return !!tr && [...tr.querySelectorAll("a")].some((a) => a.textContent.includes("宛名") && vis(a))
+          && vis(tr.querySelector(".edit-partner")) === w && vis(tr.querySelector(".toggle-partner")) === w
+          && vis(tr.querySelector(".del-partner")) === w && vis(document.getElementById("newPartnerBtn")) === w;
+      }, [PARTNER.partnerName, want], { timeout: WAIT }).then(() => true, () => false);
+      const st = ok ? { 宛名: true, 編集: want, 停止: want, 削除: want, 認定パートナーを追加: want } : await page.evaluate((name) => {
+        const tr = [...document.querySelectorAll("#partnersBody tr")].find((x) => x.querySelector("strong")?.textContent.trim() === name);
+        const vis = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
         return {
           宛名: !!tr && [...tr.querySelectorAll("a")].some((a) => a.textContent.includes("宛名") && vis(a)),
           編集: vis(tr?.querySelector(".edit-partner")), 停止: vis(tr?.querySelector(".toggle-partner")),
-          削除: vis(tr?.querySelector(".del-partner")), 認定パートナーを追加: vis(btn),
+          削除: vis(tr?.querySelector(".del-partner")), 認定パートナーを追加: vis(document.getElementById("newPartnerBtn")),
         };
       }, PARTNER.partnerName);
       assert(st.宛名, "「宛名」が出ていない");
       const { 宛名: _a, ...shown } = st;
-      const want = role === "admin";
       const wrong = Object.entries(shown).filter(([, v]) => v !== want).map(([k]) => k);
       assert(wrong.length === 0, `${want ? "出ていない" : "出ている"}: ${wrong.join("・")}`);
     });
