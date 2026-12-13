@@ -120,8 +120,13 @@ export function composeOfficeAddress(current, patch, prefectures) {
     return { ok: false, error: `住所の都道府県（${addrPref}）と選んだ都道府県（${selPref}）が違います` };
   }
   const pref = addrPref || selPref || curPref;
-  if (!pref) { // 県が決まらない: 今まで通り（県は空のまま・番地に住所ぜんぶ）
-    return { ok: true, fields: { address: raw, prefecture: "", city: selCity, addressDetail: raw } };
+  if (!pref) { // 県が決まらない: 今まで通り（県は空のまま・番地に住所ぜんぶ）。市区町村は触っていなければ今の値を消さない
+    return { ok: true, fields: { address: raw, prefecture: "", city: cityTouched ? selCity : curCity, addressDetail: raw } };
+  }
+  // 住所の先頭に県が無いのに、途中に県名がある（「株式会社〇〇 静岡県…」など）: 先頭に県を足すと二重になるので止める
+  if (!addrPref) {
+    const inside = list.find((x) => bodyNoWs.includes(x));
+    if (inside) return { ok: false, error: `住所の途中に「${inside}」があります。住所が都道府県から始まるように直してください` };
   }
   const afterPref = addrPref ? bodyNoWs.slice(addrPref.length) : bodyNoWs; // 県より後ろ（空白なし）
   const parsed = regionOfAddress(pref + afterPref);
@@ -130,6 +135,11 @@ export function composeOfficeAddress(current, patch, prefectures) {
     return { ok: false, error: `住所の市区町村（${addrCity}）と入力した市区町村（${selCity}）が違います` };
   }
   let address = raw, city = addrCity, detail = afterPref.slice(addrCity.length);
+  const gun = /^(.+?郡)/.exec(afterPref);
+  if (!addrCity && selCity && gun && afterPref.startsWith(gun[1] + selCity)) {
+    // 郡部（「島尻郡八重瀬町…」）: 住所は変えず、市区町村は入力の町村名・番地は町村名より後ろ
+    return { ok: true, fields: { address: addrPref ? raw : head + pref + body, prefecture: pref, city: selCity, addressDetail: afterPref.slice(gun[1].length + selCity.length) } };
+  }
   if (!addrCity && selCity) {
     // 住所から市区町村が読み取れない: 入力した市区町村が住所の先頭にあればそれを使い、無ければ住所の前に足す
     city = selCity;

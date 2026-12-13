@@ -453,4 +453,18 @@ t("composeOfficeAddress: 何も変わらなければ fields は空", () => {
   assert.deepEqual(A.composeOfficeAddress({ address: "静岡県袋井市1" }, { phone: "1" }), { ok: true, fields: {} });
   assert.deepEqual(A.composeOfficeAddress({ address: "静岡県袋井市1" }, { address: "静岡県袋井市1" }), { ok: true, fields: {} });
 });
+t("composeOfficeAddress（レビュー指摘）: 県が決まらないとき今の市区町村を消さない", () => {
+  const r = A.composeOfficeAddress({ address: "", prefecture: "", city: "新宿区" }, { address: "新宿区西新宿1-1" });
+  assert.equal(r.fields.city, "新宿区");
+});
+t("composeOfficeAddress（レビュー指摘）: 住所の途中に県名がある → 県を二重にせず止める", () => {
+  const r = A.composeOfficeAddress({ address: "株式会社A 静岡県浜松市中区1-1", prefecture: "" }, { prefecture: "静岡県" });
+  assert.equal(r.ok, false);
+});
+t("composeOfficeAddress（レビュー指摘）: 郡部で町村名を入れても住所に二重に入らない", () => {
+  const r = A.composeOfficeAddress({ address: "沖縄県島尻郡八重瀬町字富盛1", prefecture: "沖縄県", city: "" }, { city: "八重瀬町" });
+  assert.deepEqual(r.fields, { address: "沖縄県島尻郡八重瀬町字富盛1", prefecture: "沖縄県", city: "八重瀬町", addressDetail: "字富盛1" });
+  const r2 = A.composeOfficeAddress({ address: "島尻郡八重瀬町字富盛1", prefecture: "" }, { prefecture: "沖縄県", city: "八重瀬町" });
+  assert.equal(r2.fields.address, "沖縄県島尻郡八重瀬町字富盛1");
+});
 console.log(`OK test-office-merge: ${n} 件合格`);

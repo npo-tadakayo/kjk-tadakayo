@@ -14,7 +14,7 @@ import { STATUS_LABELS, LOST, lostReasonLabel, ARCHIVE_REASONS } from "/js/const
 import { areaOf, parseAddress, PREFECTURES } from "/js/area.js";
 import { matchAnyAssignee, fillAssigneeSelect, bindPrefSelect, loadPref, savePref } from "/js/assignee-filter.js";
 import { getFunctions, httpsCallable } from "/js/fn.js";
-import { EDITABLE_FIELDS, validatePatch, resolveKeep, dupCandidates, dupGroupCount, checkMerge, normName } from "/js/office-merge.js";
+import { EDITABLE_FIELDS, validatePatch, resolveKeep, dupCandidates, dupGroupCount, checkMerge, normName, composeOfficeAddress } from "/js/office-merge.js";
 // 事業種別のラベル・事業所の新規登録（2026-11-01）。新規登録の書き込みは office-create.js（追加だけ）
 import { serviceTypeBadge } from "/js/service-types.js";
 import { officeFormFromExisting } from "/js/case-copy.js";
@@ -244,6 +244,11 @@ function updateEditNotice() {
   const p = editPatch(), n = cases.filter((c) => c.officeId === editId).length, el = $("efNotice");
   const lines = [];
   if (("officeName" in p || "corpName" in p) && n > 0) lines.push(`この事業所の案件 ${n} 件の表示名も変わります`);
+  // U11 レビュー: 県が空の事業所は推定の県が先に選ばれているので、電話だけ直しても県と住所が書き換わる。保存される値を先に見せる
+  const o = offices.find((x) => x._id === editId) || {};
+  const comp = composeOfficeAddress(o, p);
+  if (comp.ok && comp.fields.prefecture && comp.fields.prefecture !== String(o.prefecture || "")) lines.push(`都道府県を「${comp.fields.prefecture}」として保存します`);
+  if (comp.ok && "address" in comp.fields && comp.fields.address && comp.fields.address !== String(o.address || "").trim()) lines.push(`住所は「${comp.fields.address}」として保存します`);
   // 2-2d（N6・決定26・27）: 出荷の届け先は、直す前の事業所の値と同じ項目だけ一緒に直る（依頼済みは直さず知らせる）
   if (Object.keys(p).length && n > 0) lines.push("まだ出荷を依頼していない出荷があれば、届け先のうち直す前の事業所と同じ項目も一緒に直ります（依頼済み・請求書を送ったものは直さず、保存のあとでお知らせします）");
   el.style.display = lines.length ? "block" : "none";
