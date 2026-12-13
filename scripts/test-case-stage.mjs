@@ -164,12 +164,52 @@ t("完了: 出荷の請求・入金・領収証が未了 → 出荷タブ／済 
   const s = stageChecks(k, { shipments: unpaid });
   assert.equal(s.stepKey, "done"); assert.deepEqual(states(s), ["todo", "todo"]);
   assert.equal(nextStepOf(k, { shipments: unpaid }).go.tab, "shipping");
-  const nx = nextStepOf(k, { shipments: [] }); // 出荷なしは「出荷の記録がありません」の警告
-  assert.equal(nx.go.tab, "shipping");
+  assert.equal(stageChecks(k, { shipments: [] }).checks[0].state, "done"); // 出荷なし（支援だけの案件）は出荷のお金は済。完了時の警告は completionWarnings が別に出す
   assert.equal(stageChecks(k, { shipments: [{ status: "canceled" }] }).checks[0].state, "todo");
   const done = nextStepOf(k, { shipments: [shipOk] });
   assert.equal(done.kind, "advance"); assert.equal(done.text, "状態を『案件完了』に進めます");
   assert.equal(nextStepOf(k, {}), null); // 出荷が未読み込み
+});
+t("受付: 全部済でも状態が確認中(2)なら『見積を作ります』（受注確定を勧めない）", () => {
+  const k = { status: 2, officeId: "o1", serviceType: "kjk" };
+  const nx = nextStepOf(k, { activities: [{}], quotes: [] });
+  assert.equal(nx.kind, "check"); assert.equal(nx.text, "見積を作ります");
+  assert.deepEqual(nx.go, { tab: "timeline", focus: "quoteCard", button: "見積もりを作る" });
+  assert.equal(nextStepOf({ ...k, status: 1 }, { activities: [{}] }).kind, "advance");
+});
+t("申請: 状態9は書類＋申請日で出口／10は採択まで／11は入金まで（出口まで済なら進める）", () => {
+  const docs = docsAll;
+  const sub1 = { applicationDate: "2026-12-01" };
+  assert.equal(nextStepOf({ status: 9 }, { documents: docs, subsidy: sub1 }).text, `状態を『${STATUS_LABELS[10]}』に進めます`);
+  assert.equal(states(stageChecks({ status: 9 }, { documents: docs, subsidy: sub1 })).length, 4); // 4項目は出したまま
+  const n10 = nextStepOf({ status: 10 }, { documents: docs, subsidy: sub1 });
+  assert.equal(n10.kind, "check"); assert.equal(n10.go.focus, "decisionReceivedAt");
+  assert.equal(nextStepOf({ status: 10 }, { documents: docs, subsidy: { ...sub1, decisionReceivedAt: "x" } }).text, `状態を『${STATUS_LABELS[11]}』に進めます`);
+  const n11 = nextStepOf({ status: 11 }, { documents: docs, subsidy: { ...sub1, decisionReceivedAt: "x" } });
+  assert.equal(n11.go.focus, "actualDepositDate");
+  assert.equal(nextStepOf({ status: 11 }, { documents: docs, subsidy: ctxAll.subsidy }).text, `状態を『${STATUS_LABELS[12]}』に進めます`);
+  assert.equal(nextStepOf({ status: 9 }, { documents: null, subsidy: sub1 }), null); // 出口までに分からないがあれば待つ
+});
+t("申請: 不採択は『結果（不採択）を記録した』で入金の項目は無い", () => {
+  const sub = { applicationDate: "x", status: "rejected" };
+  const s = stageChecks({ status: 10 }, { documents: docsAll, subsidy: sub });
+  assert.deepEqual(s.checks.map((c) => c.key), ["docs", "applied", "adopted"]);
+  assert.equal(s.checks[2].label, "結果（不採択）を記録した"); assert.equal(s.checks[2].state, "done");
+  assert.equal(stageChecks({ status: 10 }, { documents: docsAll, subsidy: { applicationDate: "x", status: "applied" } }).checks[2].label, "採択を記録した");
+  assert.equal(stageChecks({ status: 10 }, { documents: docsAll, subsidy: { applicationDate: "x", status: "rejected", decisionReceivedAt: "x" } }).checks[2].state, "done");
+});
+t("申請: status deposited は入金日が空でも入金は済", () => {
+  const s = stageChecks({ status: 11 }, { documents: docsAll, subsidy: { applicationDate: "x", decisionReceivedAt: "x", status: "deposited" } });
+  assert.equal(s.checks[3].state, "done");
+  assert.equal(stageChecks({ status: 11 }, { documents: docsAll, subsidy: { applicationDate: "x", decisionReceivedAt: "x" } }).checks[3].state, "todo");
+});
+t("発注: 承諾書の取り直し印(orderConsentStale)があれば承諾書は『まだ』", () => {
+  const k = { status: 3, orderConsentToken: "tok", assignedUserId: "a@b", orderConsentStale: true };
+  const s = stageChecks(k, { orderByConsent: true });
+  assert.deepEqual(states(s), ["done", "todo", "done"]);
+  assert.equal(s.checks[1].label, "承諾書の署名がある");
+  assert.equal(nextStepOf(k, { orderByConsent: true }).go.focus, "quoteCard");
+  assert.equal(stageChecks({ ...k, orderConsentStale: false }, { orderByConsent: true }).checks[1].state, "done");
 });
 t("失注・完了済・状態不明は null", () => {
   for (const status of [4, 13, 99]) { assert.equal(stageChecks({ status }, ctxAll), null); assert.equal(nextStepOf({ status }, ctxAll), null); }

@@ -238,6 +238,7 @@ async function saveVisitDate(value) {
   const { updatedAt: _u, ...patch } = upd;
   Object.assign(currentCase, patch);
   renderVisitExtras(currentCase, true);
+  renderNextStep(); // 段階バー（訪問日）を描き直す
   supportChecklist?.refreshVisitDate?.(); // 当日タブの訪問日欄（未保存の表示）と実施日の初期値を新しい日へ（レビュー 中-3）
   await logActivity(`訪問予定日変更 → ${v || "未設定"}`, `変更前: ${before.visitDate || "未設定"}`);
   showToast(v ? `訪問予定日を ${v} にしました` : "訪問予定日を未設定にしました");
@@ -321,6 +322,7 @@ async function saveAssignee(value) {
   });
   currentCase.assignedUserId = id;
   currentCase.assignedUserName = name;
+  renderNextStep(); // 段階バー（担当営業が決まった）を描き直す
   // 誰がいつ担当を変えたか追えるようにタイムラインへ記録
   await logActivity(`担当営業変更 → ${name || "未割当"}`, `変更前: ${prevName}`);
   showToast(name ? `担当営業を「${name}」にしました` : "担当営業を未割当にしました");
@@ -370,6 +372,7 @@ async function saveServiceType(value) {
   if (v && !isServiceType(v) && v !== prev) throw new Error("一覧にない事業種別です");
   await updateDoc(doc(db, "cases", caseId), { serviceType: v, updatedAt: serverTimestamp() });
   currentCase.serviceType = v;
+  renderNextStep(); // 段階バー（事業種別）を描き直す
   // 誰がいつ事業種別を変えたか追えるように、担当営業と同じ作法でタイムラインへ記録
   await logActivity(`事業種別変更 → ${v || "未設定"}`, `変更前: ${prev || "未設定"}`);
   showToast(v ? `事業種別を「${v}」にしました` : "事業種別を未設定にしました");
@@ -1107,7 +1110,8 @@ function renderNextStep() {
 
   // 閲覧のみ（role.js の印）: 行き先が入力欄・書き込みのボタン（「担当営業を選ぶ」「対応記録を追加」）なら止める。
   // タブへ移るだけ・見積もりを見るだけなら読むための操作として残す（「対応記録を見る」は文言の「記録」で止まらないように）
-  const nextViewerMark = na.focus && na.focus !== "quoteCard" ? "data-viewer-lock" : "data-viewer-ok";
+  // 行き先が見出し（caseTitle）やタブ移動だけのものも、見るだけ（スクロール）なので閉じない
+  const nextViewerMark = na.focus && na.focus !== "quoteCard" && na.focus !== "caseTitle" ? "data-viewer-lock" : "data-viewer-ok";
   wrap.style.display = "flex";
   wrap.innerHTML = `
     <div class="next-step-row">
@@ -2236,6 +2240,7 @@ onAuthStateChanged(auth, async (user) => {
     sendMail: (payload) => sendCaseEmailFn(payload),
     logActivity: logCaseMailActivity, // 送信後にサーバーで対応記録が書けなかったとき（2026-11-12）
     toast: showToast,
+    onRecorded: () => renderNextStep(), // ご案内の送付日（preGuideMailedAt）を記録したら、段階バーの「確かめること」を描き直す
   });
   // 見積もりカード（対応記録タブの先頭）。事業所側の見積もりツールで作成された quotes を表示・再送
   initQuoteCard({

@@ -74,7 +74,7 @@ function checksOf(index, kase, ctx) {
       ];
       if (c.orderByConsent) {
         list.push({ key: "orderConsent", label: "承諾書の署名がある", action: "承諾書の署名を受け取ります",
-          state: st(!!kase.orderConsentToken), go: g("timeline", "quoteCard", "見積を見る") });
+          state: st(!!kase.orderConsentToken && kase.orderConsentStale !== true), go: g("timeline", "quoteCard", "見積を見る") });
       }
       list.push({ key: "assignee", label: "担当営業が決まっている", action: "担当営業を決めます",
         state: st(!!kase.assignedUserId), go: g(null, "assigneeSelect", "担当営業を選ぶ") });
@@ -111,23 +111,31 @@ function checksOf(index, kase, ctx) {
       ];
     case 6: { // 申請
       const sub = (f) => need(c.subsidy, (s) => !!(s && s[f]));
-      return [
+      const rejected = has(c.subsidy) && c.subsidy && c.subsidy.status === "rejected"; // 不採択は入金が来ない（case-complete-check.js と同じ）
+      const list = [
         { key: "docs", label: "申請の書類6点がそろった", action: "申請の書類6点をそろえます",
           state: need(c.documents, (d) => DOC_FIELDS.every((f) => d && d[f] === true)), go: g("documents", null, "書類チェックへ") },
         { key: "applied", label: "申請日を記録した", action: "申請日を記録します",
           state: sub("applicationDate"), go: g("subsidy", "applicationDate", "申請情報へ") },
-        { key: "adopted", label: "採択を記録した", action: "採択の結果を待ち、届いたら記録します",
-          state: sub("decisionReceivedAt"), go: g("subsidy", "decisionReceivedAt", "申請情報へ") },
-        { key: "deposited", label: "入金を記録した", action: "入金を確認して記録します",
-          state: sub("actualDepositDate"), go: g("subsidy", "actualDepositDate", "申請情報へ") },
+        rejected
+          ? { key: "adopted", label: "結果（不採択）を記録した", action: "結果（不採択）を記録します",
+              state: need(c.subsidy, (s) => !!(s && (s.decisionReceivedAt || s.status === "rejected"))), go: g("subsidy", "decisionReceivedAt", "申請情報へ") }
+          : { key: "adopted", label: "採択を記録した", action: "採択の結果を待ち、届いたら記録します",
+              state: sub("decisionReceivedAt"), go: g("subsidy", "decisionReceivedAt", "申請情報へ") },
       ];
+      if (!rejected) {
+        // 入金済み（status deposited）は入金日が空でも済（completionWarnings と同じ）
+        list.push({ key: "deposited", label: "入金を記録した", action: "入金を確認して記録します",
+          state: need(c.subsidy, (s) => !!(s && (s.actualDepositDate || s.status === "deposited"))), go: g("subsidy", "actualDepositDate", "申請情報へ") });
+      }
+      return list;
     }
     case 7: { // 完了
       // 出荷側の請求・入金・領収証（completionWarnings の先頭5種）だけを見る。助成金側の2種は上の申請の区切りの話なので、ダミーで外す
       const shipOk = (ships) => completionWarnings({ shipments: ships, subsidy: { applicationDate: "x", actualDepositDate: "x" } }).length === 0;
       return [
         { key: "shipMoney", label: "出荷の請求・入金・領収証が済んだ", action: "出荷の請求・入金・領収証を済ませます",
-          state: need(c.shipments, shipOk), go: g("shipping", null, "出荷・請求・入金へ") },
+          state: need(c.shipments, (ships) => (Array.isArray(ships) && ships.length === 0) || shipOk(ships)), go: g("shipping", null, "出荷・請求・入金へ") },
         { key: "completed", label: "完了にした", action: "完了にします", state: T, go: { ...STATUS_GO }, advance: true },
       ];
     }
@@ -176,12 +184,19 @@ const advanceStep = (status) => {
 export function nextStepOf(kase, ctx) {
   const s = stageChecks(kase, ctx);
   if (!s) return null;
-  for (const c of s.checks) {
+  const status = Number(kase.status);
+  // 申請の区切りは状態ごとに出口が違う: 9→書類6点と申請日／10→採択（決定通知）／11→入金。出口までの項目だけで「進める」かを決める
+  const upto = s.stepKey === "apply" ? Math.min(s.checks.length, ({ 9: 2, 10: 3, 11: 4 })[status] || s.checks.length) : s.checks.length;
+  for (const c of s.checks.slice(0, upto)) {
     if (c.state === U) return null;
     if (c.state === T) {
       if (c.advance) return advanceStep(kase.status); // 完了の区切りの最後（完了にした）は状態を進める
       return { text: c.action, go: { ...c.go }, kind: "check" };
     }
+  }
+  // 受付の確認が全部済でも、状態が「確認中」（2）なら受付の区切りのまま＝まだ見積が無い。受注確定を勧めず、見積づくりを案内する
+  if (s.stepKey === "intake" && status === 2) {
+    return { text: "見積を作ります", go: { tab: "timeline", focus: "quoteCard", button: "見積もりを作る" }, kind: "check" };
   }
   return advanceStep(kase.status);
 }

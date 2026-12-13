@@ -17,7 +17,7 @@ import { bindMailSend, restoreUnloadGuard } from "/js/mail-send-guard.js";
 import { jstDateOf } from "/js/record-gaps-case.js";
 
 
-let ctx = null; // { db, caseId, getCase, sendMail, logActivity, toast }
+let ctx = null; // { db, caseId, getCase, sendMail, logActivity, toast, onRecorded? }
 
 // 事業所へ案内する準備物。support-checklist.js の PRE_ITEMS と対で保つ
 // （あちらは支援者の確認用の文言、こちらは事業所向けの文言）
@@ -126,6 +126,7 @@ function openModal() {
     onDone: (close) => {
       ctx.toast("事前準備のご案内を送信しました");
       close();
+      if (typeof ctx.onRecorded === "function") ctx.onRecorded(); // 段階バー・次にやることを描き直す
       render();
     },
   });
