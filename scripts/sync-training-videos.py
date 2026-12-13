@@ -26,18 +26,20 @@ KIBAN = DRIVE / "マイドライブ/タダカヨ_project/06_介護情報基盤�
 BUCKET = "gs://kjk-tadakayo.firebasestorage.app/training"
 
 # Storage 上の名前 → (mp4, 字幕の元)。版を上げたらここを直す（video-catalog.js の file と同じ名前）
+# 2026-12-15: 単元1・2 v1.5／単元5・7 v1.4／単元11「12月の改修」v1.0 を追加（画面が新しくなったことに合わせた撮り直し）
 # 2026-11-08: 単元1・2・4・8 v1.4／単元3 v2.2／単元6 v1.5（11/8 の画面の改訂・請求書の確認）
 FILES = {f"crm-u{n}": (CRM / f"{b}.mp4", CRM / f"{b}.srt") for n, b in {
-    1: "介護情報基盤CRM_単元1_はじめに_v1.4",
-    2: "介護情報基盤CRM_単元2_案件を進める_v1.4",
+    1: "介護情報基盤CRM_単元1_はじめに_v1.5",
+    2: "介護情報基盤CRM_単元2_案件を進める_v1.5",
     3: "介護情報基盤CRM_単元3_発注と出荷_v2.2",
     4: "介護情報基盤CRM_単元4_請求と領収_v1.4",
-    5: "介護情報基盤CRM_単元5_認定事業者_v1.3",
+    5: "介護情報基盤CRM_単元5_認定パートナー_v1.4",
     6: "介護情報基盤CRM_単元6_設定と管理_v1.5",
-    7: "介護情報基盤CRM_単元7_伴走支援の記録_v1.3",
+    7: "介護情報基盤CRM_単元7_伴走支援の記録_v1.4",
     8: "介護情報基盤CRM_単元8_Web申し込み_v1.4",
     # 9（10月の改修のお知らせ）は 2026-11-01 に退役。正本は _旧版_20261101/ へ移した。Storage の training/crm-u9.* は古いリンクのため残す
     10: "介護情報基盤CRM_単元10_事業所の編集と統合_v1.0",
+    11: "介護情報基盤CRM_単元11_12月の改修_v1.0",
 }.items()}
 # 伴走支援ガイドブックの解説動画（2026-10-24 育成コースのために追加）
 for p in range(4):
@@ -58,7 +60,7 @@ FILES["learn-course"] = (_course / "伴走支援_育成コースの進め方_新
 _trainer = KIBAN / "動画_育成_新人の見守り方_20261025"
 FILES["learn-trainer"] = (_trainer / "伴走支援_新人の見守り方_トレーナー向け_v1.1.mp4", None)
 # --only の短い呼び名（u5・g0・annai・intro・pledge）
-ALIAS = {**{f"u{n}": f"crm-u{n}" for n in range(1, 11)}, **{f"g{p}": f"guide-part{p}" for p in range(4)},
+ALIAS = {**{f"u{n}": f"crm-u{n}" for n in range(1, 12)}, **{f"g{p}": f"guide-part{p}" for p in range(4)},
          "annai": "guide-annai", "intro": "learn-intro", "pledge": "learn-pledge",
          "course": "learn-course", "trainer": "learn-trainer"}
 

@@ -21,7 +21,7 @@ import { getFirestore, getProdFirestore, isPracticeMode, doc, getDoc, getDocs, s
 import { gateRole, applyViewerMode, isAdmin, hasRole, ROLE } from "/js/role.js";
 import { setPracticeMode } from "/js/mode.js";
 import { mountVideo } from "/js/video-player.js";
-import { findVideo, screenChangeNoticeHtml } from "/js/video-catalog.js";
+import { findVideo } from "/js/video-catalog.js";
 import { STEPS, PRACTICE_TASKS, PLEDGE_ITEMS } from "/js/learning-catalog.js";
 import { QUIZZES } from "/js/learning-quiz.js";
 import { ITEMS } from "/js/support-evaluation.js";
@@ -311,7 +311,6 @@ function buildSteps() {
       <div class="ls-body" id="body-${id}" ${isOpen ? "" : "hidden"}>
         <p>${esc(s.step.desc)}</p>
         ${s.step.note ? `<p class="ls-note">${esc(s.step.note)}</p>` : ""}
-        ${screenChangeNoticeHtml("step", id, esc)}
         <div id="vids-${id}"></div>
         <div class="ls-player" id="player-${id}" hidden></div>
         <div id="rest-${id}"></div>

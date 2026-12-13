@@ -634,27 +634,15 @@ t("ホームのカード: 練習生だけ（ロールで判定）・本番DBの 
   assert.match(js, /href="\/learning\.html"/);
 });
 const V = await import("../admin/js/video-catalog.js");
-t("「画面が新しくなりました」: 文面と対象は video-catalog.js の1か所・U1/U2 と STEP4 だけに出る", () => {
-  const N = V.SCREEN_CHANGE_NOTICE;
-  assert.deepEqual(N.videos, ["U1", "U2"]); assert.deepEqual(N.steps, ["S4"]);
-  assert.equal(N.items.length, 8); // 8つめ: 「伴走実績・報酬」（2026-12-14 第3段）。7つめ: 振り分け担当と「振り分け待ち」（2026-12-14 第1段）。6つめ: 事業所の「都道府県が未入力」（U11）
-  assert.match(N.items[3], /同じ法人の事業所とまとめる/); assert.match(N.items[3], /同じ法人の事業所をまとめて見積もる/); // U9b で同じ項目に追記
-  assert.match(N.items[3], /まとめて事業所へ送付/); // U9c で同じ項目に追記
-  assert.match(N.items[6], /振り分け担当/); assert.match(N.items[6], /振り分け待ち/);
-  assert.match(N.items[4], /やりとり（返事待ち）/); assert.match(N.items[4], /返事があった/); assert.match(N.items[4], /返事を待つ/); // U10
-  assert.match(N.items[7], /伴走実績・報酬/); assert.match(N.items[7], /月ごとの件数と報酬/);
-  assert.match(N.items[0], /今日やること・受付・担当・見積・発注・訪問・伴走支援・出荷・請求・入金・申請・完了・調べる・管理/);
-  const esc = (x) => String(x);
-  for (const id of ["U1", "U2"]) { const h = V.screenChangeNoticeHtml("video", id, esc); assert.match(h, /画面が新しくなりました/); assert.match(h, /止まっている案件/); }
-  assert.equal(V.screenChangeNoticeHtml("video", "U3", esc), "");
-  assert.match(V.screenChangeNoticeHtml("step", "S4", esc), /自分の分/);
-  assert.equal(V.screenChangeNoticeHtml("step", "S3", esc), "");
-  // S4 の動画は U1・U2 を含む（お知らせの対象と目録が食い違わない）
-  for (const sid of N.steps) for (const vid of N.videos) assert.ok(findStep(sid).videos.includes(vid), `${sid} に ${vid} が無い`);
-  assert.match(src("../admin/js/video-catalog.js"), /動画 U1・U2 を撮り直したら/);
-  assert.match(src("../admin/js/learning.js"), /screenChangeNoticeHtml\("step", id, esc\)/);
-  assert.match(src("../admin/js/videos.js"), /screenChangeNoticeHtml\("video", v\.id, esc\)/);
-  assert.match(src("../admin/videos.html"), /id="screenNotice"/);
+t("「画面が新しくなりました」のお知らせは出さない（動画 U1・U2 を撮り直したので 2026-12-15 に退役）", () => {
+  assert.equal(V.SCREEN_CHANGE_NOTICE, undefined); assert.equal(V.screenChangeNoticeHtml, undefined);
+  for (const f of ["../admin/js/learning.js", "../admin/js/videos.js", "../admin/js/video-catalog.js"]) assert.doesNotMatch(src(f), /screenChangeNotice|SCREEN_CHANGE_NOTICE/, f);
+  assert.doesNotMatch(src("../admin/videos.html"), /id="screenNotice"/);
+  // 動画の版: U1・U2 は v1.5、U5・U7 は v1.4、U11「12月の改修」は改修のお知らせ
+  assert.equal(V.findVideo("U1").version, "v1.5"); assert.equal(V.findVideo("U2").version, "v1.5");
+  assert.equal(V.findVideo("U5").version, "v1.4"); assert.equal(V.findVideo("U7").version, "v1.4");
+  assert.doesNotMatch(V.findVideo("U5").title, /旧称/);
+  const u11 = V.findVideo("U11"); assert.equal(u11.file, "crm-u11"); assert.equal(u11.notice, true); assert.equal(u11.group, "notice");
+  assert.ok(V.GROUPS.some((g) => g.id === "notice"));
 });
-
 console.log(`test-learning-core: ${n} 件 OK`);

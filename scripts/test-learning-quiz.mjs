@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { QUIZZES } from "../admin/js/learning-quiz.js";
 import { PLEDGE_ITEMS } from "../admin/js/learning-catalog.js";
 
-const COUNTS = { S1: 10, S2: 6, S3: 8, S4: 6 };
+const COUNTS = { S1: 10, S2: 6, S3: 8, S4: 7 };
 const ids = new Set();
 const pos = {};
 let total = 0;
