@@ -252,3 +252,34 @@ export async function deleteNoServiceCase() {
   assertLocal();
   await req("DELETE", `${DOCS()}/cases/${NOSVC_CASE.id}`).catch(() => {});
 }
+
+// 保存済みの見積書PDFがある見積もり（2026-12-13 U8・送付ボタンの確認画面の確認用）。
+// 一覧の件数などを変えないよう、seed には入れず、確かめる直前に足して直後に消す。まだ送っていない（mailedAt なし）
+export const SENDQ = { caseId: "ui-case-sendq", quoteId: "ui-quote-sendq", caseNumber: 98, estNo: "EST-UI-0098", totalIncl: 123456, email: "contact@example.com", office: OFFICES.A };
+export async function putSendQuoteCase() {
+  assertLocal();
+  const c = SENDQ, now = new Date(), until = new Date(Date.now() + 30 * 86400000);
+  await req("PATCH", `${DOCS()}/cases/${c.caseId}`, { fields: fields({
+    caseNumber: c.caseNumber, officeId: c.office.id, officeName: "【確認用】送付の確認", corpName: c.office.corpName,
+    contactName: "テスト 担当", contactEmail: c.email, contactPhone: "050-0000-0000",
+    source: "manual", status: 3, assignedUserId: USERS.staff.email, assignedUserName: USERS.staff.name,
+    referralSource: null, receivedAt: now, updatedAt: now, cardReaders: [], serviceType: "訪問介護",
+  }) });
+  await req("PATCH", `${DOCS()}/quotes/${c.quoteId}`, { fields: fields({
+    caseId: c.caseId, officeId: c.office.id, caseNumber: c.caseNumber, estNo: c.estNo, version: 1, status: "issued",
+    plan: "houmon", planLabel: "訪問・通所・短期滞在系", items: [], amounts: { totalIncl: c.totalIncl, selfPay: 0, grantAmt: c.totalIncl },
+    contactEmail: c.email, corpName: c.office.corpName, officeName: "【確認用】送付の確認", contactName: "テスト 担当",
+    pdfPath: "quotes/ui-case-sendq/EST-UI-0098-v1.pdf", pdfUrl: null, createdAt: now, validUntil: until, accessToken: "0".repeat(32),
+  }) });
+}
+export async function readSendQuote() {
+  assertLocal();
+  const r = await req("GET", `${DOCS()}/quotes/${SENDQ.quoteId}`);
+  const f = (await r.json()).fields || {};
+  return { mailedAt: f.mailedAt?.timestampValue || null };
+}
+export async function deleteSendQuoteCase() {
+  assertLocal();
+  await req("DELETE", `${DOCS()}/quotes/${SENDQ.quoteId}`).catch(() => {});
+  await req("DELETE", `${DOCS()}/cases/${SENDQ.caseId}`).catch(() => {});
+}

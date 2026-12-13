@@ -712,11 +712,21 @@ export const PRACTICE_STUBS = {
   },
 
   // 見積書PDFの再送
-  async resendQuoteMail({ quoteId, to: toOverride }) {
+  async resendQuoteMail({ quoteId, to: toOverride, dryRun, flow }) {
     const ref = doc(db(), "quotes", String(quoteId));
     const snap = await getDoc(ref);
     if (!snap.exists()) throw fail("見積もりが見つかりません");
     const q = snap.data();
+    // 送付前の確認の「詳細を見る」（2026-12-13 U8）: 本物と同じく、送らない・記録を書かない。件名・宛先は本物と同じ決まり。
+    // 本文の全文は本番のサーバーだけが作るので、練習では要点だけを出す
+    if (dryRun === true) {
+      const pdfFlow = flow === "pdf";
+      const to = String((pdfFlow ? q.contactEmail : (toOverride || q.contactEmail)) || "").trim();
+      if (!isMail(to)) throw fail("宛先メールアドレスが不正です");
+      const subject = `${!pdfFlow && q.mailedAt ? "【再送】" : ""}【NPO法人タダカヨ】お見積書（${q.estNo}）をお送りします`;
+      return { dryRun: true, flow: pdfFlow ? "pdf" : "resend", to, cc: "kjk-staff@tadakayo.jp", subject, attachmentName: `${q.estNo}.pdf`, alreadyMailed: !!q.mailedAt,
+        text: `${PRACTICE_NOTE}\n（練習では本文の全文は出しません。本番では、ここに実際に送る本文がそのまま出ます）\n\n見積番号: ${q.estNo}（第${q.version}版）\nプラン: ${q.planLabel || ""}` };
+    }
     if (!q.pdfPath) throw fail("この見積もりのPDFは保存されていません（見積書の画面で「PDFを保存」してから再送してください）");
     const to = String(toOverride || q.contactEmail || "").trim();
     if (!isMail(to)) throw fail("宛先メールアドレスが不正です");

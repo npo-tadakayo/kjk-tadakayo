@@ -168,9 +168,10 @@ const ix = read("functions/index.js");
 const cut = (head, end) => { const i = ix.indexOf(head); assert.ok(i >= 0, head); const j = end ? ix.indexOf(end, i) : ix.indexOf("\nexports.", i + 10); return ix.slice(i, j < 0 ? undefined : j); };
 t("結線: 見積書（PDF添付）のメールを作る全部の場所で、発注のアドレスを判定して渡す", () => {
   const calls = (ix.match(/= quoteMailText\(q[^\n]*/g) || []);
-  assert.equal(calls.length, 3, calls.join(" / ")); // sendQuotePdf（1件）・resendQuoteMail・saveQuotePdf
+  assert.equal(calls.length, 2, calls.join(" / ")); // sendQuotePdf（1件）・quoteMailPlan（職員の再送 resendQuoteMail と初回 saveQuotePdf の共通・2026-12-13 U8）
   for (const c of calls) assert.match(c, /orderUrl: \(await quoteOrderLinkForMail\(\[q\]\)\)\.url \}\);$/, c);
-  assert.equal((ix.match(/quoteMailText\(/g) || []).length, 4, "定義1つ＋呼び出し3つ（ほかに呼ぶ場所が増えたらここで気づく）");
+  assert.equal((ix.match(/quoteMailText\(/g) || []).length, 3, "定義1つ＋呼び出し2つ（ほかに呼ぶ場所が増えたらここで気づく）");
+  assert.equal((ix.match(/await quoteMailPlan\(q, /g) || []).length, 2, "職員の再送と初回の送付は、どちらも quoteMailPlan を通る（画面の確認 dryRun と同じ文面）");
   const grp = cut("exports.sendQuotePdf", "// ===== 申し込みを受ける");
   assert.match(grp, /const link = await quoteOrderLinkForMail\(saves\.map\(\(\{ q \}\) => q\)\);/);
   assert.match(grp, /OrderLink\.quoteMailOrderGuide\(\{ url: link\.url, until: link\.until, count: saves\.length \}\)/);
