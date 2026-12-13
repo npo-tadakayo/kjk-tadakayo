@@ -3,6 +3,18 @@
 > 📁 **2026-09-13 に、9/11 までの完了済みの作業記録を `HANDOFF_ARCHIVE.md` へ移した**（承諾書・㉔セッション・メール送信元・Formspree・見積もり改修の一次/二次・申込モーダルの不具合）。
 > 経緯を追うときはそちらを見る。
 
+## 📝 2026-12-13 CRM改良 第3段 3-1〜3-3 を本番反映（PR #156〜#158・main `f3f555e`）
+
+- **決定（12/13 次田さん）**: 3-1 承諾書の理事長名は条文に直書きのまま・交代時は版を上げる（台帳 K-10。署名時に条文の全文が `consentRequests.document` に写し取られるので過去の文面は変わらない）／3-2 代表電話番号は `admin/js/org-contact.js` の `ORG_PHONE` 1つ＋写しを見張る（設定画面にしない＝公開ページが設定を読めないため）／3-3 日付は JST 固定の `admin/js/jst-date.js` 1つ
+- **中身**: 3-2 見積書・まとめ見積書・振込の案内・補助金の手引き・宛名ラベル・見積の表紙（scripts/quote-cover）を ORG_PHONE に。写し（warehouse-rules 2つ・manual.html・mitsumori.html・order-consent-page.js）は見張り `org-phone-single-source`（T3-2）。3-3 期限の表示・入金予定日（翌々月末）・案件詳細・ダッシュボードの月・出荷の支払期限（翌月末）と重複の JST 関数5つを寄せた。mitsumori.html は写し。見張り `jst-date-single-source`（T3-3・ゲッター／セッター／`new Date(年, 月, …)`）・テスト `scripts/test-jst-date.mjs`（TZ=UTC・LA・東京）
+- **本番反映（12/13 16:03 JST・次田さんの指示「最後までやります」・メンテナンスモードは作らずアナウンスのみ）**: Hosting admin version `8a9204c8230e2d73`・lp version `5db851cc924d2882`。Functions・ルールの変更なし
+- **出す前**: プレビュー `crm3-1213c`（admin `ee899331535165c1`・lp `5e645988c876e6a8`）。機械検査6ファイル全 PASS・テスト 普通83/83・エミュレータ19/19・画面189/189・見張り赤0（PASS 33）。独立レビュー（Claude 別エージェント）: 直すべき不具合なし。JST 端末で旧式と2019〜2030年を約37分刻みで突き合わせ差0件。低の指摘のうち見張りの穴・表紙の直書き・説明文を直した
+- **確かめたこと（本番）**: 変えたファイルのハッシュ一致（jst-date・org-contact・case-detail-util・dashboard・quote-doc・supply・mitsumori）／見積もりページ（kjk.tadakayo.jp）の発行日・有効期限・電話の表示とコンソールのエラー0件／ログインしてホームの月（7〜12月）・助成金の期限の表示・コンソールのエラー0件
+- **既知**: web.app のアドレスで見積もりページを開くと AppCheck の reCAPTCHA エラーが出る（登録ドメインが kjk.tadakayo.jp のため。今回の改修と無関係・以前から）。公開ページの x-robots-tag なしは設計どおり
+- **戻し先**: 管理画面 version `fa9adacd21a3602f`／公開ページ version `e147e370bf72d875`
+- **残したもの**: 存在しない日付（2026-02-30 等）を渡したときの翌々月末が旧と違う（入力欄が type=date なので来ない）
+- **次にやること**: 12/14（月）朝の見守り（エラーログ・最初のバッジ付与で練習生→スタッフ）／マニュアル・動画の洗い出し → TM 投稿／（任意）設定画面の説明文のコントラスト 4.41
+
 ## 📝 2026-12-13 CRM改良 第2段 2-5a〜2-7 を本番反映（PR #147〜#152・#154・main `8215818`）
 
 - **本番反映（12/13 11:53〜11:57 JST・次田さんの指示「本番に出して」）**: ①本番 `appConfig/settings` に4項目（`quoteDefaultStaff`「次田芳尚」・`partnerContactName`「次田 芳尚」・`partnerContactEmail`「kjk-staff@tadakayo.jp」・`partnerContactPhone`「050-8894-9502」・updateMask で4項目だけ）→ ②Functions 7本を名指し（`dailyFollowup`・`previewDailyFollowup`・`onCaseAssigned`・`onConsentSigned`・`setShipmentDiscount`・`resetPractice`・`nightlyPracticeReset`）→ ③練習DB `practice` の `appConfig/settings` に架空の人名6項目（`functions/practice.js` と同じ値。次田さん「翌朝まで待たずに進めたい」→ 初期化ボタンは押さず直接書いた）→ ④管理画面 live version `fa9adacd21a3602f` → ⑤公開ページ live version `e147e370bf72d875`。ルールは変更なし
