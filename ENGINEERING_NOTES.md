@@ -1072,6 +1072,13 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - テスト: `scripts/test-sort-rules.mjs`（18件）。`test-schedule.mjs` の都道府県の期待値を北からに直した
 - 出すもの: Hosting admin だけ（Functions・ルールは変えていない）
 
+**2026-12-13 検索の決まりと打って絞れる選択欄（CRM改良 2-5b・ズレ一覧 S5〜S7・決め事台帳 D-SORT-03）**
+- 正本: `admin/js/search-rules.js`（純粋関数）。`normalizeSearch`（NFKC → ひらがなをカタカナに → 小文字 → スペース・ハイフン類を除く。長音「ー」は数字に挟まれたときだけ除く）／`matchesSearch`（スペース区切りの言葉が全部当たれば true・1語は1項目の中で探す）／`caseSearchFields`（事業所名・法人名・担当者名・種別・案件番号〔#付きも〕・電話〔案件と事業所〕・事業所番号〔案件と事業所〕・市町村）／`filterOptions`・`showFilterFor`（10件以上）
+- 使う場所: 案件一覧（`cases.js` の `matchFilters`）・カンバン（`kanban.js`。事業所を `onSnapshot` で読むようにした・読めなくても案件は出す・市町村は `areaOf` で住所から推測）・事業所の一覧と統合先の検索（`offices.js`）
+- 打って絞れる入力欄: `admin/js/select-filter.js` の `attachSelectFilter`。今のプルダウンの前に入力欄を足し、打つと選択肢を減らす（値が空・"__" で始まる選択肢と選んでいる値は残す・見出し optgroup は残す）。ほかのコードが選択肢を作り直したら覚え直して文字を消す。選択欄が disabled なら入力欄も disabled。付けた場所: 案件一覧の担当・市町村、カンバン・事業所の担当、出荷の認定パートナー3か所（`orderPartnerSelect`・`shipPartner`・`stcPartner`）
+- テスト: `scripts/test-search-rules.mjs`（46件）・画面テスト（案件一覧で、ひらがな・全角・案件番号・複数語の検索と、入力欄の部品を実際のブラウザで動かす）
+- 出すもの: Hosting admin だけ（Functions・ルールは変えていない。カンバンの offices の読み込みは今のルールで許されている）
+
 ## §C16 マニュアルに「よくある質問（伴走支援）」の節（2026-11-15・ブランチ `feat/support-faq`）
 
 - `admin/manual.html` に章 `ch-sfaq`（目次・検索・開閉・印刷は既存の仕組みのまま）。**正本は `02_ケアプー事業/_共通/伴走支援FAQ/` の Markdown**（更新はそこ・CRM は写し）。載せるのは「回答あり／一部回答あり」の14件と「最近の注意」（証明書）だけ。要確認の10件は載せない。個人名・事業所名・地名は一般化。テスト `scripts/test-manual-support-faq.mjs`（6）。ケアプー記録・社内ポータルはリンクだけ（写しを持たない）

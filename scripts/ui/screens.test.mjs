@@ -235,6 +235,66 @@ async function runRole(browser, roleKey) {
       await page.fill("#searchInput", "");
       await waitRows(2);
     });
+    // 2026-12-13 2-5b（S5・S6）: 文字のゆれを吸収し、案件番号・複数語でも探せる
+    await check(role, "案件一覧", "検索はひらがな・全角英字・案件番号・複数語でも当たる（2-5b）", async () => {
+      await page.fill("#searchInput", "てすと事業所Ａ");
+      await waitRows(1).catch(async () => { throw new Error(`ひらがな・全角で絞られない（${await rows()}件）`); });
+      assert((await textOf(page, "#casesBody")).includes(OFFICES.A.officeName), "ひらがな・全角: 残った行が違う");
+      await page.fill("#searchInput", `#${CASES.A.caseNumber}`);
+      await waitRows(1).catch(async () => { throw new Error(`案件番号で絞られない（${await rows()}件）`); });
+      assert((await textOf(page, "#casesBody")).includes(OFFICES.A.officeName), "案件番号: 残った行が違う");
+      await page.fill("#searchInput", "テスト　ｂ");
+      await waitRows(1).catch(async () => { throw new Error(`複数語で絞られない（${await rows()}件）`); });
+      assert((await textOf(page, "#casesBody")).includes(OFFICES.B.officeName), "複数語: 残った行が違う");
+      await page.fill("#searchInput", "");
+      await waitRows(2);
+    });
+    if (role === "admin") {
+      // 2026-12-13 2-5b（S7）: 打って絞れる入力欄の部品そのものを、実際のブラウザで動かす
+      await check(role, "案件一覧", "絞り込みの入力欄: 10件以上で出て・打つと選択肢が減り・選択とほかのコードの作り直しが壊れない（2-5b）", async () => {
+        const r = await page.evaluate(async () => {
+          const { attachSelectFilter } = await import("/js/select-filter.js");
+          const wrap = document.createElement("div"); document.body.appendChild(wrap);
+          const sel = document.createElement("select"); wrap.appendChild(sel);
+          const fill = (n) => { sel.innerHTML = `<option value="">すべて</option>` + Array.from({ length: n }, (_, i) => `<option value="v${i}">${i % 2 ? "ケアプラン" : "デイサービス"}${i}</option>`).join("") + `<option value="__none__">未割当</option>`; };
+          const tick = () => new Promise((res) => setTimeout(res, 0));
+          fill(5);
+          const input = attachSelectFilter(sel);
+          await tick();
+          const hiddenSmall = input.hidden;
+          fill(12); await tick();
+          const shownBig = !input.hidden;
+          sel.value = "v2";
+          input.value = "けあぷらん"; input.dispatchEvent(new Event("input"));
+          const vals = [...sel.options].map((o) => o.value);
+          const keptSelected = sel.value === "v2";
+          input.value = ""; input.dispatchEvent(new Event("input"));
+          const restored = [...sel.options].length;
+          input.value = "けあぷらん"; input.dispatchEvent(new Event("input"));
+          fill(12); await tick(); // ほかのコードが作り直したら、前の文字は消して全部を出す（窓の開き直し・レビュー中1）
+          const afterRebuild = { n: [...sel.options].length, text: input.value };
+          // 見出し（optgroup）は残す（レビュー中2）
+          sel.innerHTML = `<option value="">すべて</option><optgroup label="自分"><option value="me">次田</option></optgroup><optgroup label="ほかの担当者">`
+            + Array.from({ length: 10 }, (_, i) => `<option value="p${i}">${i % 2 ? "ケアプラン" : "デイ"}${i}</option>`).join("") + `</optgroup>`;
+          await tick();
+          input.value = "けあ"; input.dispatchEvent(new Event("input"));
+          const groups = [...sel.querySelectorAll("optgroup")].map((g) => `${g.label}:${g.querySelectorAll("option").length}`);
+          // 選択欄が使えないときは入力欄も使えない（レビュー中3）
+          sel.disabled = true; await tick();
+          const lockedWithSelect = input.disabled;
+          wrap.remove();
+          return { hiddenSmall, shownBig, vals, keptSelected, restored, afterRebuild, groups, lockedWithSelect };
+        });
+        assert(r.hiddenSmall, "5件でも入力欄が出ている");
+        assert(r.shownBig, "12件で入力欄が出ない");
+        assert(r.vals.join(",") === ",v1,v2,v3,v5,v7,v9,v11,__none__", `絞った結果: ${r.vals.join(",")}`);
+        assert(r.keptSelected, "選んでいた値が外れた");
+        assert(r.restored === 14, `空にしても全部に戻らない（${r.restored}件）`);
+        assert(r.afterRebuild.n === 14 && r.afterRebuild.text === "", `作り直し後に前の文字が残る（${r.afterRebuild.n}件・「${r.afterRebuild.text}」）`);
+        assert(r.groups.join(",") === "ほかの担当者:5", `見出し: ${r.groups.join(",")}`);
+        assert(r.lockedWithSelect, "選択欄が使えないのに入力欄が使える");
+      });
+    }
     await check(role, "案件一覧", "絞り込み（ステータス）・並べ替え・「対象外も表示」が使える", async () => {
       await page.selectOption("#statusFilter", String(CASES.B.status));
       await waitRows(1).catch(async () => { throw new Error(`絞られない（${await rows()}件）`); });
