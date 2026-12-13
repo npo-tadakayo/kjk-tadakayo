@@ -473,6 +473,7 @@ exports.webhookLpInquiry = onRequest(
         res.status(400).json({ status: "error", message: lpCheck.message });
         return;
       }
+      body.prefecture = lpCheck.prefecture; // 前後の空白を除いた値で保存する
       const lpCaseType = lpCheck.caseType; // 案件の事業種別（cases.serviceType）に入れる名前。無ければ null
 
       // 重複チェック（同じメール＋同じ事業所名＋5分以内）。
@@ -504,7 +505,8 @@ exports.webhookLpInquiry = onRequest(
       };
 
       // 同じ事業所の動いている案件があれば、新しく作らずそこに追記する（案件が2件に割れない）
-      const existing = await findActiveCase(body.email || "", officeName);
+      // 1事業＝1案件: 事業種別が違う動いている案件には足さない（見積もり webhookMitsumori と同じ）。種別なし（古い LP）は従来どおり
+      const existing = await findActiveCase(body.email || "", officeName, lpCaseType || undefined);
       if (existing) {
         const token = await issueLeadToken(existing.id, existing.officeId || "", prefill);
         await db.collection("activities").add({

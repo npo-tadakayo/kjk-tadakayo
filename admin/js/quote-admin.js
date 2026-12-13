@@ -1011,16 +1011,25 @@ function wireCreateServiceType() {
     btn.disabled = true;
     if (!v) { msg.style.color = "var(--color-ink-muted)"; msg.textContent = "選ぶと案件の「事業種別」に保存されます。"; return; }
     sel.disabled = true;
+    // 保存は「案件の更新」→「対応記録」の順（case-detail の saveServiceType）。更新が通って記録だけ失敗したときは、
+    // 事業種別は保存済みなので「保存できませんでした」とは言わず、作成ボタンも使えるようにする（記録できなかったことだけ添える）
+    let logError = null;
     try {
       if (!ctx.saveServiceType) throw new Error("保存の道がありません");
-      await ctx.saveServiceType(v);
+      try {
+        await ctx.saveServiceType(v);
+      } catch (e) {
+        const saved = ((ctx.getCase ? ctx.getCase() : {}) || {}).serviceType === v;
+        if (!saved) throw e;
+        logError = e;
+      }
       const d = createPlanDefault(v);
       document.getElementById("cqPlan").value = d.plan;
       const hint = document.getElementById("cqPlanHint");
       hint.textContent = d.hint;
       hint.style.color = d.warn ? "var(--color-primary)" : "var(--color-ink-muted)";
       msg.style.color = "var(--color-ink-muted)";
-      msg.textContent = `案件の事業種別を「${v}」にしました。`;
+      msg.textContent = `案件の事業種別を「${v}」にしました。` + (logError ? "（対応記録は書けませんでした。あとで案件詳細から確かめてください）" : "");
       btn.disabled = false;
     } catch (e) {
       msg.style.color = "var(--color-primary)";

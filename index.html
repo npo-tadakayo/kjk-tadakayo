@@ -2879,6 +2879,7 @@
             </select>
             <span id="service-type-hint" class="zip-hint">複数のサービスがある場合は、主なものを1つ選んでください。</span>
             <span id="service-type-error" class="form-error-msg" role="alert" aria-live="assertive" hidden>サービス種別を選択してください</span>
+            <span id="service-type-load-error" class="form-error-msg" role="alert" aria-live="assertive" hidden>選択肢を読み込めませんでした。ページを開き直してください。</span>
           </div>
 
           <div class="form-group">
@@ -3042,13 +3043,16 @@
     (function renderServiceTypeOptions() {
       const STP = window.ServiceTypePlan;
       const sel = document.getElementById('service-type');
-      if (!STP || !sel) return;
+      const loadErr = document.getElementById('service-type-load-error');
+      // 表（js/service-type-plan.js）を読み込めなかったときは、選択肢が空のまま黙って送れなくならないよう、欄の近くに知らせる
+      if (!STP || !sel || !STP.GROUPS || !STP.SERVICE_TYPE_PLANS) { if (loadErr) loadErr.removeAttribute('hidden'); return; }
       const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       sel.innerHTML = '<option value="">選択してください</option>' + STP.GROUPS.map((g) => {
         const opts = STP.SERVICE_TYPE_PLANS.filter((t) => t.group === g.key)
           .map((t) => `<option value="${esc(t.code)}">${esc(STP.labelOf(t))}</option>`).join('');
         return opts ? `<optgroup label="${esc(g.label)}">${opts}</optgroup>` : '';
       }).join('');
+      if (sel.options.length <= 1 && loadErr) loadErr.removeAttribute('hidden');
     })();
 
     // お問い合わせ Webhook（Cloud Function 経由 → Firestore に案件自動登録 + Chat通知）
@@ -3216,7 +3220,8 @@
       let valid = true;
       let firstInvalid = null;
       required.forEach(el => {
-        const errId = el.getAttribute('aria-describedby');
+        // aria-describedby は「ヒントのid エラーのid」のように複数入ることがある（サービス種別）。末尾が -error のidを選ぶ
+        const errId = (el.getAttribute('aria-describedby') || '').split(/\s+/).find((id) => /-error$/.test(id));
         const errEl = errId ? document.getElementById(errId) : null;
         if (!el.value.trim()) {
           el.style.borderColor = 'var(--color-primary)';

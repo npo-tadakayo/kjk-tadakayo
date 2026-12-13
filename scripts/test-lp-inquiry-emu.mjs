@@ -164,8 +164,17 @@ section("E. 同じ事業所の動いている案件への追記");
   check("追記される（existing）", again.status === 200 && again.body.existing === true && again.body.caseId === "caseE", JSON.stringify(again));
   check("事業種別が空の案件は、選ばれた種別で埋まる", (await get(cd("caseE"))).serviceType === "訪問介護");
   await db.collection("cases").doc("caseE").update({ receivedAt: admin.firestore.Timestamp.fromDate(new Date(Date.now() - 86400000)) });
+  // 1事業＝1案件: 同じメール・事業所でも、事業種別が違えば新しい案件（既存の種別は変えない）
   const other = await http("webhookLpInquiry", base({ email: "e@example.test", officeName: "E事業所", message: "別", serviceCode: "15", serviceType: "通所介護" }));
-  check("入っている種別は変えない", other.status === 200 && other.body.caseId === "caseE" && (await get(cd("caseE"))).serviceType === "訪問介護", JSON.stringify(other));
+  check("種別が違えば別の案件になる（追記しない）", other.status === 200 && other.body.existing !== true && other.body.caseId && other.body.caseId !== "caseE", JSON.stringify(other));
+  check("  既存案件の種別は変わらない", (await get(cd("caseE"))).serviceType === "訪問介護");
+  check("  新しい案件に選んだ種別が入る", other.body.caseId && (await get(cd(other.body.caseId))).serviceType === "通所介護");
+  // 同じ種別なら追記される（5分以内の重複判定に当たらないよう、新しく出来た案件も1日前に戻す）
+  const old1 = admin.firestore.Timestamp.fromDate(new Date(Date.now() - 86400000));
+  if (other.body.caseId) await db.collection("cases").doc(other.body.caseId).update({ receivedAt: old1, status: 2 });
+  await db.collection("cases").doc("caseE").update({ receivedAt: admin.firestore.Timestamp.fromDate(new Date(Date.now() - 86400000)) });
+  const same = await http("webhookLpInquiry", base({ email: "e@example.test", officeName: "E事業所", message: "同じ種別", serviceCode: "11", serviceType: "訪問介護" }));
+  check("同じ種別なら追記される", same.status === 200 && same.body.existing === true && same.body.caseId === "caseE", JSON.stringify(same));
 }
 
 console.log(results.join("\n"));

@@ -493,9 +493,9 @@ async function saveContact() {
     // 見積もりは先に探す（トランザクションの中では検索できないため）。中で1件ずつ読み直して、条件を確かめ直す
     const oldEmail = pre.changes.contactEmail ? pre.changes.contactEmail.before : "";
     let quoteRefs = [];
-    if (pre.changes.contactEmail && oldEmail) {
+    if (pre.changes.contactEmail) {
       const qs = await getDocs(query(collection(db, "quotes"), where("caseId", "==", caseId)));
-      quoteRefs = qs.docs.filter((d) => quoteNeedsEmailFix(d.data(), oldEmail)).map((d) => d.ref);
+      quoteRefs = qs.docs.filter((d) => quoteNeedsEmailFix(d.data(), oldEmail, pre.changes.contactEmail.after)).map((d) => d.ref);
     }
     let result = null;
     await runTransaction(db, async (tx) => {
@@ -508,7 +508,7 @@ async function saveContact() {
       const quoteTargets = [];
       for (const ref of quoteRefs) {
         const qs = await tx.get(ref);
-        if (qs.exists() && built.changes.contactEmail && quoteNeedsEmailFix(qs.data(), built.changes.contactEmail.before)) {
+        if (qs.exists() && built.changes.contactEmail && quoteNeedsEmailFix(qs.data(), built.changes.contactEmail.before, built.changes.contactEmail.after)) {
           quoteTargets.push(ref);
           fixedNos.push(qs.data().estNo);
         }

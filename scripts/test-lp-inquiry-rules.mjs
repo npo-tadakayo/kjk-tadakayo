@@ -61,6 +61,32 @@ eq(R.isLpLegacyClosed({ lpLegacyCloseDate: "2020-01-01" }), true, "設定で早�
 eq(R.lpLegacyCloseDateOf({ lpLegacyCloseDate: "12/21" }), "2026-12-21", "不正な値は既定に戻る");
 eq(R.lpLegacyCloseDateOf({ lpLegacyCloseDate: "" }), "2026-12-21", "空は既定に戻る");
 eq(R.lpLegacyCloseDateOf(null), "2026-12-21", "設定なしは既定");
+eq(R.lpLegacyCloseDateOf({ lpLegacyCloseDate: "2027-01-15" }), "2027-01-15", "実在する日付はそのまま");
+eq(R.lpLegacyCloseDateOf({ lpLegacyCloseDate: " 2027-01-15 " }), "2027-01-15", "前後の空白は除く");
+for (const bad of ["2026-13-45", "2026-02-30", "2026-00-10", "2026-04-31", "2027-02-29"]) {
+  eq(R.lpLegacyCloseDateOf({ lpLegacyCloseDate: bad }), "2026-12-21", `実在しない日付は既定に戻る: ${bad}`);
+}
+ok(R.isRealDate("2028-02-29") && !R.isRealDate("2027-02-29"), "うるう年");
+
+// ===== 都道府県: 47件の一覧にあるものだけ・前後の空白は除く =====
+eq(R.PREFECTURES.length, 47, "47都道府県");
+eq(new Set(R.PREFECTURES).size, 47, "重複なし");
+{
+  const r = R.validateLpInquiry({ prefecture: "  東京都 ", serviceCode: "11" });
+  ok(r.ok && r.prefecture === "東京都", "前後の空白を除いた値を返す");
+  for (const bad of ["東京", "あああ", "Tokyo", "東京都東京都", "大阪県"]) {
+    const x = R.validateLpInquiry({ prefecture: bad, serviceCode: "11" });
+    ok(!x.ok && x.message === R.MSG_BAD_PREFECTURE, `一覧にない都道府県は断る: ${bad}`);
+  }
+  for (const pf of R.PREFECTURES) ok(R.validateLpInquiry({ prefecture: pf, serviceCode: "11" }).ok, `通る: ${pf}`);
+}
+{
+  // LP の選択肢（index.html の都道府県の select）と同じ47件
+  const html = rd("index.html");
+  const sel = html.slice(html.indexOf('id="prefecture"'), html.indexOf('id="prefecture-error"'));
+  const vals = [...sel.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
+  eq(vals, R.PREFECTURES, "index.html の選択肢と、サーバーの一覧が同じ");
+}
 
 // ===== 静的検査: LP の画面（index.html）と Functions の結線 =====
 const idx = rd("index.html"), fn = rd("functions/index.js");
