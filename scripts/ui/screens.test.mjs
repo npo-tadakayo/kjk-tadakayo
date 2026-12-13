@@ -392,6 +392,21 @@ async function runRole(browser, roleKey) {
       }
     });
 
+    // ===== ステータスの選択肢は constants.js から作る（2026-12-13 2-6a・ズレ一覧 M9） =====
+    await check(role, "案件詳細", "ステータスの選択肢が正本（段の見出し・13のステータス・失注は「その他」）のとおりで、案件のステータスが選ばれている", async () => {
+      const { STATUS_LABELS, PHASES, LOST } = await import("../../admin/js/constants.js");
+      const mark = ["", "①", "②", "③", "④", "⑤"];
+      const want = [...PHASES.map((p) => ({ label: `${mark[p.id]} ${p.label}`, opts: p.statuses.map((s) => `${s}:${STATUS_LABELS[s]}`) })),
+        { label: "その他", opts: [`${LOST}:${STATUS_LABELS[LOST]}`] }];
+      const sel = page.locator("#statusSelect");
+      await page.waitForFunction(() => document.querySelectorAll("#statusSelect option").length > 0, null, { timeout: WAIT });
+      const got = await sel.evaluate((el) => [...el.querySelectorAll("optgroup")].map((g) => ({ label: g.label,
+        opts: [...g.querySelectorAll("option")].map((o) => `${o.value}:${o.dataset.origLabel || o.textContent}`) })));
+      assert(JSON.stringify(got) === JSON.stringify(want), `選択肢が正本と違う: ${JSON.stringify(got)}`);
+      // 選択欄は最初の選択肢（"1"）を必ず持つので、案件 A のステータス（3）になるまで待つ
+      await page.waitForFunction((want) => document.getElementById("statusSelect")?.value === want, String(CASES.A.status), { timeout: WAIT });
+    });
+
     // ===== 編集の欄・書き込みのボタン（2026-12-12 2-1c・ズレ一覧 R5） =====
     // 案件 A は訪問予定日がある＝画面のコードが訪問の時刻・形式の欄を「使える」に戻す（閲覧のみは止め直されること）
     const DETAIL_SELECTS = "#statusSelect, #assigneeSelect, #visitFormatSelect, #referralSelect, #serviceTypeSelect, #activityType, #bankType, #subsidyStatus";

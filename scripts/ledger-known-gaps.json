@@ -1,8 +1,4 @@
 {
-  "status-labels-single": {
-    "zure": "M9",
-    "reason": "report.js が STATUS_LABELS を独自に持っている"
-  },
   "escape-fn-count": {
     "zure": "M7",
     "reason": "HTMLエスケープ関数がファイルごとに自前定義されている",

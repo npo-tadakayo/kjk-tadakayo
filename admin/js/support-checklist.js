@@ -726,7 +726,7 @@ export function initSupportChecklist(db, caseId, storage, opts = {}) {
       renderPerfWarn();
       await loadPriorOk();
       renderEval();
-      if (sv) sv.textContent = `保存しました ${new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" })}`;
+      if (sv) sv.textContent = `保存しました ${new Date().toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" })}`;
     } catch (e) {
       if (sv) sv.textContent = "保存に失敗しました（時間をおいて再試行）";
       console.error("[supportChecklist] performance save failed", e);
@@ -884,7 +884,7 @@ export function initSupportChecklist(db, caseId, storage, opts = {}) {
       // 同じ案件・日付・受講者の評価は上書き（OJT 1回＝シート1枚）
       await setDoc(doc(db, "supportEvaluations", myEvalId()), { ...r.evaluation, updatedAt: serverTimestamp() });
       evalUnsaved.clean();
-      $("sc-eval-saved").textContent = `保存しました ${new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" })}`;
+      $("sc-eval-saved").textContent = `保存しました ${new Date().toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" })}`;
     } catch (e) {
       errEl.textContent = "保存に失敗しました（時間をおいて再試行）"; errEl.style.display = "inline";
       console.error("[supportChecklist] evaluation save failed", e);
@@ -930,7 +930,7 @@ export function initSupportChecklist(db, caseId, storage, opts = {}) {
   function markSaved(el) {
     const sv = savedSpanFor(el);
     if (!sv) return;
-    const t = new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
+    const t = new Date().toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" });
     sv.textContent = `保存しました ${t}`;
   }
 

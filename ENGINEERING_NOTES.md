@@ -1079,6 +1079,17 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - テスト: `scripts/test-search-rules.mjs`（46件）・画面テスト（案件一覧で、ひらがな・全角・案件番号・複数語の検索と、入力欄の部品を実際のブラウザで動かす）
 - 出すもの: Hosting admin だけ（Functions・ルールは変えていない。カンバンの offices の読み込みは今のルールで許されている）
 
+**2026-12-13 言葉（その1）: 写しと説明のずれを直す（CRM改良 2-6a・ズレ一覧 M9・M11・M12・W2・W6・W7）**
+- 次田さんの決定（12/13・9件とも推奨どおり）: 2-6 は 2-6a（写しと説明）→ 2-6b（呼び名の統一と用語集 `docs/CRM_用語集.md`）→ 2-6c（書類の人名を設定へ・ホームのリンク）の3本。用語集は文書1本を正本にし、画面の言葉の定数ファイルは作らない（使わない言葉は guard-ledger で数える）
+- ステータス名（M9）: 正本は `constants.js` の `STATUS_LABELS`・`PHASES`。`report.js` は import する。案件詳細の選択肢は `case-detail.js` の `fillStatusOptions` が読み込みの最初に作る（`case-detail.html` に option を書かない）。Functions の `notify-text.mjs` は import できないので写しのまま（`test-notify-text.mjs` が一致を確かめる）
+- 日付（M11）: 画面のコード（admin/js・js）の日付・時刻の `toLocale*String` はすべて `timeZone: "Asia/Tokyo"`。端末の時計の設定がずれていても日本の日付で出る。CSV のファイル名の日付は0埋め（`20261213`）。Functions に日付の整形は無い（数値の桁区切りだけ）
+- 協定書（M12）: 第6条と説明資料の粗利の説明を「接続サポート等経費（伴走支援費）」に。書き方の直しで、すでに結んだ協定書は結び直さない（決定4）
+- マニュアル（W2・W7）: 出荷の画面のタブは「在庫・商品」「発注（→AB Circle）」。メニューの「在庫・発注」は画面の名前を変えず、マニュアルを実際のタブ名に合わせた（決定5）。MANUAL.md と `admin/manual.html` は別々に手で書いているので、「最終更新:」の先頭の日付が同じことを見張る（1本化は改修のあとのマニュアル・動画の直しのときに決める・決定9）
+- ステータス欄の説明（W6）: 失注＝理由を選ぶ／案件完了＝取りこぼしがあれば確認／8より前から8〜12へ進める＝請求書・発送の漏れがあれば確認（isFinishingSupport。はじめてかどうかは見ない）／承諾書の流れがオンなら受注前の案件は手で進められない（管理者は理由を書く）
+- 見張り（guard-ledger）: status-options-single・date-jst・partner-doc-fee-name・manual-supply-tabs・status-tip・manual-twin-date を足した。既知の穴から status-labels-single を外した
+- 残したもの: getFullYear・getDate で組み立てる日付5か所（端末の時計のまま・第3段の候補）／MANUAL.md の「出荷」タブの正式な名前（「出荷（→認定事業者・事業所）」）は 2-6b でタブ名を認定パートナーに直すときに合わせる
+- 出すもの: Hosting admin だけ
+
 ## §C16 マニュアルに「よくある質問（伴走支援）」の節（2026-11-15・ブランチ `feat/support-faq`）
 
 - `admin/manual.html` に章 `ch-sfaq`（目次・検索・開閉・印刷は既存の仕組みのまま）。**正本は `02_ケアプー事業/_共通/伴走支援FAQ/` の Markdown**（更新はそこ・CRM は写し）。載せるのは「回答あり／一部回答あり」の14件と「最近の注意」（証明書）だけ。要確認の10件は載せない。個人名・事業所名・地名は一般化。テスト `scripts/test-manual-support-faq.mjs`（6）。ケアプー記録・社内ポータルはリンクだけ（写しを持たない）

@@ -38,7 +38,7 @@ function showNotFound() {
 function fmtDate(v) {
   try {
     const d = v?.toDate ? v.toDate() : new Date(v);
-    return d.toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric" });
+    return d.toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "long", day: "numeric" });
   } catch { return ""; }
 }
 

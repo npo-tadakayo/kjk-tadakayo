@@ -58,10 +58,10 @@
 | M6 | 設定が読めないと黙って既定値・0円になる | 直した（2-3・12/12・決定29）: 読み込みを `admin/js/settings-load.js` の `readSettings` に1つにし、「読めなかった」と「まだ保存されていない」を分けた。読めなかったら 出荷・請求は帯を出して出荷・発注を作る・直す操作とメール4つを止める／料金・送料設定は保存できない／請求書・領収証・返金・発注書・宛名は出さない。見張り `settings-load-single` | letterpack-print.js / partner-admin.js / pricing.js / supply.js / supply-print.js | — | 2-3 |
 | M7 | HTMLの文字の置き換えが約45個、`"` `>` を変換しないもの・既定で置き換えないものがある | 残 | invoice-doc.js:5 / partner-doc.js:5 / po-doc.js:11 / supply-print.js:43 / assignee-filter.js:52 / case-ship-step.js:23 | — | 2-7 |
 | M8 | 電話番号・担当者名の直書き（正本なし） | 不明 | （約10か所の見込み・件数未確定）。文書では docs/CRM_DESIGN.md:1004 に旧番号（11/16 に使わなくなった番号）が残る | 対外の電話は 050-8894-9502 | 2-6 |
-| M9 | ステータス名が4か所に複製・直書き | 残 | constants.js:8 / report.js:17 / functions/notify-text.mjs:14 / case-detail.html:85-105 | 正本は constants.js | 2-6 |
+| M9 | ステータス名が4か所に複製・直書き | 直した（2-6a・report.js は constants.js から import、案件詳細の選択肢は fillStatusOptions が作る。Functions の写しは test-notify-text.mjs が一致を確かめる） | constants.js:8 / report.js:17 / functions/notify-text.mjs:14 / case-detail.html:85-105 | 正本は constants.js | 2-6 |
 | M10 | ロール判定の直書き・ALLOWED_ROLES の二重定義 | 直した（2-1d） | 正本 admin/js/role-rules.js（ROLE・hasRole・isAdmin・canEdit・canUseWarehouse・roleAllows）。role.js・mode.js・warehouse.js・warehouse-print.js・analytics・kanban・case-detail・supply・learning・trainer-course・trainer-badges・users・練習モードの代役2つを置き換え。**残り10件**：人を選ぶ候補の絞り込み7件（badges.js:86・learning-core.js:454・learning.js:565・supply.js:1078・support-checklist.js:788・trainer-rules.js:272,437）は 2-4 で直す。sidebar.js:79,83,89 の3件は module でない古い形式で import できない（メニューの出し分けだけ）。見張り：guard-ledger の role-literal-count（上限10）・scripts/test-role-rules.mjs | — | 2-1d（残りは 2-4） |
-| M11 | 日付の整形がばらばら（タイムゾーン指定なしが多い） | 残 | admin/js（toLocale系 79か所） | 時刻はJST | 2-6 |
-| M12 | 認定事業者向けの書類が旧名称「伴走支援費」 | 残 | admin/js/partner-doc.js:52,111 | 12/11決定6：新しい呼び名へ | 2-6 |
+| M11 | 日付の整形がばらばら（タイムゾーン指定なしが多い） | 直した（2-6a・日付と時刻の整形19か所に timeZone: "Asia/Tokyo"。79か所の多くは数値の桁区切りで対象外。Functions は0件。残り: getFullYear・getDate で組み立てる5か所〔constants.js deadlineLabel・case-detail-util.js calcExpectedDeposit・case-detail.js・dashboard.js・supply-rules.js〕は端末の時計のまま＝第3段の候補） | admin/js（toLocale系 79か所） | 時刻はJST | 2-6 |
+| M12 | 認定事業者向けの書類が旧名称「伴走支援費」 | 直した（2-6a・協定書の第6条と説明資料の粗利の説明。結び直しはしない） | admin/js/partner-doc.js:52,111 | 12/11決定6：新しい呼び名へ | 2-6 |
 
 ### 権限
 | ID | 内容 | 判定 | 場所（最新） | 決め事 | 直す段 |
@@ -88,12 +88,12 @@
 | ID | 内容 | 判定 | 場所（最新） | 決め事 | 直す段 |
 |---|---|---|---|---|---|
 | W1 | 一覧・カンバンは読み込みに失敗すると「読み込み中」のまま（ホームは直った） | 直した（2-3・12/12）: onSnapshot 4か所にエラー用の引数を付け、案件を読めなければ「案件を読み込めませんでした」と出す（事業所・重複の確定は案内だけ）。見張り `snapshot-error-handler` が緑 | admin/js/cases.js / kanban.js | 初心者が迷わない | 2-3 |
-| W2 | マニュアルとメニューの「在庫・発注」が画面のタブ名と違う | 残 | MANUAL.md:33 / supply.html:34-35 / sidebar.js:17 | — | 2-6 |
+| W2 | マニュアルとメニューの「在庫・発注」が画面のタブ名と違う | 直した（2-6a・画面は変えず、マニュアル2本を「在庫・商品」「発注（→AB Circle）」タブに。メニュー「出荷・請求・入金」から開いても見出しが「在庫・発注」の件は第3段の候補） | MANUAL.md:33 / supply.html:34-35 / sidebar.js:17 | — | 2-6 |
 | W3 | 呼び名のゆれ（出荷／発送、見積もり／見積書、伴走支援費／接続サポート等経費 など） | 残 | case-detail.js:774,2176,2194 ほか | 用語集 | 2-6 |
 | W4 | 「担当者」が営業の担当と事業所の窓口の両方の意味 | 不明 | （全体は未確認） | 用語集 | 2-6 |
 | W5 | ホームの出荷のリンク4つが絞り込みを渡さない（案件のリンクは直った） | 変 | admin/js/dashboard.js:93-99 | — | 2-6 |
-| W6 | ステータスの選択欄の説明とマニュアルで、確認が出る条件が違う | 変 | case-detail.html:82 / MANUAL.md:97 | — | 2-6 |
-| W7 | 画面内マニュアルと MANUAL.md の二重管理 | 残 | admin/manual.html / MANUAL.md | — | 2-6 |
+| W6 | ステータスの選択欄の説明とマニュアルで、確認が出る条件が違う | 直した（2-6a・画面の説明を実際の動きに。マニュアルは元から合っていた） | case-detail.html:82 / MANUAL.md:97 | — | 2-6 |
+| W7 | 画面内マニュアルと MANUAL.md の二重管理 | 一部（2-6a・「最終更新」の日付のずれを見張る。1本化は改修のあとに決める） | admin/manual.html / MANUAL.md | — | 2-6 |
 | W8 | 段階の数の言い方が5と8 | 残 | constants.js:42-48 / MANUAL.md:124 | 段階バーで決める（案A） | 第3段 |
 
 ### 安全網

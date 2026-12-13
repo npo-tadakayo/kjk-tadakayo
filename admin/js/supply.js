@@ -115,8 +115,8 @@ function partnerOptionsHtml(){
     .map(p=>`<option value="${esc(p._id)}">${esc(p.partnerName||p._id)}</option>`).join("");
 }
 function esc(s){return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
-function today(){return new Date().toLocaleDateString("sv-SE");} // YYYY-MM-DD (local)
-function fmtDate(ts){ if(!ts) return "—"; const d=ts.toDate?ts.toDate():new Date(ts); return d.toLocaleDateString("ja-JP",{year:"2-digit",month:"numeric",day:"numeric"});}
+function today(){return new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Tokyo"});} // YYYY-MM-DD（日本時間）
+function fmtDate(ts){ if(!ts) return "—"; const d=ts.toDate?ts.toDate():new Date(ts); return d.toLocaleDateString("ja-JP",{timeZone:"Asia/Tokyo",year:"2-digit",month:"numeric",day:"numeric"});}
 function toast(m){const t=document.getElementById("toast");t.textContent=m;t.style.display="block";clearTimeout(t._t);t._t=setTimeout(()=>t.style.display="none",2500);}
 
 async function nextSeq(counterId){
@@ -4198,7 +4198,7 @@ async function doInvoiceReport(){
 
 // ===== 受注（認定事業者から）=====
 const PO_STATUS = { received:"受付済", confirmed:"受注確定", shipped:"出荷済", canceled:"キャンセル" };
-function fmtDT(ts){ if(!ts) return "—"; const d=ts.toDate?ts.toDate():new Date(ts); return d.toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});}
+function fmtDT(ts){ if(!ts) return "—"; const d=ts.toDate?ts.toDate():new Date(ts); return d.toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});}
 function renderPartnerOrders(orders){
   document.getElementById("poEmpty").style.display = orders.length?"none":"block";
   document.getElementById("poBody").innerHTML = orders.map(o=>{

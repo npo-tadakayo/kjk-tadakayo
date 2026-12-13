@@ -108,7 +108,7 @@ export function billToNameOf(s){
 //   どの事業の請求かを書面に出す。渡さない・空なら行を出さない（経理報告のPDFなど従来の見た目のまま）。金額の計算には使わない。
 export function renderInvoiceHtml(s, st, opts){
   st = st || {}; opts = opts || {};
-  const issueDate = opts.issueDate || new Date().toLocaleDateString("ja-JP",{year:"numeric",month:"long",day:"numeric"});
+  const issueDate = opts.issueDate || new Date().toLocaleDateString("ja-JP",{timeZone:"Asia/Tokyo",year:"numeric",month:"long",day:"numeric"});
   const items = s.items||[];
   const { taxIncluded, shipExcl, shipIncl, sub, tax, total, credit, payable } = invoiceTotals(s);
   const hasShipFee = shipExcl > 0; // 送料の明細行を出すか（値は税基準に合わせて shipShown を使う）
