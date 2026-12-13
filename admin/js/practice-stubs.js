@@ -18,6 +18,7 @@ import { stepOf, finalConfirmOn, requestMissing, requestMissingText, validateAcc
   completeBlockedText, sortByDesired, PACK_TYPES, packTypeOf, readerQty, ACCEPT_DECISIONS, isNewFlow } from "/js/ship-steps-rules.js";
 import { validatePatch, resolveKeep, buildAliases, checkMerge, pickRestorable, canRestoreTo, shipmentSyncPlan, shipmentSyncActivity, shipmentSyncActivityId } from "/js/office-merge.js";
 import { groupOf as joinGroupOf, pickLatest as joinPickLatest, checkJoinCandidates, planGroupAssignment, planLeave, canLeaveState, MAX_GROUP_SIZE as JOIN_MAX, TOO_MANY as JOIN_TOO_MANY, checkCreateCandidates, groupSizeAfterCreate, planCreateAssignment, carryGroupFields } from "/js/quote-group-join-rules.js"; // まとめ見積もりに入れる・外す（2026-12-13 U9a・本物は functions/index.js の staffJoinQuoteGroup / staffLeaveQuoteGroup）
+import { checkSendRequest as sendCheckRequest, groupMailSubject as sendGroupSubject, isResendMail as sendIsResend } from "/js/quote-group-send-rules.js"; // まとめて事業所へ送付の判定（2026-12-13 U9c・本物は functions/index.js の staffSendQuoteGroupMail）
 import { TRAINER_PRACTICE_STUBS } from "/js/practice-stubs-trainer.js"; // トレーナー認定の代役（2026-11-12・別ファイル）
 // 承諾書のサイン＝発注（2026-11-12）。判定は本番（functions/accept-rules.js）の写し、条文は現行の版（functions/consent-document.js と同じ）
 import { orderByConsentOn, checkOrderConsent, checkOrderReconsent, buildOrderConsentRecord, orderConsentStaleAfterRevise, reviseConsentStale,
@@ -982,6 +983,41 @@ export const PRACTICE_STUBS = {
     await b.commit();
     showPracticeNotice("まとめ見積もりを作りました（練習用のデータです。メールは送っていません）");
     return { ok: true, groupId, size: plan.length, quotes };
+  },
+
+  // 合計見積書から、まとめて事業所へ送付（functions/index.js の staffSendQuoteGroupMail と同じ判定・同じ記録。メール・PDF保存は動かさない・2026-12-13 U9c）
+  async staffSendQuoteGroupMail({ groupId, to, pdfs, part, parts, dryRun }) {
+    if (!groupId || typeof groupId !== "string") throw fail("groupId は必須です");
+    if (!Array.isArray(pdfs) || !pdfs.length) throw fail("送る見積書を指定してください");
+    const pt = part == null ? 1 : Number(part), pts = parts == null ? 1 : Number(parts);
+    const entries = await practiceJoinMembers(groupId, "");
+    if (!entries.length) throw fail("まとめ見積もりが見つかりません");
+    const members = [];
+    for (const e of entries) {
+      const l = joinPickLatest(e);
+      const ks = await getDoc(doc(db(), "cases", e.caseId));
+      members.push({ caseId: e.caseId, officeName: e.officeName, groupIndex: l ? l.groupIndex : null,
+        contactEmail: (ks.exists() && ks.data().contactEmail) || "", quote: l ? { ...l, id: l._id || l.id } : null });
+    }
+    const chk = sendCheckRequest({ members, quoteIds: pdfs.map((p) => p.quoteId), to });
+    if (!chk.ok) throw fail(chk.reason);
+    const included = chk.offices.map((o) => o.quote);
+    const resend = sendIsResend(included);
+    const subject = sendGroupSubject({ count: included.length, part: pt, parts: pts, resend });
+    const names = [...included.map((q) => `${q.estNo}.pdf`)];
+    if (dryRun === true) {
+      return { dryRun: true, to: chk.to, cc: "kjk-staff@tadakayo.jp", subject, attachmentNames: [...names, "（合計見積書）.pdf"], part: pt, parts: pts, alreadyMailed: resend,
+        text: `${PRACTICE_NOTE}\n（練習では本文の全文は出しません。本番では、ここに実際に送る本文がそのまま出ます）\n\n${included.map((q) => `・${q.estNo}（${q.officeName || ""}） 合計 ${yen(q.amounts?.totalIncl)}`).join("\n")}` };
+    }
+    const now = serverTimestamp();
+    for (const q of included) {
+      await updateDoc(doc(db(), "quotes", q.id), { pdfPath: "(practice)", pdfUrl: null, mailedAt: now, mailedTo: chk.to, mailError: null });
+      await activity(q.caseId, "gmail_sent", `メール送信: ${subject}`, `${PRACTICE_NOTE}\n宛先: ${chk.to}（見積書PDF・合計見積書PDF添付・スタッフ送付・まとめて${included.length}事業所分${pts > 1 ? `・${pt}/${pts}通目` : ""}）`);
+      await updateDoc(doc(db(), "cases", q.caseId), { updatedAt: now });
+    }
+    await logSent("quoteGroupSend", { to: chk.to, groupId, estNos: included.map((q) => q.estNo || ""), part: pt, parts: pts });
+    showPracticeNotice(`まとめ見積書のメールは送っていません（宛先 ${chk.to}・${included.length}事業所分）。送ったことにして記録しました`);
+    return { ok: true, id: "practice", to: chk.to, subject, count: included.length, part: pt, parts: pts };
   },
 
   // まとめ見積もりから外す（functions/index.js の staffLeaveQuoteGroup と同じ記録）

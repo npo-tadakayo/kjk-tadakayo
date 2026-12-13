@@ -174,7 +174,9 @@ t("結線: 見積書（PDF添付）のメールを作る全部の場所で、発
   assert.equal((ix.match(/await quoteMailPlan\(q, /g) || []).length, 2, "職員の再送と初回の送付は、どちらも quoteMailPlan を通る（画面の確認 dryRun と同じ文面）");
   const grp = cut("exports.sendQuotePdf", "// ===== 申し込みを受ける");
   assert.match(grp, /const link = await quoteOrderLinkForMail\(saves\.map\(\(\{ q \}\) => q\)\);/);
-  assert.match(grp, /OrderLink\.quoteMailOrderGuide\(\{ url: link\.url, until: link\.until, count: saves\.length \}\)/);
+  // まとめメールの本文は quoteGroupMailText に切り出した（公開の入口と職員の「まとめて事業所へ送付」U9c で同じ文面）。公開の入口は追加の指定なしで呼ぶ
+  assert.match(grp, /quoteGroupMailText\(saves\.map\(\(\{ q \}\) => q\), \{ orderUrl: link\.url, until: link\.until \}\)/);
+  assert.match(cut("async function quoteGroupMailText("), /OrderLink\.quoteMailOrderGuide\(\{ url: orderUrl, until, count: all\.length \}\)/);
   assert.ok(!grp.includes("ご返信いただければ承ります"), "まとめの文面は共通の部品から作る（写しを残さない）");
   assert.match(cut("function quoteMailText("), /OrderLink\.quoteMailOrderGuide\(\{ url: orderUrl, until \}\)/);
 });

@@ -1,0 +1,167 @@
+// 合計見積書の画面から「まとめて事業所へ送付」するときの判定（2026-12-13 画面の改良 第4弾 U9c）
+//
+// 純粋関数だけ（画面とサーバーで同じ判定を使う）。正本はこのファイル。functions/quote-group-send-rules.mjs はバイト単位で同じコピー
+// （functions は CommonJS で ESM を require できないため。scripts/check-shared-sync.sh が一致を見張る）。
+//
+// 送るもの: 法人の窓口へ1通。各事業所の最新の見積書PDF（1通10事業所まで）＋合計見積書PDF。
+//   11事業所以上は、事業所を分けて2通以上にする（合計見積書PDFはどの通にも付ける。件名の終わりに（1/2）（2/2））。
+// 宛先は、まとめに入っている事業所の連絡先のメールから選ぶ（既定は groupIndex が先頭の事業所）。
+//
+// 入力の「事業所の材料」:
+//   { caseId, officeName, groupIndex, contactEmail（案件のいまのメール）, quote: { id, status, mailedAt, contactEmail } }
+
+export const MAX_OFFICES_PER_MAIL = 10; // 1通に付ける事業所の見積書PDFの上限
+
+const MAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// 画面・サーバーに出す理由（短い日本語）
+export const REASONS = {
+  no_quotes: "送る見積書がありません",
+  too_many: `1通に付けられる事業所は${MAX_OFFICES_PER_MAIL}までです`,
+  duplicate: "同じ見積書が2回入っています",
+  not_member: "このまとめの事業所の最新の見積書ではありません。画面を開き直してください",
+  not_issued: "発行中の見積書ではありません（申し込み済み・期限切れなど）。画面を開き直してください",
+  bad_recipient: "宛先は、まとめの事業所の連絡先のメールから選んでください",
+  no_recipient: "宛先にできる連絡先のメールがありません。案件詳細の『連絡先を直す』で入れてください",
+};
+export const SKIP_REASONS = {
+  accepted: "申し込み済みのため送りません",
+  expired: "期限切れのため送りません",
+  not_issued: "発行中ではないため送りません",
+};
+
+/** 事業所を1通あたり max 以下に分ける。できるだけ同じ数にそろえる（11 → 6＋5。10＋1にはしない）。空なら [] */
+export function splitParts(items, max = MAX_OFFICES_PER_MAIL) {
+  const list = Array.isArray(items) ? items.filter((x) => x !== undefined) : [];
+  if (!list.length) return [];
+  const m = Math.max(1, Math.floor(Number(max)) || MAX_OFFICES_PER_MAIL);
+  const parts = Math.ceil(list.length / m);
+  const base = Math.floor(list.length / parts);
+  const extra = list.length % parts; // 先頭の extra 通は1事業所多い
+  const out = [];
+  let i = 0;
+  for (let p = 0; p < parts; p++) {
+    const n = base + (p < extra ? 1 : 0);
+    out.push(list.slice(i, i + n));
+    i += n;
+  }
+  return out;
+}
+
+/** 件名の終わりの「（1/2）」。1通だけなら "" */
+export function partMark(part, parts) {
+  return Number(parts) > 1 ? `（${Number(part)}/${Number(parts)}）` : "";
+}
+
+/**
+ * この通が再送か。**この通に入れる見積書がすべて送付済み（mailedAt あり）のときだけ**【再送】にする。
+ * 1つでもまだ送っていないものが入っていれば、事業所にとっては初めて届く内容なので【再送】にしない。
+ * @param {{mailedAt?:any}[]} quotes
+ */
+export function isResendMail(quotes) {
+  const list = Array.isArray(quotes) ? quotes.filter(Boolean) : [];
+  return list.length > 0 && list.every((q) => !!q.mailedAt);
+}
+
+/**
+ * 送る件名。公開の見積もりページのまとめ送付（functions/index.js sendQuotePdf）と同じ文面に、
+ * 再送なら頭に【再送】、分けて送るなら終わりに（1/2）を付ける（どちらも無いときは今の件名と一字一句同じ）。
+ */
+export function groupMailSubject({ count, part = 1, parts = 1, resend = false } = {}) {
+  return `${resend ? "【再送】" : ""}【NPO法人タダカヨ】お見積書（${count}事業所分）をお送りします${partMark(part, parts)}`;
+}
+
+/** 送れる状態の見積書か（発行中だけ。申し込み済み・期限切れ・旧版は送らない）。送れなければ理由のコード */
+export function sendBlockCode(quote) {
+  const q = quote || {};
+  if (q.status === "issued") return "";
+  if (q.status === "accepted") return "accepted";
+  if (q.status === "expired") return "expired";
+  return "not_issued";
+}
+
+/**
+ * 事業所を「送る」と「送らない（理由つき）」に分ける。送る事業所は groupIndex の順（無ければ最後）。
+ * @param {object[]} offices 事業所の材料（quote を持たないものは送らない側）
+ * @returns {{ send: object[], skipped: {office:object, code:string, reason:string}[] }}
+ */
+export function splitSendable(offices) {
+  const send = [], skipped = [];
+  const list = (Array.isArray(offices) ? offices : []).filter(Boolean);
+  for (const o of list) {
+    if (!o.quote) { skipped.push({ office: o, code: "not_issued", reason: SKIP_REASONS.not_issued }); continue; }
+    const code = sendBlockCode(o.quote);
+    if (code) skipped.push({ office: o, code, reason: SKIP_REASONS[code] });
+    else send.push(o);
+  }
+  const gi = (o) => (o.groupIndex == null || !Number.isFinite(Number(o.groupIndex)) ? 9999 : Number(o.groupIndex));
+  send.sort((a, b) => gi(a) - gi(b));
+  return { send, skipped };
+}
+
+/**
+ * 宛先の候補。まとめの事業所の連絡先のメール（案件のいまのメール → 無ければ見積もりのメール）を、
+ * 同じアドレス（大文字小文字は区別しない）ごとに1つにまとめ、groupIndex の順に並べる。形が正しくないものは出さない。
+ * 既定（isDefault）は先頭の事業所（groupIndex が最小）のアドレス。
+ * @param {object[]} offices 事業所の材料
+ * @param {(s:string)=>string} [norm] メールの整え方（画面・サーバーとも normalizeEmail を渡す）
+ * @returns {{email:string, officeNames:string[], isDefault:boolean}[]}
+ */
+export function recipientCandidates(offices, norm = (s) => String(s == null ? "" : s).trim()) {
+  const gi = (o) => (o.groupIndex == null || !Number.isFinite(Number(o.groupIndex)) ? 9999 : Number(o.groupIndex));
+  const list = (Array.isArray(offices) ? offices : []).filter(Boolean).map((o, i) => ({ o, i })).sort((a, b) => gi(a.o) - gi(b.o) || a.i - b.i);
+  const byKey = new Map();
+  const out = [];
+  for (const { o } of list) {
+    const email = norm(o.contactEmail || (o.quote && o.quote.contactEmail) || "");
+    if (!email || !MAIL_RE.test(email)) continue;
+    const key = email.toLowerCase();
+    let c = byKey.get(key);
+    if (!c) { c = { email, officeNames: [], isDefault: false }; byKey.set(key, c); out.push(c); }
+    if (o.officeName && !c.officeNames.includes(o.officeName)) c.officeNames.push(o.officeName);
+  }
+  if (out.length) out[0].isDefault = true;
+  return out;
+}
+
+/** 宛先の候補に、選んだアドレスがあるか（大文字小文字は区別しない）。あればその候補のアドレスを返す */
+export function matchRecipient(offices, to, norm = (s) => String(s == null ? "" : s).trim()) {
+  const want = norm(to).toLowerCase();
+  if (!want) return "";
+  // サーバーの確認は、案件のいまのメールと、見積もりに残るメールの両方を候補にする（画面の候補はその一部）
+  for (const o of (Array.isArray(offices) ? offices : []).filter(Boolean)) {
+    for (const raw of [o.contactEmail, o.quote && o.quote.contactEmail]) {
+      const e = norm(raw || "");
+      if (e && MAIL_RE.test(e) && e.toLowerCase() === want) return e;
+    }
+  }
+  return "";
+}
+
+/**
+ * サーバーで、送る依頼を確かめる（画面の判定は信用しない）。
+ * @param {object} p
+ * @param {object[]} p.members   いまのまとめの事業所の材料（quote はその案件の最新の見積もり）
+ * @param {string[]} p.quoteIds  この通に付ける見積もりのID
+ * @param {string} p.to          選んだ宛先
+ * @param {(s:string)=>string} [p.norm]
+ * @returns {{ok:true, to:string, offices:object[]} | {ok:false, code:string, reason:string}}
+ */
+export function checkSendRequest({ members, quoteIds, to, norm } = {}) {
+  const ng = (code) => ({ ok: false, code, reason: REASONS[code] });
+  const ids = Array.isArray(quoteIds) ? quoteIds.map((x) => String(x == null ? "" : x)) : [];
+  if (!ids.length || ids.some((x) => !x)) return ng("no_quotes");
+  if (ids.length > MAX_OFFICES_PER_MAIL) return ng("too_many");
+  if (new Set(ids).size !== ids.length) return ng("duplicate");
+  const ms = (Array.isArray(members) ? members : []).filter(Boolean);
+  const offices = [];
+  for (const id of ids) {
+    const o = ms.find((m) => m.quote && String(m.quote.id) === id);
+    if (!o) return ng("not_member"); // 別のまとめ・旧版・まとめから外れた事業所
+    if (sendBlockCode(o.quote)) return ng("not_issued");
+    offices.push(o);
+  }
+  const matched = matchRecipient(ms, to, norm);
+  if (!matched) return ng("bad_recipient");
+  return { ok: true, to: matched, offices };
+}

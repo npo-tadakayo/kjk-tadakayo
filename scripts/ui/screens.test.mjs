@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
@@ -934,6 +934,95 @@ async function runRole(browser, roleKey) {
     } finally {
       page.off("request", onReq3);
       await deleteGroupCreateCases();
+    }
+  }
+  screen = "detail";
+
+  // ===== 合計見積書の「まとめて事業所へ送付」（2026-12-13 U9c）: 閲覧のみにはボタンが出ない。スタッフはPDFを作り、確認の画面（宛先の選択・件名・添付・要点・詳細）を開いて、
+  //   「やめる」では何も送らない。送る操作は Callable を差し替えて（本物には繋がない）、渡す内容・二重に押せないことを確かめる =====
+  screen = "group-send";
+  if (role === "staff" || role === "viewer") {
+    const sendPosts = []; // 差し替えた Callable への呼び出しの内容
+    try {
+      await putGroupSendCases();
+      await page.goto(`${BASE}/quote-group-print.html?group=${GRPS.groupId}&emu=1`);
+      await page.locator("#docHost .qdoc").waitFor({ state: "visible", timeout: WAIT });
+      if (role === "viewer") {
+        await check(role, "合計見積書", "まとめて送付: 閲覧のみには「まとめて事業所へ送付」が出ない（印刷・PDF保存は使える）", async () => {
+          await page.waitForTimeout(500);
+          assert(!(await page.locator("#sendGroupBtn").isVisible()), "ボタンが出ている");
+          assert(await page.locator("#printBtn").isVisible(), "印刷のボタンが無い");
+        });
+      } else {
+        const h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
+        let delayMs = 0;
+        await page.route(/\/staffSendQuoteGroupMail(\?|$)/, async (route) => {
+          if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: h });
+          const post = JSON.parse(route.request().postData() || "{}").data;
+          sendPosts.push(post);
+          if (post.dryRun) {
+            return route.fulfill({ status: 200, headers: { ...h, "content-type": "application/json" }, body: JSON.stringify({ result: { dryRun: true, to: post.to, cc: "kjk-staff@tadakayo.jp",
+              subject: "（テスト用の件名）", text: `（テスト用の本文）\n宛先: ${post.to}\n<b>タグは文字として出る</b>`, attachmentNames: [] } }) });
+          }
+          if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
+          return route.fulfill({ status: 200, headers: { ...h, "content-type": "application/json" }, body: JSON.stringify({ result: { ok: true, to: post.to, count: post.pdfs.length, part: post.part, parts: post.parts } }) });
+        });
+        const btn = page.locator("#sendGroupBtn");
+        const realPosts = () => sendPosts.filter((p) => !p.dryRun);
+        await check(role, "合計見積書", "まとめて送付: スタッフにはボタンが出る。押すとPDFを作り、確認の画面（宛先のラジオ・件名・添付・要点）が開く", async () => {
+          await btn.waitFor({ state: "visible", timeout: WAIT });
+          await btn.click({ timeout: WAIT });
+          await page.locator("#qscOverlay").waitFor({ state: "visible", timeout: 60000 });
+          const t = await textOf(page, "#qscOverlay");
+          for (const w of ["まとめて事業所へ送ります", "【NPO法人タダカヨ】お見積書（3事業所分）をお送りします", "EST-UI-71.pdf、EST-UI-72.pdf、EST-UI-73.pdf", "EST-UI-71-total.pdf", "3事業所／合計 ¥195,000（税込）", GRPS.offices[0].office, "この内容で送る", "やめる", "詳細を見る"]) assert(t.includes(w), `「${w}」が出ていない: ${t.slice(0, 200)}`);
+          assert((await page.locator('#qscOverlay input[name="qscTo"]').count()) === 2, "宛先の候補が2件（同じアドレスは1つ）になっていない");
+          assert((await page.locator('#qscOverlay input[name="qscTo"]:checked').inputValue()) === "kyotsu@example.com", "既定の宛先が先頭の事業所の連絡先でない");
+          assert(await btn.isDisabled(), "確認を出している間もボタンが押せる");
+          assert(sendPosts.length === 0, "開いただけで送る道が呼ばれた");
+        });
+        await check(role, "合計見積書", "まとめて送付: 「詳細を見る」で本文の全文（サーバーの下見・タグは文字のまま）。宛先を選び直すと取り寄せ直し、送る道は呼ばれない", async () => {
+          await page.locator("#qscDetailBtn").click({ timeout: WAIT });
+          await page.locator("#qscBody").waitFor({ state: "visible", timeout: WAIT });
+          const b1 = await textOf(page, "#qscBody");
+          assert(b1.includes("（テスト用の本文）") && b1.includes("宛先: kyotsu@example.com") && b1.includes("<b>タグは文字として出る</b>"), `本文: ${b1}`);
+          await page.locator('#qscOverlay input[name="qscTo"][value="betsu@example.com"]').check({ timeout: WAIT });
+          await page.waitForFunction(() => document.getElementById("qscBody")?.textContent.includes("宛先: betsu@example.com"), null, { timeout: WAIT });
+          const d = sendPosts[sendPosts.length - 1];
+          assert(d.dryRun === true && d.to === "betsu@example.com" && d.groupId === GRPS.groupId && d.pdfs.length === 3 && d.pdfs.every((p) => !("pdfBase64" in p)) && !("groupPdfBase64" in d), `下見の内容: ${JSON.stringify(d).slice(0, 200)}`);
+          assert(realPosts().length === 0, "下見で送る道が呼ばれた");
+        });
+        await check(role, "合計見積書", "まとめて送付: 「やめる」を押すと何も送らず・何も書かれず、ボタンがまた押せる", async () => {
+          await page.locator("#qscCancel").click({ timeout: WAIT });
+          await page.locator("#qscOverlay").waitFor({ state: "detached", timeout: WAIT });
+          assert(realPosts().length === 0, "やめたのに送る道が呼ばれた");
+          const st = await readGroupSendState();
+          assert(st.every((x) => x.mailedAt === null && x.pdfPath === null), `書かれた: ${JSON.stringify(st)}`);
+          assert(!(await btn.isDisabled()), "やめたのにボタンが押せない");
+        });
+        await check(role, "合計見積書", "まとめて送付: 「この内容で送る」で、選んだ宛先・事業所ごとのPDF・合計見積書のPDFを1通ぶん渡す（Callable は差し替え）。送っている間は二重に押せない", async () => {
+          delayMs = 1200;
+          await btn.click({ timeout: WAIT });
+          await page.locator("#qscOverlay").waitFor({ state: "visible", timeout: 60000 });
+          await page.locator('#qscOverlay input[name="qscTo"][value="betsu@example.com"]').check({ timeout: WAIT });
+          await page.locator("#qscSend").click({ timeout: WAIT });
+          await page.waitForFunction(() => document.getElementById("sendGroupBtn")?.disabled === true, null, { timeout: WAIT });
+          await btn.click({ force: true, timeout: 2000 }).catch(() => {}); // 送っている間に押しても、何も起きない
+          await page.waitForFunction(() => /メール: 送りました（3事業所）/.test(document.getElementById("infoLine")?.textContent || ""), null, { timeout: WAIT });
+          const reals = realPosts();
+          assert(reals.length === 1, `送る道の呼び出しが ${reals.length} 回（二重に送っている）`);
+          const d = reals[0];
+          assert(d.to === "betsu@example.com" && d.part === 1 && d.parts === 1 && d.groupId === GRPS.groupId, `渡した内容: ${JSON.stringify({ ...d, pdfs: "…", groupPdfBase64: "…" })}`);
+          assert(d.pdfs.length === 3 && d.pdfs.map((p) => p.quoteId).join() === GRPS.offices.map((c) => c.quoteId).join() && d.pdfs.every((p) => typeof p.pdfBase64 === "string" && p.pdfBase64.startsWith("JVBERi")), "事業所のPDF");
+          assert(typeof d.groupPdfBase64 === "string" && d.groupPdfBase64.startsWith("JVBERi"), "合計見積書のPDF（%PDF の base64）");
+          await page.waitForFunction(() => document.getElementById("sendGroupBtn")?.disabled === false, null, { timeout: WAIT });
+          const st = await readGroupSendState();
+          assert(st.every((x) => x.mailedAt === null), "差し替えの Callable なのに本物へ書かれた");
+          delayMs = 0;
+        });
+      }
+    } finally {
+      await page.unroute(/\/staffSendQuoteGroupMail(\?|$)/).catch(() => {});
+      await deleteGroupSendCases();
     }
   }
   screen = "detail";
