@@ -70,10 +70,10 @@
             <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">発注書PDFの右側に表示される情報と、発注者氏名・擬似印鑑（デジタル印）に使われます。</p>
             <div class="form-group"><label class="form-label" for="poIssuerName">発行元名</label><input class="form-control" id="poIssuerName" type="text" placeholder="NPO法人タダカヨ"></div>
             <div class="form-group"><label class="form-label" for="poIssuerAddr">発行元住所</label><input class="form-control" id="poIssuerAddr" type="text" placeholder="東京都大田区大森中二丁目1番20-1001号"></div>
-            <div class="form-group"><label class="form-label" for="poIssuerRep">代表者（理事長等）</label><input class="form-control" id="poIssuerRep" type="text" placeholder="理事長：佐藤 拡史"></div>
+            <div class="form-group"><label class="form-label" for="poIssuerRep">代表者（理事長等）・必須（空だと発注書を作れません）</label><input class="form-control" id="poIssuerRep" type="text" placeholder="例）理事長　山田 太郎"></div>
             <div class="form-group">
-              <label class="form-label" for="poOrderers">発注者一覧（1行に1名・発注時に選択）</label>
-              <textarea class="form-control" id="poOrderers" rows="3" placeholder="次田 芳尚&#10;佐藤 拡史"></textarea>
+              <label class="form-label" for="poOrderers">発注者一覧（1行に1名・発注時に選択）・必須（空だと発注書を作れません）</label>
+              <textarea class="form-control" id="poOrderers" rows="3" placeholder="例）山田 太郎&#10;鈴木 花子"></textarea>
               <p style="font-size:11px;color:var(--color-ink-muted);margin:4px 0 0">発注書を作るとき、ここから発注者を選べます。印鑑（丸印）は各氏名の姓から自動生成されます。</p>
             </div>
             <div class="form-group"><label class="form-label" for="poSealText">担当者印の文字（任意・空欄なら発注者の姓を自動）</label><input class="form-control" id="poSealText" type="text" maxlength="4" placeholder="（自動）"></div>
@@ -85,6 +85,17 @@
                 <img id="poSealImg" alt="印影プレビュー" style="width:72px;height:72px;object-fit:contain;border:1px solid var(--color-line);border-radius:6px;background:#fff">
                 <button class="btn btn-danger" id="poSealClear" type="button" style="font-size:12px;padding:6px 10px"><i class="ti ti-trash" aria-hidden="true"></i> 印影を削除</button>
               </div>
+            </div>
+          </div>
+          <!-- 書類に出す担当・連絡先（2026-12-13 CRM改良 2-6c・M8。以前はコードに人名を直接書いていた。空なら書類を作らずに止める） -->
+          <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
+            <div style="font-weight:600;font-size:13px;margin-bottom:4px">書類に出す担当・連絡先</div>
+            <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">見積書と、認定パートナー向けの説明資料（募集のご案内）に出します。空のままだと、その書類を作れません。</p>
+            <div class="form-group"><label class="form-label" for="quoteDefaultStaff">見積書の担当（担当営業が決まっていない案件のとき）</label><input class="form-control" id="quoteDefaultStaff" type="text" placeholder="例）山田 太郎"></div>
+            <div class="form-row">
+              <div class="form-group"><label class="form-label" for="partnerContactName">説明資料の担当</label><input class="form-control" id="partnerContactName" type="text" placeholder="例）山田 太郎"></div>
+              <div class="form-group"><label class="form-label" for="partnerContactEmail">説明資料のメール</label><input class="form-control" id="partnerContactEmail" type="email" placeholder="例）kjk-staff@tadakayo.jp"></div>
+              <div class="form-group"><label class="form-label" for="partnerContactPhone">説明資料の電話（任意）</label><input class="form-control" id="partnerContactPhone" type="tel" placeholder="例）050-8894-9502"></div>
             </div>
           </div>
           <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">

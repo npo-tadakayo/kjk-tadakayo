@@ -15,6 +15,7 @@ import { readSettings, settingsBlockMessage, settingsBannerText } from "/js/sett
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject }
   from "/js/st.js";
 import { renderPOHtml, PO_STYLE, DEFAULT_PO_MAIL_SUBJECT, DEFAULT_PO_MAIL_BODY } from "/js/po-doc.js";
+import { poOrdererList, poPeople, missingPeopleMessage } from "/js/doc-people.js"; // 書類の人名は設定から（2026-12-13 CRM改良 2-6c・M8）
 import { renderInvoiceHtml, INVOICE_STYLE, invoiceNoOf, offscreenClone, buildOnePagePdf,
   DEFAULT_INVOICE_MAIL_SUBJECT, DEFAULT_INVOICE_MAIL_BODY, invoiceTotals, fillInvoiceReportText, billToForReportOf } from "/js/invoice-doc.js";
 import { markInvoiced } from "/js/invoice-mark.js";
@@ -31,7 +32,7 @@ import { matchAssignee, fillAssigneeSelect, bindPrefSelect } from "/js/assignee-
 import { SHIP_STATUS_LABEL, SHIP_STATUS_BADGE, shipStatusOf, usesWarehouse, stockDeducted, isLocked,
   canDelete, canCancel, nextStatus, shipNotifyShown, shipActions, needsResendPrompt, qtyDelta,
   netPaidOf, CANCEL_BLOCKED_BY_PAYMENT, notifyInFlight, NOTIFY_IN_FLIGHT_MSG, lpPickupNotice, letterPackOrDefault, DEFAULT_LETTERPACK,
-  isPickup, shipStatusLabelOf, markShippedLabel, recordShippedLabel, shipQtySummary, mailedPendingNotes } from "/js/ship-flow.js";
+  isPickup, shipStatusLabelOf, markShippedLabel, recordShippedLabel, shipQtySummary, mailedPendingNotes, todoKeyOf, TODO_LABELS } from "/js/ship-flow.js";
 // 「記録のずれ」の判定（設計書 CRM改善_設計書_20261110 §3・2026-11-10）
 import { billingMailActivityOf, mailRecordFailedText, mailSentNotesOf, prepaidNoteOf, ymdJstOf } from "/js/record-gaps.js";
 import { planShipCancelRevert, revertWrites, holdActivity, holdMessage, cancelPreviewText } from "/js/ship-cancel-case.js"; // 点検9（出荷キャンセル後の案件・2026-11-12）
@@ -103,11 +104,8 @@ let myName = "";          // ログインした人の名前（users の name）�
 let isAdminUser = false;     // 管理者（role-rules.js の isAdmin）。伴走支援費の値引き・標準額より下げる任意の金額に使う（2026-11-13）
 let viewerMode = false;      // 閲覧のみ（viewer）。applyViewerMode が文言で拾えないボタンを自前で止めるため
 let shipDeepLinkTried = false; // ?so= の該当行スクロールは最初の描画で1回だけ試す（onSnapshotで何度も再描画されるため）
-function ordererList(){
-  return (Array.isArray(appSettings.poOrderers) && appSettings.poOrderers.length)
-    ? appSettings.poOrderers
-    : (appSettings.poOrdererName ? [appSettings.poOrdererName] : ["次田 芳尚"]);
-}
+// 発注者の一覧は設定から（doc-people.js・2026-12-13 CRM改良 2-6c・M8）。設定が空なら空（コードに人名を書かない。発注書は確定のときに止める）
+function ordererList(){ return poOrdererList(appSettings); }
 
 // 認定パートナーのプルダウンの選択肢（名前順・2026-12-13 2-5a・S2・D-SORT-02）。出荷の画面の3か所で使う
 function partnerOptionsHtml(){
@@ -943,6 +941,9 @@ async function confirmOrder(o){
   if(loaded.error){ alert(settingsBlockMessage("発注のメールの作成", loaded.error)); return; }
   settingsRecovered(loaded.data);
   const s = loaded.data;
+  // 発注書の代表者・発注者が設定に無ければ、発注書を作らずに止める（2026-12-13 CRM改良 2-6c・M8）
+  const people = poPeople(o, s);
+  if(people.missing.length){ alert(missingPeopleMessage(people.missing, "発注書")); return; }
   const supplierName = s.supplierName || "AB Circle Japan 株式会社";
   const supplierContact = s.supplierContact || "野田 様";
   const summary = (o.items||[]).map(i=>`${i.name} × ${i.qty}`).join("\n");
@@ -3121,6 +3122,22 @@ let dupOnly = false;      // サマリーの「⚠ 下書きの重複」を押�
 let lastDupView = null;   // 最後に描いた重複の情報（「こちらを残す」で使う）
 let stepFilter = "";      // 発送の5段の絞り込み（""＝すべて・2026-11-12）。?step= で開いたときはその段から
 try{ const q0=new URLSearchParams(location.search).get("step"); if(q0 && STEP_LABEL[q0]) stepFilter=q0; }catch(_){ /* 読めなければ「すべて」 */ }
+// ホームの「今日やること」の出荷の区分（?todo=・2026-12-13 CRM改良 2-6c・W5）。件数と同じ ship-flow.js の todoKeyOf で絞る
+let todoFilter = "";
+try{ const t0=new URLSearchParams(location.search).get("todo"); if(t0 && TODO_LABELS[t0]) todoFilter=t0; }catch(_){ /* 読めなければ絞らない */ }
+function renderTodoNote(n){
+  const box=document.getElementById("shipTodoNote"); if(!box) return;
+  if(!todoFilter){ box.style.display="none"; box.innerHTML=""; return; }
+  box.style.display="block";
+  box.innerHTML=`<div class="alert-chip info" style="display:flex;align-items:center;gap:10px"><i class="ti ti-filter" aria-hidden="true"></i>`
+    +`<div style="flex:1">ホームの「${esc(TODO_LABELS[todoFilter])}」だけを表示しています（${n}件）</div>`
+    +`<button type="button" class="btn btn-secondary" id="shipTodoClear" style="font-size:12px;padding:4px 10px">すべて表示</button></div>`;
+  document.getElementById("shipTodoClear").addEventListener("click",()=>{
+    todoFilter="";
+    try{ const u=new URL(location.href); u.searchParams.delete("todo"); history.replaceState(null,"",u); }catch(_){ /* 戻せなくても表示は戻す */ }
+    renderShipmentsView();
+  });
+}
 // 一覧の「事業所名」の欄: 案件の事業所名と届け先の名前が違うときだけ、案件の事業所名を主にして届け先を添える（supply-rules.js）
 function shipOfficeCellHtml(s){
   const l=shipDestLabelOf(s, caseOfficeNames[s.caseId]);
@@ -3170,6 +3187,8 @@ function renderShipmentsView(){
   list = filterDupOnly(list, dv, dupOnly);
   renderStepBar(list);
   if(stepFilter) list = list.filter(s=>stepOfShip(s)===stepFilter);
+  if(todoFilter) list = list.filter(s=>todoKeyOf(s)===todoFilter);
+  renderTodoNote(list.length);
   // 発送準備・受付などは納品希望日の早い順（並びを選んでいないとき）
   if(cmp) list=[...list].sort(cmp);
   else if(["accept","wait","confirm","prepare"].includes(stepFilter)) list=sortByDesired(list);

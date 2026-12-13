@@ -229,17 +229,28 @@ export function mailedPendingNotes(s) {
   return out;
 }
 
-// ホーム（今日やること）の件数。キャンセルは数えない
+// ホーム（今日やること）の出荷の区分。件数（todoCounts）と、リンク先の出荷の画面の絞り込み（?todo=）は
+// この todoKeyOf だけで分ける（2026-12-13 CRM改良 2-6c・W5。以前のリンクは出荷の全件を開いていた）。キャンセルは数えない
+export const TODO_KEYS = ["draft", "requested", "unbilled", "unpaid", "noReceipt"];
+export const TODO_LABELS = {
+  draft: "出荷の下書き（依頼が必要）",
+  requested: "倉庫の対応待ち（依頼済）",
+  unbilled: "発送済で請求書を出していない",
+  unpaid: "請求済で入金待ち",
+  noReceipt: "入金済で領収証を出していない",
+};
+export function todoKeyOf(s) {
+  const st = shipStatusOf(s);
+  if (st === "draft") return "draft";
+  if (st === "requested") return "requested";
+  if (st === "shipped") return "unbilled";
+  if (st === "invoiced") return "unpaid";
+  if (st === "paid" && !s.receiptIssuedAt) return "noReceipt";
+  return "";
+}
 export function todoCounts(ships) {
-  const c = { draft: 0, requested: 0, unbilled: 0, unpaid: 0, noReceipt: 0 };
-  (Array.isArray(ships) ? ships : []).forEach((s) => {
-    const st = shipStatusOf(s);
-    if (st === "draft") c.draft++;
-    else if (st === "requested") c.requested++;
-    else if (st === "shipped") c.unbilled++;
-    else if (st === "invoiced") c.unpaid++;
-    else if (st === "paid" && !s.receiptIssuedAt) c.noReceipt++;
-  });
+  const c = Object.fromEntries(TODO_KEYS.map((k) => [k, 0]));
+  (Array.isArray(ships) ? ships : []).forEach((s) => { const k = todoKeyOf(s); if (k) c[k]++; });
   return c;
 }
 

@@ -3,6 +3,7 @@ import { gateRole } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, collection, getDocs, serverTimestamp } from "/js/fs.js";
 import { agreementHTML, briefingHTML, briefingPricing } from "/js/partner-doc.js";
+import { partnerContact, missingPeopleMessage } from "/js/doc-people.js";
 import { readSettings } from "/js/settings-load.js"; // 設定の読み込み（2026-12-12 CRM改良 2-3・M6）
 
 const app = initializeApp(firebaseConfig);
@@ -89,6 +90,11 @@ function openDoc(type, email){
     if(appSettingsError){ alert(`料金・送料設定を読み込めなかったため、説明資料を作れません（${appSettingsError}）。\n画面を読み込み直してから、もう一度作ってください。`); return; }
     const pr = briefingPricing(window.EstimatePricing, appSettings);
     if(!pr.ok){ alert(`料金・送料設定の卸価格（${pr.missingLabels.join("・")}）を読めないため、説明資料を作れません。\n料金・送料設定の画面で卸価格を確かめて保存してから、もう一度作ってください。`); return; }
+  }
+  // 説明資料の連絡先（担当・メール）が設定に無ければ作らずに知らせる（2026-12-13 CRM改良 2-6c・M8）
+  if(type!=="agreement"){
+    const ct = partnerContact(appSettings);
+    if(ct.missing.length){ alert(missingPeopleMessage(ct.missing, "説明資料")); return; }
   }
   const html = type==="agreement" ? agreementHTML(p, appSettings) : briefingHTML(p, appSettings, window.EstimatePricing);
   const label = type==="agreement" ? "協定書" : "説明資料";

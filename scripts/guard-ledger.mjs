@@ -605,6 +605,27 @@ bool("glossary-exists", "W3", "用語集 docs/CRM_用語集.md があり、認�
   return { ok: need.length === 0, detail: need.length ? `書いていない言葉: ${need.join("・")}` : "", hits: [] };
 });
 
+// 決め事: 書類に出す人名（発注書の代表者・発注者・印、見積書の担当、認定パートナー向け資料の連絡先）はコードに書かず、
+//   設定（appConfig/settings）から読む。空なら書類を作らずに止める（12/13 2-6 決定2・2-6c）。 ズレID: M8（2-6c）
+// 崩れたら: 足した人名を消し、admin/js/doc-people.js の poPeople・quoteIssuerStaff・partnerContact を通す（scripts/test-doc-people.mjs）
+bool("doc-people-from-settings", "M8", "発注書・見積書・説明資料・公開の見積もりページに人名を直書きしていない（コメント行を除く）", async () => {
+  const files = ["admin/js/po-doc.js", "admin/js/supply-print.js", "admin/js/supply.js", "admin/js/quote-doc.js",
+    "admin/js/quote-group-doc.js", "admin/js/partner-doc.js", "mitsumori.html"];
+  const hits = grepFiles(files, /次田|佐藤\s?拡史|yoshinao-tsukuda@/g, { skipComment: true })
+    .filter((h) => !/<!--/.test(read(h.file).split("\n")[h.line - 1]));
+  return { ok: hits.length === 0, detail: `${hits.length}件`, hits };
+});
+
+// 決め事: ホームの「今日やること」の出荷のリンクは、件数と同じ区分（ship-flow.js の todoKeyOf）で出荷の画面を絞って開く（12/13 2-6c）。 ズレID: W5（2-6c）
+// 崩れたら: dashboard.js のリンクに &todo=<区分> を付け、supply.js の ?todo= の受け口（todoFilter）を戻す
+bool("home-ship-links", "W5", "ホームの出荷のリンク5つが ?todo= を渡し、出荷の画面がそれを todoKeyOf で受け取る", async () => {
+  const dash = read("admin/js/dashboard.js"), sup = read("admin/js/supply.js");
+  const keys = ["draft", "requested", "unbilled", "unpaid", "noReceipt"];
+  const missing = keys.filter((k) => !dash.includes(`/supply.html?tab=shipments&todo=${k}"`));
+  const recv = /get\("todo"\)/.test(sup) && /todoKeyOf\(s\)===todoFilter/.test(sup);
+  return { ok: missing.length === 0 && recv, detail: [missing.length ? `渡していない区分: ${missing.join("・")}` : "", recv ? "" : "出荷の画面に受け口が無い"].filter(Boolean).join(" / "), hits: [] };
+});
+
 // ---------- 実行と判定 ----------
 const fmtHits = (hits) => hits.slice(0, 3).map(at).join(", ") + (hits.length > 3 ? " ほか" : "");
 let red = 0, pass = 0, known = 0;

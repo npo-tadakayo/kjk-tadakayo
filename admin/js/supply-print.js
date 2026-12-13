@@ -59,15 +59,7 @@ const today = new Date().toLocaleDateString("ja-JP",{timeZone:"Asia/Tokyo",year:
 // 上の today と同じ瞬間の日付（YYYY-MM-DD）。請求書に印字した発行日と、メール送付後に請求済にするときの発行日をそろえる
 const openedYmd = todayJst();
 
-// 発注元（NPO法人タダカヨ）情報の既定値。設定(appConfig/settings.po*)で上書き可
-const PO_DEFAULT = {
-  issuerName: "NPO法人タダカヨ",
-  issuerAddrLabel: "事務所所在地：",
-  issuerAddr: "東京都大田区大森中二丁目1番20-1001号",
-  issuerRep: "理事長：佐藤 拡史",
-  ordererName: "次田 芳尚",
-  sealText: "次田",
-};
+// 発注元の既定値と人名の扱いは po-doc.js（PO_DEFAULT）と doc-people.js（人名は設定から・2026-12-13 CRM改良 2-6c）
 // 発注書の描画は po-doc.js の renderPOHtml に統合（確定プレビューと共通化）
 function renderPO(o, st){ return renderPOHtml(o, st); }
 

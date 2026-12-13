@@ -123,7 +123,7 @@ const rowsOf = (html) => (html.match(/<tbody>([\s\S]*?)<\/tbody>/) || [])[1] || 
 const CONSENT_DOC = { title: "承諾書", sections: [{ title: "第1条", body: "本文" }] };
 
 t("見積書: カードリーダーの行（3台・14,500円）と金額調整 −500 だけ。伴走支援費の行は出ない。合計 43,000・助成金 −43,000・自己負担 ¥0", () => {
-  const h = QD.renderQuoteDocHtml({ quote: noAccQ, kase: null, office: null, products: [] });
+  const h = QD.renderQuoteDocHtml({ quote: noAccQ, kase: null, office: null, products: [], settings: { quoteDefaultStaff: "担当テスト" } });
   const body = rowsOf(h);
   assert.equal((body.match(/<tr/g) || []).length, 2, body); // リーダー1行＋金額調整1行
   assert.ok(body.includes("3台") && body.includes("¥14,500") && body.includes("¥43,500"), body);
@@ -138,12 +138,12 @@ t("見積書: カードリーダーの行（3台・14,500円）と金額調整 �
 });
 t("見積書: 保存値と合わない（金額が書き換わった）ときは簡易の形になり、伴走支援費の行（¥0）を出さない", () => {
   const bad = { ...noAccQ, amounts: { ...noAccQ.amounts, totalIncl: 99999 } };
-  const h = QD.renderQuoteDocHtml({ quote: bad, kase: null, office: null, products: [] });
+  const h = QD.renderQuoteDocHtml({ quote: bad, kase: null, office: null, products: [], settings: { quoteDefaultStaff: "担当テスト" } });
   assert.ok(!h.includes("接続サポート等経費（伴走支援費）・税込"), "簡易の形に伴走支援費の¥0の行が出ている");
 });
 t("見積書: 伴走支援費ありの見積書は今までと同じ（伴走支援費の行・日程調整の一文）", () => {
   const q = { ...noAccQ, amounts: P.quoteAmounts(P.computeAmounts("houmon", 3, 0, 0, 0)) };
-  const h = QD.renderQuoteDocHtml({ quote: q, kase: null, office: null, products: [] });
+  const h = QD.renderQuoteDocHtml({ quote: q, kase: null, office: null, products: [], settings: { quoteDefaultStaff: "担当テスト" } });
   assert.ok(h.includes("¥50,000") && h.includes("¥64,000") && h.includes("支援の日程調整") && h.includes("申請手続きの支援を行います"));
   assert.ok(!h.includes("カードリーダーのみ"));
 });
@@ -152,10 +152,10 @@ t("まとめ見積書: 伴走支援費なしだけのグループは伴走支援
   const normal = { ...noAccQ, _id: "qn", estNo: "EST-2026-0601", amounts: P.quoteAmounts(P.computeAmounts("houmon", 3, 0, 0, 0)) };
   const sumNo = QGD.sumGroupAmounts([mk(noAccQ), mk({ ...noAccQ, _id: "q2" })]);
   assert.equal(sumNo.accompanyFee, 0); assert.equal(sumNo.totalIncl, 86000);
-  const only = QGD.renderQuoteGroupDocHtml({ groupId: "g", corpName: "株式会社ライズリング", contactName: "", contactEmail: "", contactTel: "", rows: [mk(noAccQ), mk({ ...noAccQ, _id: "q2", estNo: "EST-2026-0602" })] });
+  const only = QGD.renderQuoteGroupDocHtml({ groupId: "g", corpName: "株式会社ライズリング", contactName: "", contactEmail: "", contactTel: "", settings: { quoteDefaultStaff: "担当テスト" }, rows: [mk(noAccQ), mk({ ...noAccQ, _id: "q2", estNo: "EST-2026-0602" })] });
   assert.ok(!only.includes("接続サポート等経費（伴走支援費）・税込"));
   assert.ok(only.includes("カードリーダーのみ"));
-  const mixed = QGD.renderQuoteGroupDocHtml({ groupId: "g", corpName: "株式会社ライズリング", contactName: "", contactEmail: "", contactTel: "", rows: [mk(noAccQ), mk(normal)] });
+  const mixed = QGD.renderQuoteGroupDocHtml({ groupId: "g", corpName: "株式会社ライズリング", contactName: "", contactEmail: "", contactTel: "", settings: { quoteDefaultStaff: "担当テスト" }, rows: [mk(noAccQ), mk(normal)] });
   assert.ok(mixed.includes("接続サポート等経費（伴走支援費）・税込") && mixed.includes("¥50,000"));
 });
 t("承諾書に焼き込む記録（サーバー・管理画面の2か所）: noAccompany の印が入る。伴走支援費ありの記録の形は今までと同じ", () => {

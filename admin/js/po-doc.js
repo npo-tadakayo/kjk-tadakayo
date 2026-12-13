@@ -2,13 +2,12 @@
 // CSS は supply-print.html の <style> 内 .po-* と内容を一致させること（あちらは請求書等と同居のため別管理）。
 import { taxOfExcl } from "./money-rules.js"; // 消費税の計算の正本（切り捨て・2026-12-12 2-2a・ズレ一覧 M2）
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
+import { poPeople, missingPeopleHtml } from "./doc-people.js"; // 人名は設定から・空なら止める（2026-12-13 CRM改良 2-6c・M8）
 export const PO_DEFAULT = {
   issuerName: "NPO法人タダカヨ",
   issuerAddrLabel: "事務所所在地：",
   issuerAddr: "東京都大田区大森中二丁目1番20-1001号",
-  issuerRep: "理事長：佐藤 拡史",
-  ordererName: "次田 芳尚",
-  sealText: "次田",
+  // 代表者・発注者・印の人名はここに置かない（設定 poIssuerRep・poOrderers・poSealText。doc-people.js の poPeople）
 };
 function esc(s){ return String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
 
@@ -18,7 +17,7 @@ export function sealKakuHtml(text){
   const chars = [...t].slice(0, 4);
   return `<div class="seal-kaku" role="img" aria-label="${esc(t)}の角印">${chars.map(c=>`<span>${esc(c)}</span>`).join("")}</div>`;
 }
-// 氏名から姓（空白前）を取り出す。「次田 芳尚」→「次田」
+// 氏名から姓（空白前）を取り出す。「山田 太郎」→「山田」
 export function surnameOf(name){
   const s = String(name || "").trim();
   return s ? s.split(/[\s　]+/)[0] : "";
@@ -28,10 +27,10 @@ export function renderPOHtml(o, st){
   st = st || {};
   const issuerName = st.poIssuerName || PO_DEFAULT.issuerName;
   const issuerAddr = st.poIssuerAddr || PO_DEFAULT.issuerAddr;
-  const issuerRep  = st.poIssuerRep  || PO_DEFAULT.issuerRep;
-  // 発注者: 注文ごとに選択(o.ordererName)を優先。なければ設定の先頭→旧単一値→既定
-  const ordererName = o.ordererName || (Array.isArray(st.poOrderers) && st.poOrderers[0]) || st.poOrdererName || PO_DEFAULT.ordererName;
-  const sealName = surnameOf(ordererName) || st.poSealText || PO_DEFAULT.sealText;
+  // 代表者・発注者・印: 発注者は注文ごとの選択(o.ordererName)を優先、なければ設定の先頭。設定が空なら発注書を作らずに知らせる
+  const people = poPeople(o, st);
+  if (people.missing.length) return missingPeopleHtml(people.missing, "発注書");
+  const { issuerRep, ordererName, sealName } = people;
   const items = (o.items||[]).slice();
   const lines = items.map(i=>({ name:i.name, qty:i.qty, unitPrice:Number(i.unitPrice)||0, amount:(Number(i.unitPrice)||0)*(Number(i.qty)||0) }));
   if (Number(o.shippingFee)>0) lines.push({ name:o.shippingLabel||"送料", qty:1, unitPrice:Number(o.shippingFee), amount:Number(o.shippingFee), plain:true });
