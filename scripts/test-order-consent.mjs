@@ -31,10 +31,23 @@ const t = (name, fn) => { try { fn(); n++; } catch (e) { console.error(`NG ${nam
 const plain = (o) => JSON.parse(JSON.stringify(o));
 
 // ===== ① 条文 =====
-t("条文 v1.3（現行）: サーバーの正本と画面の写しが一字一句同じ", () => {
-  assert.deepStrictEqual(plain(AD.CONSENT_DOCUMENT), plain(CD.CONSENT_V1_3));
-  assert.equal(CD.ORDER_CONSENT_DOCUMENT, CD.CONSENT_V1_3);
-  assert.equal(AD.CONSENT_DOCUMENT.version, "1.3");
+t("条文 v1.4（現行）: サーバーの正本と画面の写しが一字一句同じ", () => {
+  assert.deepStrictEqual(plain(AD.CONSENT_DOCUMENT), plain(CD.CONSENT_V1_4));
+  assert.equal(CD.ORDER_CONSENT_DOCUMENT, CD.CONSENT_V1_4);
+  assert.equal(AD.CONSENT_DOCUMENT.version, "1.4");
+});
+t("条文 v1.3: サーバーの写しと画面の凍結庫が一字一句同じ（過去版として引ける）", () => {
+  const v13 = AD.CONSENT_ARCHIVE.find((d) => d.version === "1.3");
+  assert.ok(v13, "凍結庫に v1.3 が無い");
+  assert.deepStrictEqual(plain(v13), plain(CD.CONSENT_V1_3));
+  assert.equal(AD.parseEmbeddedDocument(plain(CD.CONSENT_V1_3)).version, "1.3"); // v1.3 で署名済みの記録はそのまま読める
+});
+t("条文 v1.4: v1.3 から変えたのは版と、前文の最後の1文だけ（2026-12-13 次田さん決定）", () => {
+  const a = CD.CONSENT_V1_3, b = CD.CONSENT_V1_4;
+  assert.equal(b.version, "1.4");
+  assert.equal(b.preamble, a.preamble + "伴走支援に関する条項は、伴走支援を申し込んだ場合にだけ適用します。");
+  assert.deepStrictEqual({ ...plain(b), version: a.version, preamble: a.preamble }, plain(a));
+  assert.ok(!new RegExp("特定非営利活動法人" + "タダカヨ").test(JSON.stringify(b)), "法人名は NPO法人タダカヨ");
 });
 t("条文 v1.2: サーバーの写しと画面の凍結庫が一字一句同じ（過去版として引ける）", () => {
   const v12 = AD.CONSENT_ARCHIVE.find((d) => d.version === "1.2");
@@ -59,7 +72,7 @@ t("条文 v1.1: サーバーの写しと画面の凍結庫が一字一句同じ�
   const v11 = AD.CONSENT_ARCHIVE.find((d) => d.version === "1.1");
   assert.deepStrictEqual(plain(v11), plain(CD.CONSENT_V1_1));
   assert.match(v11.issuer_detail, /電話 050-1808-2999（平日10:00〜17:00）/);
-  assert.deepEqual(AD.CONSENT_ARCHIVE.map((d) => d.version), ["1.2", "1.1", "1.0"]);
+  assert.deepEqual(AD.CONSENT_ARCHIVE.map((d) => d.version), ["1.3", "1.2", "1.1", "1.0"]);
   const parsed = AD.parseEmbeddedDocument(plain(CD.CONSENT_V1_1)); // v1.1 で署名済みの記録はそのまま読める
   assert.equal(parsed.version, "1.1");
   assert.equal(parsed.issuer_detail, CD.CONSENT_V1_1.issuer_detail);

@@ -296,8 +296,16 @@ const CONSENT_V1_1_1 = {
   issuer_detail: CONSENT_V1_1.issuer_detail.replace("電話 050-1808-2999", "電話 050-8894-9502"),
 };
 
+// v1.4（2026-12-13 次田さん決定・画面の改良 U3／12/11 決定9）: v1.3 の前文の最後に1文を足しただけ。
+//   題名・条文1〜7・同意文・発行者は一字一句 v1.3 と同じ（test-order-consent.mjs が確かめる）。v1.3 で署名済みの記録は v1.3 のまま
+const CONSENT_V1_4 = {
+  ...CONSENT_V1_3,
+  version: "1.4",
+  preamble: CONSENT_V1_3.preamble + "伴走支援に関する条項は、伴走支援を申し込んだ場合にだけ適用します。",
+};
+
 // 発注の承諾書（kind:"order"）に焼き込む版 ／ 伴走支援だけの承諾書に焼き込む版
-const ORDER_CONSENT_DOCUMENT = CONSENT_V1_3;
+const ORDER_CONSENT_DOCUMENT = CONSENT_V1_4;
 const SUPPORT_CONSENT_DOCUMENT = CONSENT_V1_1_1;
 
-module.exports = { CONSENT_V1_1, CONSENT_V1_1_1, CONSENT_V1_2, CONSENT_V1_3, ORDER_CONSENT_DOCUMENT, SUPPORT_CONSENT_DOCUMENT };
+module.exports = { CONSENT_V1_1, CONSENT_V1_1_1, CONSENT_V1_2, CONSENT_V1_3, CONSENT_V1_4, ORDER_CONSENT_DOCUMENT, SUPPORT_CONSENT_DOCUMENT };
