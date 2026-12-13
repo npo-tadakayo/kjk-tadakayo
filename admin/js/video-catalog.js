@@ -7,6 +7,30 @@
 // note は再生欄の下の注記（無ければ区分ごとの決まり文句）。notice: true は「改修のお知らせ」（新人の必修にしない。2026-10-24 育成コース）。
 export const VIDEO_STORAGE_PREFIX = "training/";
 
+// 「画面が新しくなりました」のお知らせ（2026-12-13 U2b・決定10）。動画 U1・U2 は 11/8 版で、12月のメニュー・ホームの変更より前に撮ったもの。
+// 育成コースの STEP4 と、動画マニュアルの U1・U2 の行に、動画との違いを出す。文面と対象はここ1か所だけ。
+// ★動画 U1・U2 を撮り直したら、この定数ごと消す（撮り直しの手順に入れる。消すと表示も自動で無くなる）
+export const SCREEN_CHANGE_NOTICE = {
+  title: "画面が新しくなりました",
+  videos: ["U1", "U2"],   // 動画マニュアルで出す動画ID
+  steps: ["S4"],          // 育成コースで出すステップID（STEP4「CRMの使い方」）
+  lead: "2026年12月にメニューとホームが新しくなりました。動画と違うところ：",
+  items: [
+    "左のメニューは業務の順（今日やること・受付・担当・見積・発注・訪問・伴走支援・出荷・請求・入金・申請・完了・調べる・管理）。案件一覧は「調べる」の中です",
+    "ホームの担当の絞り込みは、最初は「自分の分」です",
+    "ホームに「止まっている案件」の行があります",
+  ],
+};
+
+/** お知らせの HTML（esc 済み）。対象でなければ空文字。kind: "video"（動画ID）／"step"（ステップID） */
+export function screenChangeNoticeHtml(kind, id, esc) {
+  const n = SCREEN_CHANGE_NOTICE;
+  if (!n || !(kind === "video" ? n.videos : n.steps)?.includes(id)) return "";
+  const nums = "①②③④⑤";
+  return `<div class="screen-change-notice" role="note"><strong><i class="ti ti-info-circle" aria-hidden="true"></i> ${esc(n.title)}</strong>
+    <p>${esc(n.lead)}</p><ul>${n.items.map((t, i) => `<li>${nums[i] || "・"} ${esc(t)}</li>`).join("")}</ul></div>`;
+}
+
 export const GROUPS = [
   { id: "learn", title: "はじめての方", icon: "ti-school", desc: "育成コースの進め方・伴走支援者になるまで・10の約束" },
   { id: "guide", title: "伴走支援の手順", icon: "ti-book", desc: "介護情報基盤とは何か、支援先で何をどの順に設定するか（ガイドブック）" },

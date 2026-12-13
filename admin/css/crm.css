@@ -1320,3 +1320,14 @@ th.sortable .sort-ind { font-size: 10px; color: var(--color-primary); }
 .sa-card .sa-row .btn { min-height: 44px; }
 .sa-cell { font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }
 .sa-cell.sa-none { color: var(--color-ink-muted); }
+
+/* 「画面が新しくなりました」のお知らせ（動画マニュアル・育成コース STEP4・2026-12-13 U2b）。文字は濃い茶（#2C2416）で薄い橙地＝コントラスト十分 */
+.screen-change-notice { background: var(--color-warning-soft); border: 1px solid #e0b27a; border-left: 4px solid #b8651b; border-radius: 8px; padding: 10px 14px; margin: 10px 0; font-size: 13px; line-height: 1.7; color: var(--color-ink); }
+.screen-change-notice p { margin: 4px 0; }
+.screen-change-notice ul { margin: 4px 0 0; padding-left: 0; list-style: none; }
+.screen-change-notice li { margin: 2px 0; }
+/* 練習生のホーム: 育成コースの進み具合のカード */
+.trainee-card .trainee-step { font-size: 16px; font-weight: 700; margin: 0 0 6px; }
+.trainee-card .trainee-next { margin: 0 0 6px; line-height: 1.7; }
+.trainee-card .trainee-left { margin: 0 0 10px; font-size: 14px; }
+.trainee-card .trainee-meta { margin: 0 0 12px; font-size: 13px; color: var(--color-ink-muted); }

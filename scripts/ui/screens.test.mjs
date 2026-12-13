@@ -723,6 +723,46 @@ async function runRole(browser, roleKey) {
   }
   await noErrors("supply");
 
+  // ===== 練習生のホーム: 育成コースの進み具合（2026-12-13 U2b・決定9）と「画面が新しくなりました」（決定10） =====
+  // ロールで出し分ける: 練習生は育成コースのカード（はじめての方へは出ない）・スタッフ以上は今のカードのまま
+  if (role === "trainee" || role === "staff") {
+    screen = "home-trainee";
+    await check(role, "ほかの画面", role === "trainee"
+      ? "ホーム（練習生）: 育成コースの進み具合のカード（STEP・次にやること・ボタン）が出て、はじめての方へは出ない"
+      : "ホーム（スタッフ）: 育成コースのカードは出ず、はじめての方へが今までどおり出る", async () => {
+      await page.goto(`${BASE}/dashboard.html?emu=1`);
+      await page.locator("#todoList .todo-row").first().waitFor({ timeout: WAIT });
+      if (role === "trainee") {
+        await page.locator("#traineeCard").waitFor({ state: "visible", timeout: WAIT });
+        await waitText(page, "#traineeCard", ["育成コースの進み具合", "いまは STEP1「はじめに」", "次にやること", "動画", "育成コースを開く"]);
+        assert((await page.locator("#traineeCard a.btn").getAttribute("href")) === "/learning.html", "ボタンの行き先が違う");
+        assert(!(await page.locator("#onboardingCard").isVisible()), "はじめての方へが出ている");
+        assert(!(await page.locator("#traineeCard").innerText()).includes("残りの課題"), "STEP5 でないのに残りの課題が出ている");
+      } else {
+        await page.locator("#onboardingCard").waitFor({ state: "visible", timeout: WAIT });
+        assert(!(await page.locator("#traineeCard").isVisible()), "育成コースのカードが出ている");
+      }
+    });
+  }
+  if (role === "trainee" || role === "viewer") {
+    await check(role, "ほかの画面", "動画: U1・U2 に「画面が新しくなりました」が出る・U3 には出ない", async () => {
+      await page.goto(`${BASE}/videos.html?emu=1&v=U1`);
+      await waitText(page, "#screenNotice", ["画面が新しくなりました", "2026年12月", "止まっている案件"]);
+      await page.goto(`${BASE}/videos.html?emu=1&v=U2`);
+      await waitText(page, "#screenNotice", ["画面が新しくなりました"]);
+      await page.goto(`${BASE}/videos.html?emu=1&v=U3`);
+      await page.waitForFunction(() => document.getElementById("playerTitle")?.textContent.includes("単元3"), null, { timeout: WAIT });
+      assert((await textOf(page, "#screenNotice")).trim() === "", "U3 に出ている");
+    });
+    await check(role, "ほかの画面", "育成コース: STEP4 にだけ「画面が新しくなりました」が出る", async () => {
+      await page.goto(`${BASE}/learning.html?emu=1`);
+      await page.locator("#body-S4").waitFor({ state: "attached", timeout: WAIT });
+      assert((await page.locator("#body-S4 .screen-change-notice").count()) === 1, "STEP4 に無い");
+      assert((await page.locator(".screen-change-notice").count()) === 1, "STEP4 以外にも出ている");
+      assert((await page.locator("#body-S4 .screen-change-notice").innerText()).includes("ホームの担当の絞り込みは、最初は「自分の分」です"), "文面が違う");
+    });
+  }
+
   // ===== ほかの画面の「読むための操作」（2026-12-12 2-1c）: 閲覧のみでも使える・スタッフと同じ =====
   // 欄を止めるのが既定になったので、読むための欄（絞り込み・検索・自分の学習の記録）が止まっていないかを画面ごとに確かめる
   if (role === "viewer" || role === "staff") {

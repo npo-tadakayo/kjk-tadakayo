@@ -58,6 +58,12 @@
       </div>
 
       <div id="dashContent" style="display:none">
+        <!-- 練習生だけ: 育成コースの進み具合（はじめての方への代わり・2026-12-13 U2b。中身は dashboard.js が learningProgress/{自分} から描く） -->
+        <div id="traineeCard" class="card trainee-card" style="display:none;margin-bottom:20px">
+          <div class="card-header"><strong>育成コースの進み具合</strong></div>
+          <div class="card-body" id="traineeBody"></div>
+        </div>
+
         <!-- はじめての方へ（3ステップ・初回のみ／users/{自分}.onboardingDismissedAt が無いときだけ表示） -->
         <div id="onboardingCard" class="card onboarding-card" style="display:none;margin-bottom:20px">
           <div class="card-header"><strong>はじめての方へ — この画面の使い方は3つだけ</strong></div>

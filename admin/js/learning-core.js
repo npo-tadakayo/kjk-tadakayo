@@ -273,6 +273,36 @@ export function isReadyForOjt(progress, quizzes = {}) {
 
 function videoName(id) { const v = findVideo(id); return v ? `${v.label} ${v.title}` : id; }
 
+/** STEP5（練習モード）の残りの課題の数（できていないもの）。nextAction とホームのカードで同じ数え方にする */
+export function practiceLeft(progress) {
+  const it = progress?.practice?.items || {};
+  return PRACTICE_TASKS.filter((t) => it[t.key] !== true).length;
+}
+
+/**
+ * 練習生のホームに出す育成コースのカードの中身（2026-12-13 U2b）。
+ * progress が null（まだ何も始めていない・読めなかった）でも STEP1 と次にやることを返す＝カードは隠さない。
+ * ctx: { badge }。ホームでは練習生は本番のバッジを読めない（ルール）ので渡さない＝「独り立ち」は育成コースの画面で見る
+ * 戻り値: { stepNo, stepTitle, reached, total, next, practiceLeft, ojt, solo, allDone }
+ *   stepNo/stepTitle … いまのステップ（「いまここ」）。全部済・独り立ちなら null
+ *   practiceLeft … いまが STEP5 のときだけ残りの課題の数。それ以外は null
+ */
+export function homeCardInfo(progress, ctx = {}, quizzes = {}) {
+  const states = stepStates(progress, ctx, quizzes);
+  const cur = states.find((s) => s.state === "current") || null;
+  return {
+    stepNo: cur ? cur.step.no : null,
+    stepTitle: cur ? cur.step.title : "",
+    reached: reachedStep(states),
+    total: STEPS.length,
+    next: nextAction(progress, ctx, quizzes),
+    practiceLeft: cur && cur.practice && !cur.practice.passed ? practiceLeft(progress) : null,
+    ojt: !!(cur && cur.step.ojt),
+    solo: !!ctx.badge,
+    allDone: !cur,
+  };
+}
+
 /** 画面の上に出す「次にやること」1行 */
 export function nextAction(progress, ctx = {}, quizzes = {}) {
   if (ctx.badge) return "独り立ちしました。伴走支援者として、単独で伴走支援を担当できます。";
@@ -290,8 +320,7 @@ export function nextAction(progress, ctx = {}, quizzes = {}) {
   }
   if (cur.pledge && !cur.pledge.done) return `${head}10の約束を読んで「約束します」を押す`;
   if (cur.practice && !cur.practice.passed) {
-    const left = PRACTICE_TASKS.filter((t) => cur.practice.items[t.key] !== true).length;
-    return `${head}練習モードで課題をこなして「判定する」を押す（残り${left}つ）`;
+    return `${head}練習モードで課題をこなして「判定する」を押す（残り${practiceLeft(progress)}つ）`;
   }
   return head;
 }
