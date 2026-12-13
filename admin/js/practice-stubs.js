@@ -19,7 +19,8 @@ import { stepOf, finalConfirmOn, requestMissing, requestMissingText, validateAcc
 import { validatePatch, resolveKeep, buildAliases, checkMerge, pickRestorable, canRestoreTo, shipmentSyncPlan, shipmentSyncActivity, shipmentSyncActivityId } from "/js/office-merge.js";
 import { groupOf as joinGroupOf, pickLatest as joinPickLatest, checkJoinCandidates, planGroupAssignment, planLeave, canLeaveState, MAX_GROUP_SIZE as JOIN_MAX, TOO_MANY as JOIN_TOO_MANY, checkCreateCandidates, groupSizeAfterCreate, planCreateAssignment, carryGroupFields, isStamped as joinIsStamped } from "/js/quote-group-join-rules.js"; // まとめ見積もりに入れる・外す（2026-12-13 U9a・本物は functions/index.js の staffJoinQuoteGroup / staffLeaveQuoteGroup）
 import { checkSendRequest as sendCheckRequest, groupMailSubject as sendGroupSubject, isResendMail as sendIsResend } from "/js/quote-group-send-rules.js"; // まとめて事業所へ送付の判定（2026-12-13 U9c・本物は functions/index.js の staffSendQuoteGroupMail）
-import { replyMarkForSend } from "/js/reply-wait.js"; // 見積メールの対応記録に付ける「返事待ち」の印（2026-12-13 U10・本物は functions/index.js の replyMarkFor）
+import { replyMarkForSend } from "/js/reply-wait.js";
+import { addActivityWithMark } from "/js/reply-wait-ui.js"; // 見積メールの対応記録に付ける「返事待ち」の印（2026-12-13 U10・本物は functions/index.js の replyMarkFor）
 import { TRAINER_PRACTICE_STUBS } from "/js/practice-stubs-trainer.js"; // トレーナー認定の代役（2026-11-12・別ファイル）
 // 承諾書のサイン＝発注（2026-11-12）。判定は本番（functions/accept-rules.js）の写し、条文は現行の版（functions/consent-document.js と同じ）
 import { orderByConsentOn, checkOrderConsent, checkOrderReconsent, buildOrderConsentRecord, orderConsentStaleAfterRevise, reviseConsentStale,
@@ -79,16 +80,16 @@ async function logSent(kind, detail) {
 async function activity(caseId, type, subject, body, attachmentUrls, extra) {
   if (!caseId) return;
   const u = me();
-  await addDoc(collection(db(), "activities"), {
+  await addActivityWithMark(db(), { // 印が付くときは、同じ案件の古い返事待ちを閉じる（本物の addActivityMarked と同じ）
     caseId, type, occurredAt: serverTimestamp(), userId: u.uid, userName: u.email,
     subject, body, attachmentUrls: attachmentUrls || [], ...(extra || {}),
   });
 }
 // 見積メールの記録に付ける「返事待ち」の印（本物の replyMarkFor と同じ項目。kind は reply-wait.js の SEND_KINDS）。案件のいまの状態を読む
 async function quoteMark(kind, caseId) {
-  let st = null;
-  try { const cs = await getDoc(doc(db(), "cases", caseId)); if (cs.exists()) st = cs.data().status; } catch (_) { /* 状態なしの印にする */ }
-  return replyMarkForSend(kind, st);
+  let st = null, gid = null;
+  try { const cs = await getDoc(doc(db(), "cases", caseId)); if (cs.exists()) { st = cs.data().status; gid = cs.data().quoteGroupId || null; } } catch (_) { /* 状態なしの印にする */ }
+  return replyMarkForSend(kind, st, gid);
 }
 
 function fail(msg) { const e = new Error(msg); e.code = "failed-precondition"; return e; }

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, readActivities, deleteReplyWaitData, readReplyWaitDays } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, readActivities, putMissingCaseReply, MISSING_CASE_ACT, putGroupReplyMarks, deleteReplyWaitData, readReplyWaitDays } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
@@ -1674,10 +1674,10 @@ async function runReplyWaitRole(browser, role) {
       await page.waitForFunction(() => (document.querySelector("#todoList")?.innerText || "").includes("返事待ち"), null, { timeout: WAIT });
       const txt = async () => (await homeRow().first().innerText()).replace(/\s+/g, " ");
       await page.waitForFunction(() => { const r = [...document.querySelectorAll("#todoList .todo-row")].find((x) => x.innerText.includes("返事待ち")); return r && r.innerText.includes("なし"); }, null, { timeout: WAIT }).catch(() => { throw new Error("自分の分が「なし」にならない"); });
-      assert((await homeRow().first().locator("a.todo-open").getAttribute("href")) === "/exchanges.html?waiting=1&assignee=me", "リンク（自分の分）");
+      assert((await homeRow().first().locator("a.todo-open").getAttribute("href")) === "/exchanges.html?waiting=1&minDays=3&assignee=me", "リンク（自分の分）");
       await page.selectOption("#assigneeFilter", "");
       await page.waitForFunction(() => { const r = [...document.querySelectorAll("#todoList .todo-row")].find((x) => x.innerText.includes("返事待ち")); return r && r.innerText.includes("2件"); }, null, { timeout: WAIT }).catch(async () => { throw new Error(`全員分が2件にならない: ${await txt()}`); });
-      assert((await homeRow().first().locator("a.todo-open").getAttribute("href")) === "/exchanges.html?waiting=1&assignee=all", "リンク（全員分）");
+      assert((await homeRow().first().locator("a.todo-open").getAttribute("href")) === "/exchanges.html?waiting=1&minDays=3&assignee=all", "リンク（全員分）");
     });
     await check(role, S, "案件詳細: 時間線に「返事待ち（N日）」の印が出て、ボタンは出ない", async () => {
       await page.goto(`${BASE}/case-detail.html?id=${CASES.A.id}&emu=1`);
@@ -1692,16 +1692,17 @@ async function runReplyWaitRole(browser, role) {
       await page.goto(`${BASE}/dashboard.html?emu=1`);
       await page.waitForFunction(() => { const r = [...document.querySelectorAll("#todoList .todo-row")].find((x) => x.innerText.includes("返事待ち")); return r && r.innerText.includes("2件"); }, null, { timeout: WAIT })
         .catch(() => { throw new Error("自分の分が2件にならない"); });
-      assert((await homeRow().first().locator("a.todo-open").getAttribute("href")) === "/exchanges.html?waiting=1&assignee=me", "リンク（自分の分）");
+      const hrefMe = await homeRow().first().locator("a.todo-open").getAttribute("href");
+      assert(/^\/exchanges\.html\?waiting=1&minDays=\d+&assignee=me$/.test(hrefMe), `リンク（自分の分）: ${hrefMe}`); // 日数は設定の値（管理者の確認で 5 に変わっていることがある）
       await page.selectOption("#assigneeFilter", "");
       await page.waitForFunction(() => { const r = [...document.querySelectorAll("#todoList .todo-row")].find((x) => x.innerText.includes("返事待ち")); return r && r.innerText.includes("2件"); }, null, { timeout: WAIT });
       await page.selectOption("#assigneeFilter", "__me");
     });
-    await check(role, S, "ホームの「開く」から、返事待ちだけ・自分の分で「やりとり」が開く（2件→3件）", async () => {
+    await check(role, S, "ホームの「開く」から、返事待ち・3日以上・自分の分で「やりとり」が開く（件数がホームと同じ2件）", async () => {
       await page.goto(`${BASE}/dashboard.html?emu=1`);
       await homeRow().first().locator("a.todo-open").click({ timeout: WAIT });
       await page.waitForURL(/\/exchanges/, { timeout: WAIT });
-      await waitRows(3); // 画面が読み込まれてから確かめる
+      await waitRows(2); // 画面が読み込まれてから確かめる（3日以上＝w1・w2。1日前の w3 は出ない）
       assert((await page.locator("#waitingOnly").isChecked()), "「返事待ちだけ」が入っていない");
       assert((await page.locator("#assigneeFilter").inputValue()) === "__me", "担当が自分でない");
     });
@@ -1720,22 +1721,20 @@ async function runReplyWaitRole(browser, role) {
       await page.selectOption("#activityType", "phone_in");
       assert(!(await page.locator("#awaitReplyRow").isVisible()), "電話着信で「返事を待つ」が出ている");
     });
-    await check(role, S, "案件詳細: 「返事を待つ」にチェックして記録すると、印つきで残り、時間線に返事待ちが増える", async () => {
-      await page.selectOption("#activityType", "email_out");
-      await page.fill("#activityBody", "UIテスト: 返事を待つ記録");
-      await page.check("#activityAwaitReply");
-      await page.getByRole("button", { name: "対応記録を追加" }).click({ timeout: WAIT });
-      await page.waitForFunction(() => document.getElementById("timelineEl").innerText.includes("UIテスト: 返事を待つ記録"), null, { timeout: WAIT });
-      await page.waitForFunction(() => document.querySelectorAll('#timelineEl [data-reply-badge="waiting"]').length === 3, null, { timeout: WAIT });
-      const mine = (await readActivities()).find((a) => a.body.includes("UIテスト: 返事を待つ記録"));
-      assert(mine && mine.awaitReply && mine.replyState === "waiting" && mine.type === "email_out", `書かれた記録: ${JSON.stringify(mine)}`);
-      await page.waitForFunction(() => !document.getElementById("activityAwaitReply").checked, null, { timeout: WAIT }).catch(() => { throw new Error("記録のあとチェックが残っている"); });
-      // チェックなしの記録には印が付かない
-      await page.fill("#activityBody", "UIテスト: 待たない記録");
-      await page.getByRole("button", { name: "対応記録を追加" }).click({ timeout: WAIT });
-      await page.waitForFunction(() => document.getElementById("timelineEl").innerText.includes("UIテスト: 待たない記録"), null, { timeout: WAIT });
-      const plain = (await readActivities()).find((a) => a.body.includes("UIテスト: 待たない記録"));
-      assert(plain && !plain.awaitReply && plain.replyState === "", `印なしの記録: ${JSON.stringify(plain)}`);
+    await check(role, S, "「返事があった」の窓: 開くと中にフォーカスが入り、Esc で閉じて押したボタンに戻る（記録は変わらない）", async () => {
+      await page.goto(`${BASE}/exchanges.html?emu=1&assignee=all&waiting=1`);
+      await page.locator(`tr[data-act-id="${REPLYW.w1}"]`).waitFor({ timeout: WAIT });
+      const before = (await readActivities()).length;
+      const trigger = page.locator(`tr[data-act-id="${REPLYW.w1}"] [data-reply-act="replied"]`);
+      await trigger.focus();
+      await trigger.click({ timeout: WAIT });
+      await page.locator("#replyModal.open").waitFor({ timeout: WAIT });
+      assert(await page.evaluate(() => !!document.activeElement?.closest("#replyModal")), "窓の中にフォーカスが入っていない");
+      for (let i = 0; i < 12; i++) { await page.keyboard.press("Tab"); assert(await page.evaluate(() => !!document.activeElement?.closest("#replyModal")), `Tab で窓の外に出た（${i + 1}回目）`); }
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector("#replyModal.open"), null, { timeout: WAIT });
+      assert(await page.evaluate((id) => document.activeElement?.getAttribute("data-reply-id") === id && document.activeElement?.getAttribute("data-reply-act") === "replied", REPLYW.w1), "閉じたあと、押したボタンにフォーカスが戻っていない");
+      assert((await readActivities()).length === before, "Esc で記録が増えた");
     });
     await check(role, S, "「返事があった」: 窓で電話（着信）とメモを選ぶと、返事の記録が1件増え、元の記録は返事ありで外れる", async () => {
       await page.goto(`${BASE}/exchanges.html?emu=1&assignee=all&waiting=1`);
@@ -1772,6 +1771,69 @@ async function runReplyWaitRole(browser, role) {
     await check(role, S, "ホーム: 返事待ちの行は、2件とも外れたので「なし」", async () => {
       await page.goto(`${BASE}/dashboard.html?emu=1`);
       await page.waitForFunction(() => { const r = [...document.querySelectorAll("#todoList .todo-row")].find((x) => x.innerText.includes("返事待ち")); return r && r.innerText.includes("なし"); }, null, { timeout: WAIT });
+    });
+    await check(role, S, "案件詳細: 「返事を待つ」にチェックして記録すると、印つきで残り、古い返事待ちは閉じる（同じ案件に印は1つ）", async () => {
+      await page.goto(`${BASE}/case-detail.html?id=${CASES.A.id}&emu=1`);
+      await page.locator("#activityType").waitFor({ timeout: WAIT });
+      await page.selectOption("#activityType", "email_out");
+      await page.fill("#activityBody", "UIテスト: 返事を待つ記録");
+      await page.check("#activityAwaitReply");
+      await page.getByRole("button", { name: "対応記録を追加" }).click({ timeout: WAIT });
+      await page.waitForFunction(() => document.getElementById("timelineEl").innerText.includes("UIテスト: 返事を待つ記録"), null, { timeout: WAIT });
+      await page.waitForFunction(() => document.querySelectorAll('#timelineEl [data-reply-badge="waiting"]').length === 1, null, { timeout: WAIT }); // 同じ案件の古い返事待ち（w3）は閉じたので、待ちは新しい1件だけ
+      const mine = (await readActivities()).find((a) => a.body.includes("UIテスト: 返事を待つ記録"));
+      assert(mine && mine.awaitReply && mine.replyState === "waiting" && mine.type === "email_out", `書かれた記録: ${JSON.stringify(mine)}`);
+      const w3 = (await readActivities()).find((a) => a.id === REPLYW.w3);
+      assert(w3 && w3.replyState === "closed" && w3.closedReason === "superseded" && w3.supersededBy === mine.id, `古い印が閉じていない: ${JSON.stringify(w3)}`);
+      assert((await readActivities()).find((a) => a.id === REPLYW.n1)?.replyState !== "closed", "印のない記録まで閉じた");
+      await page.waitForFunction(() => !document.getElementById("activityAwaitReply").checked, null, { timeout: WAIT }).catch(() => { throw new Error("記録のあとチェックが残っている"); });
+      // チェックなしの記録には印が付かない
+      await page.fill("#activityBody", "UIテスト: 待たない記録");
+      await page.getByRole("button", { name: "対応記録を追加" }).click({ timeout: WAIT });
+      await page.waitForFunction(() => document.getElementById("timelineEl").innerText.includes("UIテスト: 待たない記録"), null, { timeout: WAIT });
+      const plain = (await readActivities()).find((a) => a.body.includes("UIテスト: 待たない記録"));
+      assert(plain && !plain.awaitReply && plain.replyState === "", `印なしの記録: ${JSON.stringify(plain)}`);
+    });
+    await check(role, S, "案件が見つからない記録: 一覧に出るがボタンは出ず、「案件が見つかりません」と出る", async () => {
+      await putMissingCaseReply();
+      await page.goto(`${BASE}/exchanges.html?emu=1&assignee=all&waiting=1`);
+      const row = page.locator(`tr[data-act-id="${MISSING_CASE_ACT}"]`);
+      await row.waitFor({ timeout: WAIT });
+      assert((await row.locator("[data-reply-act]").count()) === 0, "ボタンが出ている");
+      assert((await row.innerText()).includes("案件が見つかりません"), "「案件が見つかりません」が出ていない");
+    });
+    await check(role, S, "まとめ見積もりの返事待ち: 一覧は1行（法人名・まとめ2事業所）。「返事があった」で事業所を選ぶと、まとめの2件が一度に外れ、返事の記録は選んだ事業所に1件だけ入る", async () => {
+      await putGroupReplyMarks("ui-grp-x", { a: "ui-act-gx-a", b: "ui-act-gx-b" });
+      await page.goto(`${BASE}/exchanges.html?emu=1&assignee=all&waiting=1`);
+      const row = page.locator('tr[data-group-id="ui-grp-x"]');
+      await row.waitFor({ timeout: WAIT });
+      assert((await row.count()) === 1, "まとめが1行になっていない");
+      assert((await row.innerText()).includes("まとめ 2事業所"), `行: ${(await row.innerText()).replace(/\s+/g, " ").slice(0, 80)}`);
+      assert((await page.locator("tr[data-act-id=ui-act-gx-b], tr[data-act-id=ui-act-gx-a]").count()) === 1, "まとめの記録が畳まれていない");
+      await row.locator('[data-reply-act="replied"]').click({ timeout: WAIT });
+      await page.locator("#replyModal.open").waitFor({ timeout: WAIT });
+      assert((await page.locator("#replyGroupNote").innerText()).includes("同じまとめの2事業所の返事待ちも外れます"), "まとめの注記が出ていない");
+      assert((await page.locator("#replyCase option").count()) === 2, "事業所の選択肢が2つでない");
+      await page.selectOption("#replyCase", CASES.B.id);
+      await page.fill("#replyNote", "UIテスト: まとめの返事");
+      await page.click("#replyOk");
+      await page.waitForFunction(() => !document.querySelector('tr[data-group-id="ui-grp-x"][data-reply-status="waiting"]'), null, { timeout: WAIT });
+      const all = await readActivities();
+      assert(all.find((a) => a.id === "ui-act-gx-a")?.replyState === "replied" && all.find((a) => a.id === "ui-act-gx-b")?.replyState === "replied", "まとめの2件が両方 replied でない");
+      const reps = all.filter((a) => a.body.includes("UIテスト: まとめの返事"));
+      assert(reps.length === 1 && reps[0].caseId === CASES.B.id && reps[0].body.includes("まとめ（2事業所）の返事"), `返事の記録: ${JSON.stringify(reps)}`);
+    });
+    await check(role, S, "案件詳細: まとめの印の「対応不要にする」は、同じまとめの事業所の分も外し、確認の文に事業所数が出る", async () => {
+      await putGroupReplyMarks("ui-grp-y", { a: "ui-act-gy-a", b: "ui-act-gy-b" });
+      const n = dialogs.length;
+      await page.goto(`${BASE}/case-detail.html?id=${CASES.A.id}&emu=1`);
+      const btn = page.locator('#timelineEl [data-act-id="ui-act-gy-a"] [data-reply-act="closed"]');
+      await btn.waitFor({ timeout: WAIT });
+      await btn.click({ timeout: WAIT });
+      await page.waitForFunction(() => !document.querySelector('#timelineEl [data-act-id="ui-act-gy-a"] [data-reply-act]'), null, { timeout: WAIT });
+      assert(dialogs.slice(n).some((m) => m.includes("同じまとめの2事業所の返事待ちも外れます")), `確認の文: ${dialogs.slice(n).join("/").slice(0, 100)}`);
+      const all = await readActivities();
+      assert(all.find((a) => a.id === "ui-act-gy-a")?.replyState === "closed" && all.find((a) => a.id === "ui-act-gy-b")?.replyState === "closed", "まとめの2件が両方 closed でない");
     });
   }
   if (role === "admin") {

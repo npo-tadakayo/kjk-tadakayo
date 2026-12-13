@@ -19,7 +19,7 @@ import { ACTIVITY_ICONS, ACTIVITY_LABELS, AI_TITLES, escHtml, formatDateTime, to
   officeAddressText, mapsSearchUrl } from "/js/case-detail-util.js";
 import { visitSummary } from "/js/schedule-core.js";
 import { replyMarkForManual, resolveReplyWaitConfig, OUTBOUND_TYPES } from "/js/reply-wait.js"; // 返事待ち（2026-12-13 U10）
-import { replyBadgeHtml, replyActionsHtml, replyViewOf, bindReplyActions } from "/js/reply-wait-ui.js";
+import { replyBadgeHtml, replyActionsHtml, replyViewOf, bindReplyActions, addActivityWithMark } from "/js/reply-wait-ui.js";
 // 事業種別（cases.serviceType）と「コピーして別の事業種別で作る」（2026-11-01）
 import { serviceTypeOptionsHtml, planHintText, isServiceType, isDupExcludedPair } from "/js/service-types.js";
 import { buildCopiedCase, copyActivityTexts } from "/js/case-copy.js";
@@ -1636,7 +1636,7 @@ async function addActivity(userId, userName) {
   const btn = document.getElementById("addActivityBtn");
   btn.disabled = true;
   try {
-    await addDoc(collection(db, "activities"), {
+    await addActivityWithMark(db, {
       caseId,
       type,
       occurredAt: serverTimestamp(),
@@ -1645,8 +1645,8 @@ async function addActivity(userId, userName) {
       subject,
       body,
       attachmentUrls: [],
-      // 「返事を待つ」（メール送信・電話発信のときだけ・既定オフ）。印を付けたときの案件の状態も残す（状態が進んだら返事待ちから外れる）
-      ...replyMarkForManual(type, document.getElementById("activityAwaitReply")?.checked === true, currentCase?.status),
+      // 「返事を待つ」（印を付けたら、同じ案件の古い返事待ちは閉じる）（メール送信・電話発信のときだけ・既定オフ）。印を付けたときの案件の状態も残す（状態が進んだら返事待ちから外れる）
+      ...replyMarkForManual(type, document.getElementById("activityAwaitReply")?.checked === true, currentCase?.status, currentCase?.quoteGroupId || null),
     });
     await updateDoc(doc(db, "cases", caseId), { updatedAt: serverTimestamp() });
     document.getElementById("activitySubject").value = "";
@@ -2535,6 +2535,7 @@ onAuthStateChanged(auth, async (user) => {
     getUser: () => ({ uid: currentUser?.uid || "", name: currentUser?.displayName || currentUser?.email || "" }),
     onDone: (kind) => showToast(kind === "replied" ? "返事を記録して、返事待ちから外しました" : "対応不要にしました"),
     onError: (m) => alert(m),
+    pickCase: false, // まとめの返事も、いま開いている案件に記録する
   });
   // 記録を追加する種別が、こちらから連絡するもの（メール送信・電話発信）のときだけ「返事を待つ」を出す
   const typeSel = document.getElementById("activityType");

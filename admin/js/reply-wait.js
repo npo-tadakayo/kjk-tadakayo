@@ -6,6 +6,8 @@
 //   replyState: "waiting" | "replied" | "closed"   待っている／返事があった／対応不要にした
 //   caseStatusAtMark: 印を付けたときの案件の状態（数）。案件の状態がこれより進んだら、返事待ちではなくなる（読むときに判定。書き換えない）
 //   repliedAt / repliedBy / replyActivityId  返事があった・対応不要にした日時と人（返事があったときは、新しい対応記録の ID も）
+//   quoteGroupId: 印を付けたときの案件が「まとめ見積もり」に入っていれば、そのまとめの ID（まとめの返事待ちは1件に畳んで数える・一度に外す）
+//   closedReason: "superseded" / supersededBy  同じ案件に新しい返事待ちの印を付けたので、古い印を閉じた（1案件に生きている印は1つ）
 //
 // 純粋関数だけ（DOM・Firestore に触れない・import なし）。正本はこのファイル。functions/reply-wait.mjs はバイト単位で同じコピー
 // （functions は CommonJS で ESM を require できないため。scripts/check-shared-sync.sh が一致を見張る）。
@@ -39,11 +41,11 @@ export const REPLY_CHOICES = Object.freeze([
 ]);
 
 // ===== どの送信に印を付けるか（functions/index.js の gmail_sent を書く場所と1対1）=====
-// 見積書・見積もりの案内を事業所へ送ったものは、事業所のお返事（申し込み・ご相談）を待つので自動で印を付ける。
+// スタッフが見積書・見積もりの案内を事業所へ送ったものは、事業所のお返事（申し込み・ご相談）を待つので自動で印を付ける。
 // 受注確定の確認・手で書く自由なメール・通知などは、返事を求めていないので付けない（手入力の記録は「返事を待つ」のチェックで決める）。
 export const SEND_KINDS = Object.freeze({
-  quote_web: true,          // 公開の見積もりページ → sendQuotePdf（1件）
-  quote_web_group: true,    // 公開の見積もりページ → sendQuotePdf（まとめて1通）
+  quote_web: false,         // 公開の見積もりページ → sendQuotePdf（1件）。自動で届くメールなので付けない（2026-12-13 次田さん決定）
+  quote_web_group: false,   // 公開の見積もりページ → sendQuotePdf（まとめて1通）。同上
   quote_staff_notice: true, // 職員 staffCreateQuote の「内容のご案内」メール
   quote_staff_pdf: true,    // 職員 saveQuotePdf（PDF保存と同時に送る）
   quote_staff_resend: true, // 職員 resendQuoteMail（再送）
@@ -102,24 +104,30 @@ export function resolveReplyWaitConfig(settings) {
 
 // ===== 印を付ける =====
 /** 印を付けるときに対応記録へ書く項目。caseStatus は案件のいまの状態（読めなければ null＝「状態が進んだ」では外れない） */
-export function replyMarkFields(caseStatus) {
+export function replyMarkFields(caseStatus, quoteGroupId = null) {
   const n = Number(caseStatus);
-  return { awaitReply: true, replyState: REPLY_STATE.WAITING, caseStatusAtMark: Number.isFinite(n) && caseStatus !== null && caseStatus !== "" ? n : null };
+  const f = { awaitReply: true, replyState: REPLY_STATE.WAITING, caseStatusAtMark: Number.isFinite(n) && caseStatus !== null && caseStatus !== "" ? n : null };
+  if (typeof quoteGroupId === "string" && quoteGroupId) f.quoteGroupId = quoteGroupId; // まとめに入っている案件だけ（入っていなければ項目を作らない）
+  return f;
 }
 /** 送信の種類ごとに、付ける項目（付けない種類は空のオブジェクト） */
-export function replyMarkForSend(kind, caseStatus) {
-  return isReplyMarkedSend(kind) ? replyMarkFields(caseStatus) : {};
+export function replyMarkForSend(kind, caseStatus, quoteGroupId = null) {
+  return isReplyMarkedSend(kind) ? replyMarkFields(caseStatus, quoteGroupId) : {};
 }
 /** 手入力の記録（種類・チェック）→ 付ける項目。返事を待てるのはこちらから連絡した種類だけ */
-export function replyMarkForManual(type, checked, caseStatus) {
-  return checked === true && OUTBOUND_TYPES.includes(type) ? replyMarkFields(caseStatus) : {};
+export function replyMarkForManual(type, checked, caseStatus, quoteGroupId = null) {
+  return checked === true && OUTBOUND_TYPES.includes(type) ? replyMarkFields(caseStatus, quoteGroupId) : {};
 }
 
 // ===== 判定 =====
 /** 印が付いているか（待っている・返事があった・対応不要のどれでも） */
 export function isMarked(activity) { return !!activity && activity.awaitReply === true; }
 
-/** 案件の状態が、印を付けたときより進んだか（失注・対象外になったときも、もう待たない）。案件が無い・印の状態が無いときは false */
+/**
+ * 案件の状態が、印を付けたときより進んだか（失注・対象外になったときも、もう待たない）。案件が無い・印の状態が無いときは false
+ * 失注（4）→戻し: 印を付けたあと失注になり、また戻した場合は「失注」でなくなるので、印を付けたときの状態より進んでいない限り、返事待ちに戻って見える。
+ * （失注の間は外れて見え、書き換えはしないため。戻して再び待つのが自然なので、この挙動のままにする）
+ */
 export function statusAdvanced(activity, kase) {
   if (!activity || !kase) return false;
   if (kase.archived === true) return true;
@@ -158,18 +166,71 @@ export function replyStatusOf(activity, kase) {
   return statusAdvanced(activity, kase) ? "advanced" : "waiting";
 }
 
+/** 数える単位のキー: まとめに入っていた印は「まとめ」で1つ、そうでなければ案件で1つ */
+export function unitKeyOf(activity) {
+  return activity && activity.quoteGroupId ? `g:${activity.quoteGroupId}` : `c:${activity && activity.caseId}`;
+}
+/** 条件に合う記録の「単位のキー」の集合（まとめ1つ・案件1つで数える） */
+export function dueUnitKeys(activities, casesById, now, cfg, opts = {}) {
+  const match = typeof opts.match === "function" ? opts.match : () => true;
+  const keys = new Set();
+  for (const a of activities || []) {
+    const k = casesById && casesById[a.caseId];
+    if (k && match(k) && isDue(a, k, now, cfg)) keys.add(unitKeyOf(a));
+  }
+  return keys;
+}
+/** 案件ごとに1件で数える（同じ案件の印が複数残っていても1つ）。条件に合う記録の案件 ID の一覧 */
+export function dueCaseIds(activities, casesById, now, cfg, opts = {}) {
+  const match = typeof opts.match === "function" ? opts.match : () => true;
+  const ids = new Set();
+  for (const a of activities || []) {
+    const k = casesById && casesById[a.caseId];
+    if (k && match(k) && isDue(a, k, now, cfg)) ids.add(a.caseId);
+  }
+  return ids;
+}
+
 /**
- * ホームの件数。activities … 印が waiting の対応記録／casesById … { caseId: 案件 }／opts.match … 案件を受け取り「この担当の分か」を返す関数（無ければ全員）
+ * 一覧の行を畳む。list … 表に出す対応記録（新しい順）。待ちの印でまとめ（quoteGroupId）が付いたものは、同じまとめで1行にする。
+ * 戻り値: [{ act, members, groupId, caseCount, days }]。act は代表（いちばん古い記録）、members は畳んだ記録すべて、
+ * caseCount はまとめの返事待ちがある案件の数（totals が渡されれば、表に出ていないものも含めた数）、days はいちばん古い記録の日数。まとめでない行は members が自分だけ・groupId は null
+ */
+export function collapseGroups(list, casesById, now = new Date(), totals = null) {
+  const out = [];
+  const byGroup = new Map();
+  for (const a of list || []) {
+    const waiting = replyStatusOf(a, casesById && casesById[a.caseId]) === "waiting";
+    if (!waiting || !a.quoteGroupId) { out.push({ act: a, members: [a], groupId: null, caseCount: 1, days: daysWaiting(a, now) }); continue; }
+    let g = byGroup.get(a.quoteGroupId);
+    if (!g) { g = { act: a, members: [], groupId: a.quoteGroupId, caseCount: 0, days: null }; byGroup.set(a.quoteGroupId, g); out.push(g); }
+    g.members.push(a);
+    if (toMs(a.occurredAt) < toMs(g.act.occurredAt)) g.act = a; // 代表はいちばん古い記録
+  }
+  for (const g of byGroup.values()) {
+    const src = totals && totals.get ? totals.get(g.groupId) : null;
+    g.caseCount = src ? src.size : new Set(g.members.map((m) => m.caseId)).size;
+    g.days = daysWaiting(g.act, now);
+  }
+  return out;
+}
+/** まとめごとの「返事待ちのある案件」の集合（collapseGroups の totals）。waitingActs は待ちの記録すべて */
+export function groupCaseSets(waitingActs) {
+  const m = new Map();
+  for (const a of waitingActs || []) {
+    if (!a.quoteGroupId) continue;
+    if (!m.has(a.quoteGroupId)) m.set(a.quoteGroupId, new Set());
+    m.get(a.quoteGroupId).add(a.caseId);
+  }
+  return m;
+}
+
+/**
+ * ホームの件数（案件ごとに1件・まとめ見積もりの返事待ちは「まとめ」で1件）。activities … 印が waiting の対応記録／casesById … { caseId: 案件 }／opts.match … 案件を受け取り「この担当の分か」を返す関数（無ければ全員）
  * 案件が無い（消えた）記録は数えない
  */
 export function countDue(activities, casesById, now, cfg, opts = {}) {
-  const match = typeof opts.match === "function" ? opts.match : () => true;
-  let n = 0;
-  for (const a of activities || []) {
-    const k = casesById && casesById[a.caseId];
-    if (k && match(k) && isDue(a, k, now, cfg)) n++;
-  }
-  return n;
+  return dueUnitKeys(activities, casesById, now, cfg, opts).size;
 }
 
 // ===== 書くもの =====
@@ -177,22 +238,28 @@ export function countDue(activities, casesById, now, cfg, opts = {}) {
 export function repliedPatch({ by, ts, replyActivityId = null }) {
   return { replyState: REPLY_STATE.REPLIED, repliedAt: ts, repliedBy: by || "", replyActivityId };
 }
+/** 同じ案件に新しい印を付けたので、古い「返事待ち」を閉じる。byActivityId は新しい対応記録の ID。ts は serverTimestamp() など */
+export function supersededPatch({ ts, byActivityId = null }) {
+  return { replyState: REPLY_STATE.CLOSED, closedReason: "superseded", supersededBy: byActivityId, repliedAt: ts, repliedBy: "system" };
+}
 /** 「対応不要にする」: 印の更新（間違って付けた・もう待たないとき） */
 export function closedPatch({ by, ts }) {
   return { replyState: REPLY_STATE.CLOSED, repliedAt: ts, repliedBy: by || "" };
 }
+/** まとめの返事で、対応記録の本文の先頭に入れる一言 */
+export const groupReplyNote = (n) => `まとめ（${n}事業所）の返事`;
 /**
  * 「返事があった」で足す対応記録。choice は REPLY_CHOICES の type（知らない値は email_in）。note は任意のメモ。
  * source … 元の対応記録（件名を添える）
  */
-export function buildReplyActivity({ caseId, choice, note = "", userId, userName, ts, source = null }) {
+export function buildReplyActivity({ caseId, choice, note = "", userId, userName, ts, source = null, groupCount = 1 }) {
   const type = REPLY_CHOICES.some((c) => c.type === choice) ? choice : REPLY_CHOICES[0].type;
   const label = (REPLY_CHOICES.find((c) => c.type === type) || REPLY_CHOICES[0]).label;
   const origin = source && source.subject ? `「${String(source.subject).replace(/^メール送信:\s*/, "")}」への返事` : "返事";
   return {
     caseId, type, occurredAt: ts, userId: userId || null, userName: userName || "",
     subject: `${label}: ${origin}`,
-    body: String(note || "").trim(),
+    body: [groupCount > 1 ? groupReplyNote(groupCount) : "", String(note || "").trim()].filter(Boolean).join("\n"),
     attachmentUrls: [],
     replyToActivityId: source && source.id ? source.id : null,
   };

@@ -3,9 +3,11 @@
 //
 //   A. 見積書・見積もりの案内を事業所へ送る道は、対応記録（gmail_sent）に awaitReply: true・replyState: "waiting"・caseStatusAtMark（案件のそのときの状態）を書く
 //        staffCreateQuote（内容のご案内）・saveQuotePdf・resendQuoteMail・reviseQuote・setQuoteDiscount・staffSendQuoteGroupMail（まとめて事業所へ送付）
-//        公開の見積もりページの sendQuotePdf（1件・まとめて1通）
+//        （公開の見積もりページの sendQuotePdf は付けない＝A4）
 //   B. 返事を求めない送信（受注確定の確認メール staffAcceptQuote・自由なメール sendCaseEmail）には印を付けない
 //   C. メールを送らない呼び出し（sendMail:false）は対応記録を書かない（印も無い）
+//   D. 1案件に生きている印は1つ: 同じ案件に2回目を送ると、1回目の印は closed（closedReason: "superseded"・supersededBy は新しい記録）になる。
+//      まとめて送付は案件ごとに古い印を閉じる。手入力の「返事を待つ」の道（画面の部品）は scripts/ui の画面テストで確かめる
 //
 // 実行: firebase emulators:exec --only firestore,storage --project demo-reply-mark-test "node scripts/test-reply-mark-emu.mjs"
 //   （bash scripts/test-all.sh の2段目でも動く）
@@ -131,6 +133,9 @@ const ADMIN = "admin@tadakayo.jp";
 const actsOf = async (caseId) => (await db.collection("activities").where("caseId", "==", caseId).get()).docs.map((d) => ({ _id: d.id, ...d.data() }));
 const sent = async (caseId) => (await actsOf(caseId)).filter((a) => a.type === "gmail_sent");
 const marked = (a, st) => a && a.awaitReply === true && a.replyState === "waiting" && a.caseStatusAtMark === st;
+// 印は付いた（awaitReply・状態）。古い印は新しい送信で閉じられていてもよい（閉じた印は superseded）
+const wasMarked = (a, st) => a && a.awaitReply === true && a.caseStatusAtMark === st && (a.replyState === "waiting" || (a.replyState === "closed" && a.closedReason === "superseded"));
+const waitingOf = (list) => list.filter((a) => a.awaitReply === true && a.replyState === "waiting");
 const unmarked = (a) => a && !("awaitReply" in a) && !("replyState" in a) && !("caseStatusAtMark" in a);
 const PRICE = { plan: "houmon", btQty: 2, usbQty: 0, btExtra: 0, usbExtra: 0 };
 
@@ -157,12 +162,12 @@ let qR1;
   // saveQuotePdf（PDF保存と同時に送る）
   const b = await callAs(STAFF, "saveQuotePdf", { quoteId: qR1, pdfBase64: PDF64 });
   const g2 = await sent("R1");
-  check("saveQuotePdf: 送れて、2件目の gmail_sent に印", b.ok && b.r.mailed === true && g2.length === 2 && g2.filter((x) => marked(x, caseSt)).length === 2, JSON.stringify(b).slice(0, 200));
+  check("saveQuotePdf: 送れて、2件目の gmail_sent に印", b.ok && b.r.mailed === true && g2.length === 2 && g2.every((x) => wasMarked(x, caseSt)) && waitingOf(g2).length === 1, JSON.stringify(b).slice(0, 200));
 
   // resendQuoteMail
   const c = await callAs(STAFF, "resendQuoteMail", { quoteId: qR1 });
   const g3 = await sent("R1");
-  check("resendQuoteMail: 3件目に印", c.ok && g3.length === 3 && g3.every((x) => marked(x, caseSt)), JSON.stringify(c).slice(0, 200));
+  check("resendQuoteMail: 3件目に印", c.ok && g3.length === 3 && g3.every((x) => wasMarked(x, caseSt)) && waitingOf(g3).length === 1, JSON.stringify(c).slice(0, 200));
 
   // dryRun は何も書かない
   const dr = await callAs(STAFF, "resendQuoteMail", { quoteId: qR1, dryRun: true });
@@ -171,13 +176,13 @@ let qR1;
   // reviseQuote（変更後のお知らせ）
   const d = await callAs(STAFF, "reviseQuote", { quoteId: qR1, ...PRICE, btQty: 3, reason: "台数の変更", sendMail: true });
   const g4 = await sent("R1");
-  check("reviseQuote（sendMail）: 「変更後」の記録に印", d.ok && g4.length === 4 && g4.filter((x) => /変更後/.test(x.subject)).every((x) => marked(x, caseSt)) && g4.filter((x) => /変更後/.test(x.subject)).length === 1, JSON.stringify(d).slice(0, 200));
+  check("reviseQuote（sendMail）: 「変更後」の記録に印", d.ok && g4.length === 4 && waitingOf(g4).length === 1 && g4.filter((x) => /変更後/.test(x.subject)).every((x) => marked(x, caseSt)) && g4.filter((x) => /変更後/.test(x.subject)).length === 1, JSON.stringify(d).slice(0, 200));
 
   // setQuoteDiscount（管理者・メールあり）
   const latest = d.r && d.r.quoteId;
   const e = await callAs(ADMIN, "setQuoteDiscount", { quoteId: latest, amount: 1000, reason: "PM判断", sendMail: true });
   const g5 = await sent("R1");
-  check("setQuoteDiscount（sendMail）: 「変更後」の記録がもう1件・印あり", e.ok && g5.filter((x) => /変更後/.test(x.subject)).length === 2 && g5.every((x) => marked(x, caseSt)), JSON.stringify(e).slice(0, 200));
+  check("setQuoteDiscount（sendMail）: 「変更後」の記録がもう1件・印あり", e.ok && g5.filter((x) => /変更後/.test(x.subject)).length === 2 && g5.every((x) => wasMarked(x, caseSt)) && waitingOf(g5).length === 1 && /変更後/.test(waitingOf(g5)[0].subject), JSON.stringify(e).slice(0, 200));
 }
 
 // ---------- 状態を覚える ----------
@@ -208,11 +213,11 @@ const FUTURE = TS.fromMillis(Date.now() + 20 * 86400000);
     pdfs: [0, 1].map((i) => ({ quoteId: `${g}q${i}`, pdfBase64: PDF64 })), groupPdfBase64: PDF64 });
   check("staffSendQuoteGroupMail が通る", r.ok && r.r.ok, JSON.stringify(r).slice(0, 200));
   const a0 = await sent("zc0"), a1 = await sent("zc1");
-  check("事業所ごとの対応記録（各1件）に印", a0.length === 1 && a1.length === 1 && marked(a0[0], 2) && marked(a1[0], 2), JSON.stringify([a0, a1]).slice(0, 300));
+  check("事業所ごとの対応記録（各1件）に印・まとめの ID（quoteGroupId）も残る", a0.length === 1 && a1.length === 1 && marked(a0[0], 2) && marked(a1[0], 2) && a0[0].quoteGroupId === "z" && a1[0].quoteGroupId === "z", JSON.stringify([a0, a1]).slice(0, 300));
 }
 
 // ---------- 公開の見積もりページ ----------
-section("A4. 公開の見積もりページの sendQuotePdf（1件・まとめて1通）");
+section("A4. 公開の見積もりページの sendQuotePdf（1件・まとめて1通）は印を付けない");
 {
   const wq = (caseId, o = {}) => ({
     caseId, caseNumber: 500, estNo: `EST-RM-${caseId}`, version: 1, status: "issued", plan: "houmon", planLabel: "訪問系",
@@ -228,10 +233,10 @@ section("A4. 公開の見積もりページの sendQuotePdf（1件・まとめ�
   ]);
   const r1 = await http("sendQuotePdf", { quoteId: "W1", quoteToken: "tok-W1", pdfBase64: PDF64 });
   const w1 = await sent("W1");
-  check("1件: 200・mailed・印（状態1）", r1.status === 200 && r1.body.mailed === true && w1.length === 1 && marked(w1[0], 1), JSON.stringify([r1.body, w1[0]]).slice(0, 300));
+  check("1件: 200・mailed・記録はあるが印は無い", r1.status === 200 && r1.body.mailed === true && w1.length === 1 && unmarked(w1[0]), JSON.stringify([r1.body, w1[0]]).slice(0, 300));
   const r2 = await http("sendQuotePdf", { pdfs: [{ quoteId: "W2", quoteToken: "tok-W2", pdfBase64: PDF64 }, { quoteId: "W3", quoteToken: "tok-W3", pdfBase64: PDF64 }] });
   const w2 = await sent("W2"), w3 = await sent("W3");
-  check("まとめて1通: 事業所ごとに印（状態2）", r2.status === 200 && r2.body.mailed === true && marked(w2[0], 2) && marked(w3[0], 2), JSON.stringify([r2.body, w2[0]]).slice(0, 300));
+  check("まとめて1通: 事業所ごとに記録はあるが印は無い", r2.status === 200 && r2.body.mailed === true && w2.length === 1 && w3.length === 1 && unmarked(w2[0]) && unmarked(w3[0]), JSON.stringify([r2.body, w2[0]]).slice(0, 300));
   const r3 = await http("sendQuotePdf", { quoteId: "W1", quoteToken: "tok-W1", pdfBase64: PDF64, mail: false });
   check("mail:false（保存だけ）は記録を足さない", r3.status === 200 && (await sent("W1")).length === 1);
 }
@@ -247,6 +252,39 @@ section("B. 返事を求めない送信には印を付けない");
   const f = await callAs(STAFF, "sendCaseEmail", { to: "free@example.test", subject: "ご連絡", body: "本文", caseId: "R4" });
   const g4 = await sent("R4");
   check("sendCaseEmail（自由なメール）: 記録はあるが印は無い（返事を待つかは手入力の記録で決める）", f.ok && f.r.sent === true && g4.length === 1 && unmarked(g4[0]), JSON.stringify([f, g4[0]]).slice(0, 300));
+}
+
+// ---------- D ----------
+section("D. 1案件に生きている印は1つ（新しい送信で、古い返事待ちは superseded で閉じる）");
+{
+  // R1（上で5回送った）: 待ちは最新の1件だけ・残りは closed/superseded で、supersededBy は新しい記録のどれか
+  const g = await sent("R1");
+  const w = waitingOf(g), closed = g.filter((x) => x.replyState === "closed");
+  check("R1: 待ちは1件・残り4件は closed（superseded）で、supersededBy が実在の記録", w.length === 1 && closed.length === g.length - 1 && closed.every((x) => x.closedReason === "superseded" && g.some((y) => y._id === x.supersededBy) && x.repliedAt), JSON.stringify(g.map((x) => [x.replyState, x.closedReason])));
+  check("まとめに入っていない案件の印には quoteGroupId が無い", g.every((x) => !("quoteGroupId" in x)));
+  check("R1: 最新の送信（時刻が最後）が待ち", g.every((x) => x._id === w[0]._id || x.occurredAt.toMillis() <= w[0].occurredAt.toMillis()));
+
+  // 別の案件の印は閉じない（R2 は1件のまま待ち）
+  const r2 = await sent("R2");
+  check("別の案件の待ちは閉じない", r2.length === 1 && marked(r2[0], 3));
+
+  // 2回目（R2 にもう1通）
+  const again = await callAs(STAFF, "staffCreateQuote", { caseId: "R2", ...PRICE, sendMail: true });
+  const r2b = await sent("R2");
+  const wn = waitingOf(r2b), cl = r2b.filter((x) => x.replyState === "closed");
+  check("R2: 2通目を送ると、1通目は closed/superseded・待ちは2通目だけ", again.ok && r2b.length === 2 && wn.length === 1 && cl.length === 1 && cl[0].closedReason === "superseded" && cl[0].supersededBy === wn[0]._id, JSON.stringify(r2b.map((x) => [x.replyState, x.closedReason, x.supersededBy])));
+  // 印のない送信（受注確定の確認など）は、待ちを閉じない
+  const noMark = await callAs(STAFF, "sendCaseEmail", { to: "free@example.test", subject: "ご連絡", body: "本文", caseId: "R2" });
+  const r2c = await sent("R2");
+  check("印を付けない送信（自由なメール）は、待ちを閉じない", noMark.ok && r2c.length === 3 && waitingOf(r2c).length === 1);
+  // 練習の対象外: 付けない種類の記録を足しても、待ちの数は変わらない
+  // まとめて送付（A3）の2事業所へ、もう1回まとめて送る → 事業所ごとに1回目が閉じる
+  const rr = await callAs(STAFF, "staffSendQuoteGroupMail", { groupId: "z", to: "zoffice0@example.test", part: 1, parts: 1,
+    pdfs: [0, 1].map((i) => ({ quoteId: `zq${i}`, pdfBase64: PDF64 })), groupPdfBase64: PDF64 });
+  const z0 = await sent("zc0"), z1 = await sent("zc1");
+  check("まとめて送付をもう1回: 事業所ごとに、1回目は closed/superseded・待ちは1件ずつ", rr.ok && z0.length === 2 && z1.length === 2
+    && waitingOf(z0).length === 1 && waitingOf(z1).length === 1
+    && z0.every((x) => x.quoteGroupId === "z") && z0.filter((x) => x.closedReason === "superseded").length === 1 && z1.filter((x) => x.closedReason === "superseded").length === 1, JSON.stringify([rr, z0.map((x) => x.replyState), z1.map((x) => x.replyState)]).slice(0, 300));
 }
 
 console.log(results.join("\n"));

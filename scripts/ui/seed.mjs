@@ -457,7 +457,28 @@ export async function readActivities() {
     id: d.name.split("/").pop(), type: d.fields?.type?.stringValue || "", replyState: d.fields?.replyState?.stringValue || "",
     awaitReply: d.fields?.awaitReply?.booleanValue === true, replyToActivityId: d.fields?.replyToActivityId?.stringValue || "",
     body: d.fields?.body?.stringValue || "", subject: d.fields?.subject?.stringValue || "", caseId: d.fields?.caseId?.stringValue || "",
+    closedReason: d.fields?.closedReason?.stringValue || "", quoteGroupId: d.fields?.quoteGroupId?.stringValue || "", supersededBy: d.fields?.supersededBy?.stringValue || "",
   }));
+}
+/** まとめ見積もりの返事待ち（同じ quoteGroupId の印が案件 A・B に1件ずつ・6日前）を足す。まとめの1行表示と、一度に外す確認用。ids は { a, b }（記録の ID）。deleteReplyWaitData でまとめて消える */
+export async function putGroupReplyMarks(gid, ids) {
+  assertLocal();
+  const ago = new Date(Date.now() - 6 * 86400000);
+  for (const [id, c, st] of [[ids.a, CASES.A, 3], [ids.b, CASES.B, 7]]) {
+    await req("PATCH", `${DOCS()}/activities/${id}`, { fields: fields({
+      caseId: c.id, type: "gmail_sent", subject: `まとめの見積書メール（UI確認 ${id}）`, body: "", occurredAt: ago,
+      userId: USERS.staff.email, userName: USERS.staff.name, attachmentUrls: [], awaitReply: true, replyState: "waiting", caseStatusAtMark: st, quoteGroupId: gid,
+    }) });
+  }
+}
+/** 案件が無い（消えた）案件に付いた返事待ちの記録を1件足す（やりとりの画面で、ボタンを出さないことの確認用。deleteReplyWaitData でまとめて消える） */
+export const MISSING_CASE_ACT = "ui-act-miss";
+export async function putMissingCaseReply() {
+  assertLocal();
+  await req("PATCH", `${DOCS()}/activities/${MISSING_CASE_ACT}`, { fields: fields({
+    caseId: "ui-case-gone", type: "gmail_sent", subject: "案件が消えた記録（UI確認）", body: "", occurredAt: new Date(Date.now() - 6 * 86400000),
+    userId: USERS.staff.email, userName: USERS.staff.name, attachmentUrls: [], awaitReply: true, replyState: "waiting", caseStatusAtMark: 3,
+  }) });
 }
 /** 対応記録を全部消す・設定（appConfig/settings）も消す（種に対応記録・settings は無いので、元の状態に戻る） */
 export async function deleteReplyWaitData() {

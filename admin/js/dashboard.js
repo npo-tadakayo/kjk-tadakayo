@@ -41,6 +41,7 @@ let caseOwners = {};    // caseId → 担当。出荷の担当照合用なので
 let caseById = {};      // caseId → 案件（対象外も含む）。返事待ちの判定（案件の状態が進んだか・対象外か）に使う
 let replyWaiting = null; // 返事待ちの印が付いた対応記録（印が waiting のもの）。null=読み込み中
 let replyWaitingError = false;
+const REPLY_READ_LIMIT = 500; // 返事待ちの印を読む上限（新しい順）。当たったら注記を出す
 
 // 「担当：自分の分」のとき、案件は担当営業が自分のもの、出荷は元の案件の担当営業が自分のものだけを数える。
 // 「新しく届いた問い合わせ」「担当営業が決まっていない案件」はまだ誰の担当でもないので、常に全員分を数える。
@@ -59,7 +60,7 @@ function countRow(data, error, fn) {
   return { state: "ok", count: data.filter(fn).length };
 }
 
-function todoRowHtml({ icon, label, href, state, count, countText, tone }) {
+function todoRowHtml({ icon, label, href, state, count, countText, tone, note }) {
   let right;
   if (state === "loading") right = `<span class="todo-count todo-count-muted">集計中…</span>`;
   else if (state === "error") right = `<span class="todo-count todo-count-error">取得できませんでした</span>`;
@@ -68,7 +69,7 @@ function todoRowHtml({ icon, label, href, state, count, countText, tone }) {
     : `<span class="todo-count todo-count-zero">なし</span>`;
   return `<div class="todo-row">
     <div class="todo-icon"><i class="ti ${icon}" aria-hidden="true"></i></div>
-    <div class="todo-label">${label}</div>
+    <div class="todo-label">${label}${note ? `<div class="todo-hint" data-todo-note>${esc(note)}</div>` : ""}</div>
     ${right}
     <a class="btn btn-secondary todo-open" href="${href}">開く</a>
   </div>`;
@@ -97,10 +98,11 @@ function renderTodo() {
           countText: st.alert > 0 && st.warn > 0 ? `赤${st.alert}件・黄${st.warn}件` : st.alert > 0 ? `赤${st.alert}件` : `黄${st.warn}件` }) };
   // 返事待ち: 印を付けて送ってから設定の日数（既定3日・土日も数える）たったもの。担当は案件の担当（自分の分のときは自分の案件だけ）
   const rcfg = resolveReplyWaitConfig(appSettings);
-  const replyRow = { icon: "ti-mail-question", label: `返事待ち（${rcfg.days}日以上）`, href: "/exchanges.html?waiting=1",
+  const replyRow = { icon: "ti-mail-question", label: `返事待ち（${rcfg.days}日以上）`, href: `/exchanges.html?waiting=1&minDays=${rcfg.days}`, // 一覧も「返事待ち・N日以上」で開く（担当は withMe が同じ範囲にする＝件数が合う）
     ...(replyWaitingError || todoCasesError ? { state: "error" } : !replyWaiting || !todoCases ? { state: "loading" }
       : { state: "ok", tone: "warn",
-          count: countDue(replyWaiting, caseById, new Date(), rcfg, { match: (k) => !mineOnly() || matchAssignee(k.assignedUserId, ASSIGNEE_ME, myEmail) }) }) };
+          count: countDue(replyWaiting, caseById, new Date(), rcfg, { match: (k) => !mineOnly() || matchAssignee(k.assignedUserId, ASSIGNEE_ME, myEmail) }), // 案件ごとに1件
+          ...(replyWaiting.length >= REPLY_READ_LIMIT ? { note: `新しい順に最大${REPLY_READ_LIMIT}件までを数えています` } : {}) }) };
   const rows = [
     { icon: "ti-inbox", label: "新しく届いた問い合わせ", href: "/cases.html?status=1",
       ...countRow(allTodo, todoCasesError, (c) => c.status === 1) },
@@ -374,8 +376,8 @@ onAuthStateChanged(auth, async (user) => {
     renderTodo();
   });
 
-  // 返事待ち（印が waiting の対応記録。最大500件。日数・案件の状態の判定は画面で行う＝reply-wait.js）
-  onSnapshot(query(collection(db, "activities"), where("awaitReply", "==", true), where("replyState", "==", REPLY_STATE.WAITING), limit(500)), (snap) => {
+  // 返事待ち（印が waiting の対応記録。新しい順に最大500件。日数・案件の状態の判定は画面で行う＝reply-wait.js）
+  onSnapshot(query(collection(db, "activities"), where("awaitReply", "==", true), where("replyState", "==", REPLY_STATE.WAITING), orderBy("occurredAt", "desc"), limit(REPLY_READ_LIMIT)), (snap) => {
     replyWaiting = snap.docs.map((d) => ({ _id: d.id, ...d.data() }));
     replyWaitingError = false;
     renderTodo();
