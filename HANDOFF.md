@@ -3,6 +3,15 @@
 > 📁 **2026-09-13 に、9/11 までの完了済みの作業記録を `HANDOFF_ARCHIVE.md` へ移した**（承諾書・㉔セッション・メール送信元・Formspree・見積もり改修の一次/二次・申込モーダルの不具合）。
 > 経緯を追うときはそちらを見る。
 
+## 📝 2026-12-13 画面の改良 第1弾（U1 メニュー・U2 ホーム・U3 承諾書 v1.4）を本番反映
+- **計画**: 画面の改良 U1〜U10（提案書 `docs/CRM改良_迷わない画面_提案_20261211.md` の案A〜L のうち残り）。決定は共有メモ `計画_CRM改良_画面の改良_20261213.md` §6・§7（決定1〜11）、手順書 `手順書_画面の改良_第1弾_20261213.md`。本番は弾ごと（第1弾→第2弾→第3弾→第4弾は使われ方を見て）
+- **中身**: #160 U1 メニューを業務の順の8見出しに（案件を絞る入口は `/cases.html?work=intake|quote|visit|apply`・判定は `admin/js/work-filters.js`）／#161 U2a ホームの担当は最初「自分の分」・「止まっている案件」の行（一覧と同じ `caseStaleLevel`）・担当の名前は `admin/js/assignee-label.js` で users から（選択欄も）・CSV は画面と同じ範囲と並び／#163 U2b 練習生のホームに育成コースの進み具合（`homeCardInfo`）・育成 STEP4 と動画 U1・U2 に「画面が新しくなりました」（`video-catalog.js` の `SCREEN_CHANGE_NOTICE`）／#162 U3 承諾書 v1.4（v1.3 の前文に「伴走支援に関する条項は、伴走支援を申し込んだ場合にだけ適用します。」）
+- **本番反映（12/13 17:4x〜17:49 JST・次田さん「本番に出して」）**: ①Functions 4本 `webhookMitsumori,staffAcceptQuote,acceptQuote,getQuoteForOrder`（承諾書 v1.4）②管理画面 version `a9e17bc888eef4f1`。ルール・公開ページは変更なし。main `63b2dc3`
+- **確かめたこと**: 出す前 普通 85/85・エミュレータ 19/19・画面 206/206・見張り 赤0／本番の配信物8ファイルが正本とハッシュ一致・Functions 4本 ACTIVE・出したあとの ERROR ログ 0件／次田さんの Chrome（見るだけ）でホーム: メニュー8見出し・担当「自分の分」・止まっている案件の行・文字の色 AA 未達 0件（141要素）・外部通信は許可済みのみ、案件一覧 `?work=intake`: 帯とメニューの強調・コンソールのエラー 0件
+- **戻し先**: 管理画面 version `8a9204c8230e2d73`／Functions のリビジョン webhookmitsumori-00032-zes・staffacceptquote-00016-sun・acceptquote-00028-bat・getquotefororder-00003-juh（`gcloud run services update-traffic --to-revisions=…=100`）
+- **既知**: `@tadakayo.jp` 以外のアドレスの練習生は `learningProgress` を読めない（ルール）ので、ホームのカードは常に「これから STEP1」
+- **次**: 第2弾（U4 段階バー＝5つの大きな段階の見出しの下に8区切り・次にやること／U5 その場の解説）。動画 U1・U2 と共有ドライブのマニュアルは第2弾のあとに撮り直し（そのとき `SCREEN_CHANGE_NOTICE` を消す）。職員への連絡（TM・PM）は文面を見せてから
+
 ## 📝 2026-12-13 CRM改良 第3段 3-1〜3-3 を本番反映（PR #156〜#158・main `f3f555e`）
 
 - **決定（12/13 次田さん）**: 3-1 承諾書の理事長名は条文に直書きのまま・交代時は版を上げる（台帳 K-10。署名時に条文の全文が `consentRequests.document` に写し取られるので過去の文面は変わらない）／3-2 代表電話番号は `admin/js/org-contact.js` の `ORG_PHONE` 1つ＋写しを見張る（設定画面にしない＝公開ページが設定を読めないため）／3-3 日付は JST 固定の `admin/js/jst-date.js` 1つ
