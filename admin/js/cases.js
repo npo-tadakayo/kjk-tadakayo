@@ -401,7 +401,7 @@ function intentBadge(c) {
 
 function archivedBadge(c) {
   const label = ARCHIVE_REASONS[c.archivedReason] || "対象外";
-  return ` <span style="font-size:11px;font-weight:600;color:#8a6d3b;background:#FCF3E6;border:1px solid #e6cfa0;border-radius:10px;padding:1px 7px;margin-left:6px">対象外・${escHtml(label)}</span>`;
+  return ` <span style="font-size:11px;font-weight:600;color:#6f5420;background:#FCF3E6;border:1px solid #e6cfa0;border-radius:10px;padding:1px 7px;margin-left:6px">対象外・${escHtml(label)}</span>`;
 }
 
 // 「重複ではない」と確定したペアキーの集合（notDuplicates 購読で更新）

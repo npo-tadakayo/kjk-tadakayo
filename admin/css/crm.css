@@ -14,6 +14,7 @@
   --color-success: #2a7a3b;
   --color-success-soft: #e8f5ec;
   --color-warning: #c87a1f;
+  --color-warning-text: #8a5300; /* 警告色の「文字」用（警告の薄い面の上で 4.5:1 以上）。枠・アイコンは --color-warning のまま */
   --color-warning-soft: #fef3e6;
   --color-danger: #b84a4a;
   --color-danger-soft: #fdf0f0;
@@ -40,7 +41,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-a { color: var(--color-primary); text-decoration: none; }
+a { color: var(--color-primary-dark); text-decoration: none; } /* 文字は濃い赤（白地 5.9:1）。--color-primary は 4.35:1 で足りない */
 a:hover { text-decoration: underline; }
 
 h1, h2, h3 { font-family: 'Noto Serif JP', serif; }
@@ -273,7 +274,7 @@ h1, h2, h3 { font-family: 'Noto Serif JP', serif; }
 }
 
 .deadline-banner.safe { background: var(--color-success-soft); color: var(--color-success); }
-.deadline-banner.warn { background: var(--color-warning-soft); color: var(--color-warning); }
+.deadline-banner.warn { background: var(--color-warning-soft); color: var(--color-warning-text); }
 .deadline-banner.danger { background: var(--color-danger-soft); color: var(--color-danger); }
 
 /* ========== Buttons ========== */
@@ -681,7 +682,7 @@ textarea.form-control { resize: vertical; min-height: 80px; }
 }
 
 .tab:hover { color: var(--color-ink); }
-.tab.active { color: var(--color-primary); border-bottom-color: var(--color-primary); }
+.tab.active { color: var(--color-primary-dark); border-bottom-color: var(--color-primary); }
 
 .tab-content { display: none; }
 .tab-content.active { display: block; }
@@ -925,8 +926,8 @@ select.form-control { cursor: pointer; }
 .alert-chip.danger { background: var(--color-danger-soft); border-color: var(--color-danger); }
 .alert-chip.danger i, .alert-chip.danger .alert-num { color: var(--color-danger); }
 .alert-chip.warn { background: var(--color-warning-soft); border-color: var(--color-warning); }
-.alert-chip.warn i, .alert-chip.warn .alert-num { color: var(--color-warning); }
-.alert-chip.info i, .alert-chip.info .alert-num { color: var(--color-primary); }
+.alert-chip.warn i, .alert-chip.warn .alert-num { color: var(--color-warning-text); }
+.alert-chip.info i, .alert-chip.info .alert-num { color: var(--color-primary-dark); }
 
 /* ========== カンバンボード ========== */
 .kanban-board {
@@ -1010,8 +1011,8 @@ select.form-control { cursor: pointer; }
 
 /* ========== ソート可能テーブル ========== */
 th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
-th.sortable:hover { color: var(--color-primary); }
-th.sortable .sort-ind { font-size: 10px; color: var(--color-primary); }
+th.sortable:hover { color: var(--color-primary-dark); }
+th.sortable .sort-ind { font-size: 10px; color: var(--color-primary-dark); }
 
 /* ========== ダッシュボード ========== */
 .stat-grid {
@@ -1081,7 +1082,7 @@ th.sortable .sort-ind { font-size: 10px; color: var(--color-primary); }
 .mobile-header {
   align-items: center; gap: 10px;
   height: 56px; padding: 0 12px;
-  background: var(--color-primary); color: #fff;
+  background: var(--color-primary-dark); color: #fff;
   position: sticky; top: 0; z-index: 30;
 }
 .mh-burger {

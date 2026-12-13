@@ -124,7 +124,7 @@ function injectStyle() {
   styled = true;
   const st = document.createElement("style");
   st.textContent = `
-    .vp-btn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;border-radius:8px;border:1px solid var(--color-line,#ddd);background:#fff;color:var(--color-primary,#c02828);font-size:13px;font-weight:600;cursor:pointer;margin:6px 0 2px}
+    .vp-btn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px;border-radius:8px;border:1px solid var(--color-line,#ddd);background:#fff;color:var(--color-primary-dark,#c02828);font-size:13px;font-weight:600;cursor:pointer;margin:6px 0 2px}
     .vp-btn:hover{background:#fdf2f2}
     .vp-btn:focus-visible{outline:3px solid #c02828;outline-offset:2px}
     .vp-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px}
@@ -138,7 +138,7 @@ function injectStyle() {
     .vp-loading,.vp-error{color:#fff;font-size:13px;padding:40px 0;text-align:center}
     .vp-error{color:#ffd8d8}
     .vp-foot{display:flex;align-items:center;gap:12px;padding:10px 18px 14px;font-size:12.5px;color:var(--color-ink-muted,#7d715b)}
-    .vp-all{margin-left:auto;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;color:var(--color-primary,#c02828);text-decoration:none;font-weight:600}
+    .vp-all{margin-left:auto;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;color:var(--color-primary-dark,#c02828);text-decoration:none;font-weight:600}
     @media (max-width:1023px){.vp-box{max-height:100vh;border-radius:8px}.vp-body{padding:8px}}
   `;
   document.head.appendChild(st);

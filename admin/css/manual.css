@@ -41,7 +41,7 @@
 .doc.mn ul { padding-left: 1.3em; margin: 6px 0; }
 .doc.mn ul li { margin-bottom: 4px; }
 .chip { display: inline-block; font-size: 11px; font-weight: 600; background: var(--color-primary-soft); color: var(--color-primary-dark); border-radius: 999px; padding: 1px 9px; }
-.chip.new { background: var(--color-primary); color: #fff; }
+.chip.new { background: var(--color-primary-dark); color: #fff; }
 
 /* ---------- 番号つきステップ ---------- */
 .doc.mn .step { position: relative; display: flex; align-items: flex-start; gap: 12px; background: var(--color-bg); border: 1px solid var(--color-line); border-left: 4px solid var(--color-primary); border-radius: var(--radius-md); padding: 10px 14px; margin: 8px 0; font-size: 13.5px; line-height: 1.85; }
@@ -61,7 +61,7 @@
 
 /* ---------- ボタン名・用語 ---------- */
 .doc.mn kbd { display: inline-block; font-family: inherit; font-size: 12px; font-weight: 600; color: var(--color-ink); background: #fff; border: 1px solid #cfc8b8; border-bottom-width: 2px; border-radius: 6px; padding: 0 7px; margin: 0 1px; line-height: 1.7; white-space: nowrap; }
-.doc.mn kbd.pri { background: var(--color-primary); border-color: var(--color-primary-dark); color: #fff; }
+.doc.mn kbd.pri { background: var(--color-primary-dark); border-color: var(--color-primary-dark); color: #fff; }
 .doc.mn code { background: var(--color-bg); border: 1px solid var(--color-line); border-radius: 4px; padding: 0 5px; font-size: 12px; }
 
 /* ---------- スクリーンショット枠（画像が無ければ非表示） ---------- */
@@ -77,7 +77,7 @@
 .mn-news p.lead { font-size: 13px; margin: 0 0 10px; }
 .mn-news ol { list-style: none; counter-reset: nw; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; padding: 0; }
 .mn-news ol li { counter-increment: nw; background: #fff; border: 1px solid var(--color-line); border-radius: var(--radius-md); padding: 6px 10px 6px 38px; position: relative; font-size: 13px; line-height: 1.6; margin: 0; }
-.mn-news ol li::before { content: counter(nw); position: absolute; left: 9px; top: 7px; width: 20px; height: 20px; border-radius: 50%; background: var(--color-primary); color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.mn-news ol li::before { content: counter(nw); position: absolute; left: 9px; top: 7px; width: 20px; height: 20px; border-radius: 50%; background: var(--color-primary-dark); color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .mn-news ol li a { font-weight: 600; }
 .mn-news ol li span { display: block; font-size: 12px; color: var(--color-ink-muted); }
 
@@ -85,7 +85,7 @@
 .doc.mn details.faq { border: 1px solid var(--color-line); border-radius: var(--radius-md); margin: 8px 0; background: #fff; padding: 0; }
 .doc.mn details.faq summary { cursor: pointer; list-style: none; padding: 10px 36px 10px 40px; font-weight: 600; font-size: 13.5px; line-height: 1.6; position: relative; }
 .doc.mn details.faq summary::-webkit-details-marker { display: none; }
-.doc.mn details.faq summary::before { content: "Q"; position: absolute; left: 10px; top: 9px; width: 20px; height: 20px; border-radius: 50%; background: var(--color-primary); color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.doc.mn details.faq summary::before { content: "Q"; position: absolute; left: 10px; top: 9px; width: 20px; height: 20px; border-radius: 50%; background: var(--color-primary-dark); color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .doc.mn details.faq summary::after { content: ""; position: absolute; right: 16px; top: 14px; width: 7px; height: 7px; border-right: 2px solid var(--color-ink-muted); border-bottom: 2px solid var(--color-ink-muted); transform: rotate(45deg); transition: transform .15s; }
 .doc.mn details.faq[open] summary::after { transform: rotate(-135deg); top: 17px; }
 .doc.mn details.faq summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; border-radius: var(--radius-md); }
