@@ -1261,21 +1261,16 @@ async function runRole(browser, roleKey) {
     });
   }
   if (role === "trainee" || role === "viewer") {
-    await check(role, "ほかの画面", "動画: U1・U2 に「画面が新しくなりました」が出る・U3 には出ない", async () => {
+    await check(role, "ほかの画面", "動画: 「画面が新しくなりました」は出ない（U1・U2 は v1.5・U11 は改修のお知らせ）", async () => {
       await page.goto(`${BASE}/videos.html?emu=1&v=U1`);
-      await waitText(page, "#screenNotice", ["画面が新しくなりました", "2026年12月", "止まっている案件"]);
-      await page.goto(`${BASE}/videos.html?emu=1&v=U2`);
-      await waitText(page, "#screenNotice", ["画面が新しくなりました"]);
-      await page.goto(`${BASE}/videos.html?emu=1&v=U3`);
-      await page.waitForFunction(() => document.getElementById("playerTitle")?.textContent.includes("単元3"), null, { timeout: WAIT });
-      assert((await textOf(page, "#screenNotice")).trim() === "", "U3 に出ている");
+      await page.waitForFunction(() => document.getElementById("playerTitle")?.textContent.includes("単元1"), null, { timeout: WAIT });
+      assert(!(await textOf(page, "body")).includes("画面が新しくなりました"), "お知らせが出ている");
+      assert((await page.locator("#screenNotice").count()) === 0, "入れ物が残っている");
     });
-    await check(role, "ほかの画面", "育成コース: STEP4 にだけ「画面が新しくなりました」が出る", async () => {
+    await check(role, "ほかの画面", "育成コース: STEP4 に「画面が新しくなりました」は出ない", async () => {
       await page.goto(`${BASE}/learning.html?emu=1`);
       await page.locator("#body-S4").waitFor({ state: "attached", timeout: WAIT });
-      assert((await page.locator("#body-S4 .screen-change-notice").count()) === 1, "STEP4 に無い");
-      assert((await page.locator(".screen-change-notice").count()) === 1, "STEP4 以外にも出ている");
-      assert((await page.locator("#body-S4 .screen-change-notice").innerText()).includes("ホームの担当の絞り込みは、最初は「自分の分」です"), "文面が違う");
+      assert((await page.locator(".screen-change-notice").count()) === 0, "出ている");
     });
   }
 

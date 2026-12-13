@@ -5,7 +5,7 @@ import { gateRole, applyViewerMode } from "/js/role.js";
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore } from "/js/fs.js";
 import { VIDEOS, mountVideo } from "/js/video-player.js";
-import { GROUPS, PATHS, findPath, SCREEN_CHANGE_NOTICE, screenChangeNoticeHtml } from "/js/video-catalog.js";
+import { GROUPS, PATHS, findPath } from "/js/video-catalog.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -25,7 +25,7 @@ function itemHtml(v, no) {
     <button type="button" class="vl-item${current === v.id ? " active" : ""}" data-id="${v.id}" aria-pressed="${current === v.id}">
       <span class="vl-no">${esc(no ?? v.mark)}</span>
       <span class="vl-main">
-        <span class="vl-title">${esc(v.label)}　${esc(v.title)}${v.notice ? ' <span class="vl-tag">改修のお知らせ</span>' : ""}${SCREEN_CHANGE_NOTICE?.videos?.includes(v.id) ? ` <span class="vl-tag">${esc(SCREEN_CHANGE_NOTICE.title)}</span>` : ""}</span>
+        <span class="vl-title">${esc(v.label)}　${esc(v.title)}${v.notice ? ' <span class="vl-tag">改修のお知らせ</span>' : ""}</span>
         <span class="vl-desc">${esc(v.desc)}</span>
         <span class="vl-meta">${esc(v.duration)} ／ ${esc(v.version)}（${esc(v.updated)}）／ ${v.roles.map(esc).join("・")}</span>
       </span>
@@ -111,7 +111,6 @@ async function select(id, scroll) {
   if (!path) tab = v.group;
   renderAll();
   document.getElementById("playerTitle").textContent = `${v.label}　${v.title}`;
-  document.getElementById("screenNotice").innerHTML = screenChangeNoticeHtml("video", v.id, esc); // 動画との違い（U1・U2。撮り直したら定数ごと消す）
   document.getElementById("playerMeta").textContent = `${v.duration} ／ ${v.version}（${v.updated}）／ ${v.desc}`;
   document.getElementById("playerNote").textContent = v.note || (v.group === "crm" || v.group === "notice"
     ? "画面はすべてサンプルデータです。実在の事業所・担当者は写っていません。"
