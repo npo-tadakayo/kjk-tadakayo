@@ -2246,6 +2246,7 @@ onAuthStateChanged(auth, async (user) => {
   initQuoteCard({
     db, caseId,
     getCase: () => currentCase,
+    openEditContact: openEditContactModal, // 見積書の送付前の確認の「連絡先を直す」（2026-12-13 U8）
     // 見積もりを作る画面で事業種別を選んだとき、案件詳細の欄と同じ保存（対応記録・段階バーも同じ・2026-12-13 U6）
     saveServiceType: async (v) => { await saveServiceType(v); renderServiceTypeSelect(); },
     toast: showToast,

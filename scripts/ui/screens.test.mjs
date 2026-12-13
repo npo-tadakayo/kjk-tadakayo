@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
@@ -606,6 +606,95 @@ async function runRole(browser, roleKey) {
     }
   }
   await noErrors("detail");
+
+  // ===== 見積書を送る前の確認画面（2026-12-13 U8）: 保存済みPDFのある見積もりの案件だけ。確かめたら消す =====
+  // 画面のエラーの数え（noErrors）は上で済ませた。ここの「詳細を見る」は通信の失敗（エミュレータに Functions が無い）も確かめるので、別の名前で数える
+  screen = "send-confirm";
+  if (role === "staff" || role === "viewer") {
+    const sent = []; // 送る道（dryRun でない resendQuoteMail・saveQuotePdf）の呼び出し
+    const onReq = (r) => {
+      const u = r.url();
+      if (/\/(resendQuoteMail|saveQuotePdf)(\?|$)/.test(u) && r.method() === "POST" && !/dryRun/.test(r.postData() || "")) sent.push(u);
+    };
+    page.on("request", onReq);
+    try {
+      await putSendQuoteCase();
+      await page.goto(`${BASE}/case-detail.html?id=${SENDQ.caseId}&emu=1`);
+      const btn = page.locator(`[data-resend-id="${SENDQ.quoteId}"]`);
+      await btn.waitFor({ state: "visible", timeout: WAIT });
+      if (role === "viewer") {
+        await check(role, "案件詳細", "送付確認: 閲覧のみは「事業所へ送付」が押せない（今のまま）", () => waitDisabled(btn));
+      } else {
+        await check(role, "案件詳細", "送付確認: 「事業所へ送付」を押すとすぐ送らず確認画面が出る（宛先・件名・添付・見積の要点・2つのボタン・フォーカスは「この内容で送る」）", async () => {
+          await page.waitForFunction(() => document.querySelector("[data-resend-id]")?.disabled === false, null, { timeout: WAIT });
+          await btn.click({ timeout: WAIT });
+          await page.locator("#qscSend").waitFor({ state: "visible", timeout: WAIT });
+          const t = await textOf(page, "#qscSummary");
+          for (const w of [SENDQ.email, `【NPO法人タダカヨ】お見積書（${SENDQ.estNo}）をお送りします`, `${SENDQ.estNo}.pdf`, `${SENDQ.estNo}（第1版）`, yen(SENDQ.totalIncl), "訪問・通所・短期滞在系"]) assert(t.includes(w), `「${w}」が出ていない: ${t.slice(0, 160)}`);
+          const dlg = page.locator('#qscOverlay [role="dialog"]');
+          assert((await dlg.getAttribute("aria-modal")) === "true" && !!(await dlg.getAttribute("aria-labelledby")), "dialog の属性");
+          assert((await page.evaluate(() => document.activeElement?.id)) === "qscSend", "フォーカスが「この内容で送る」にない");
+          assert((await textOf(page, "#qscOverlay")).includes("やめる") && (await textOf(page, "#qscOverlay")).includes("連絡先を直す"), "ボタン");
+          assert(sent.length === 0, "確認の前に送る道が呼ばれた");
+        });
+        await check(role, "案件詳細", "送付確認: 「詳細を見る」で本文を取り寄せる（通信できないときは2文のお知らせ・押し直しで取り寄せ直せる）→ 本文は枠の中に全文", async () => {
+          await page.route(/\/resendQuoteMail(\?|$)/, (route) => route.abort("failed"));
+          await page.locator("#qscDetailBtn").click({ timeout: WAIT });
+          await page.locator("#qscDetailError").waitFor({ state: "visible", timeout: WAIT });
+          assert((await textOf(page, "#qscDetailError")).includes("本文を取り出せませんでした。"), "失敗の文");
+          assert((await textOf(page, "#qscDetailBtn")) === "詳細を見る", "押し直せる形に戻っていない");
+          await page.unroute(/\/resendQuoteMail(\?|$)/);
+          const body = `（テスト用の本文）\n見積番号: ${SENDQ.estNo}（第1版）\n<b>タグは文字として出る</b>`;
+          await page.route(/\/resendQuoteMail(\?|$)/, async (route) => {
+            const h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
+            if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: h });
+            const post = JSON.parse(route.request().postData() || "{}");
+            return route.fulfill({ status: 200, headers: { ...h, "content-type": "application/json" },
+              body: JSON.stringify({ result: { dryRun: post.data?.dryRun === true, to: SENDQ.email, cc: "kjk-staff@tadakayo.jp", subject: "s", text: body, attachmentName: `${SENDQ.estNo}.pdf` } }) });
+          });
+          await page.locator("#qscDetailBtn").click({ timeout: WAIT });
+          await page.locator("#qscBody").waitFor({ state: "visible", timeout: WAIT });
+          const shown = await page.locator("#qscBody").evaluate((el) => ({ text: el.textContent, html: el.innerHTML, tag: el.tagName }));
+          assert(shown.tag === "PRE" && shown.text === body, "本文が全文ではない");
+          assert(!shown.html.includes("<b>"), "本文の中のタグがエスケープされていない");
+          assert(sent.length === 0, "詳細を見るで送る道が呼ばれた");
+        });
+        await check(role, "案件詳細", "送付確認: Esc で閉じる→フォーカスが元のボタンへ戻る。もう一度開いて「やめる」でも何も送られない（メールの送付済みの印も付かない）", async () => {
+          await page.keyboard.press("Escape");
+          await page.locator("#qscOverlay").waitFor({ state: "detached", timeout: WAIT });
+          assert((await page.evaluate(() => document.activeElement?.getAttribute("data-resend-id"))) === SENDQ.quoteId, "フォーカスが元のボタンへ戻らない");
+          await btn.click({ timeout: WAIT });
+          await page.locator("#qscCancel").click({ timeout: WAIT });
+          await page.locator("#qscOverlay").waitFor({ state: "detached", timeout: WAIT });
+          await page.waitForTimeout(500);
+          assert(sent.length === 0, `送る道が呼ばれた: ${sent.join(",")}`);
+          assert((await readSendQuote()).mailedAt === null, "mailedAt が付いた");
+        });
+        await check(role, "案件詳細", "送付確認: 「連絡先を直す」は送らずに閉じて、連絡先を直す画面を開く", async () => {
+          await btn.click({ timeout: WAIT });
+          await page.locator("#qscFix").click({ timeout: WAIT });
+          await page.locator("#qscOverlay").waitFor({ state: "detached", timeout: WAIT });
+          await page.locator("#editContactModal.open").waitFor({ state: "visible", timeout: WAIT });
+          assert(sent.length === 0, "送る道が呼ばれた");
+          await page.locator("#editContactModal .btn-secondary").first().click({ timeout: WAIT }).catch(() => {});
+        });
+        await check(role, "案件詳細", "作り直す・値引き・作成の「メールで知らせる」の下に宛先が出る（作成: 案件のメール）", async () => {
+          await page.reload();
+          await page.locator("#createQuoteBtn").waitFor({ state: "visible", timeout: WAIT });
+          await page.waitForFunction(() => document.getElementById("createQuoteBtn")?.disabled === false, null, { timeout: WAIT });
+          await page.locator("#createQuoteBtn").click({ timeout: WAIT });
+          await page.locator("#cqMail").waitFor({ state: "visible", timeout: WAIT });
+          const line = await textOf(page, "#createModal [data-mail-to]");
+          assert(line.includes(`宛先: ${SENDQ.email}`), `宛先の行: ${line}`);
+        });
+      }
+    } finally {
+      page.off("request", onReq);
+      await page.unroute(/\/resendQuoteMail(\?|$)/).catch(() => {});
+      await deleteSendQuoteCase();
+    }
+  }
+  screen = "detail";
 
   // ===== カンバン（2026-12-12 2-1c）: ドラッグと状態の選択は書き込み。検索・絞り込み・並べ替えは読むための操作 =====
   screen = "kanban";

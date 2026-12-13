@@ -54,6 +54,7 @@
     import { getFunctions, httpsCallable } from "/js/fn.js";
     import { gateRole } from "/js/role.js";
     import { QUOTE_DOC_STYLE, renderQuoteDocHtml, loadQuoteDocData, quoteDocPrintableClone, installPrintFit } from "/js/quote-doc.js";
+    import { confirmSummary, openSendConfirm } from "/js/quote-send-confirm.js"; // 送る前の確認画面（見積もりカードの「事業所へ送付」と共通・2026-12-13 U8）
     installPrintFit(".qdoc");
 
     // このページのCSSは quote-doc.js の QUOTE_DOC_STYLE を注入する（.est-doc と同じ体裁を作る側の唯一の正本）
@@ -66,6 +67,7 @@
     const db = getFirestore(app);
     const functions = getFunctions(app, "asia-northeast1");
     const staffSaveQuotePdfFn = httpsCallable(functions, "saveQuotePdf");
+    const staffMailPreviewFn = httpsCallable(functions, "resendQuoteMail"); // 「詳細を見る」の下見（dryRun・送らない）
 
     const params = new URLSearchParams(location.search);
     const quoteId = params.get("quote");
@@ -123,6 +125,21 @@
       }
     }
 
+    // 「PDFを保存して事業所へ送付」: すぐ送らず、宛先・件名・添付・見積の要点を見せてから送る（2026-12-13 U8）。
+    // すでに送付済みの見積もりは、サーバーが送らずPDFを保存するだけなので（status "already"）、確認は出さずそのまま進める
+    function confirmThenSend() {
+      if (!data) return;
+      if (data.quote.mailedAt) { saveOrSend(true); return; }
+      const summary = confirmSummary(data.quote, data.kase, { flow: "pdf" });
+      openSendConfirm({
+        summary,
+        loadPreview: async () => (await staffMailPreviewFn({ quoteId, dryRun: true, flow: "pdf" })).data,
+        onSend: () => saveOrSend(true),
+        // 連絡先を直す: 案件詳細へ（送らない）。直したあと、見積書を開き直して送る
+        fixHref: data.quote.caseId ? `/case-detail.html?id=${encodeURIComponent(data.quote.caseId)}` : "",
+      });
+    }
+
     onAuthStateChanged(auth, async (user) => {
       if (!user || !user.email?.endsWith("@tadakayo.jp")) { location.href = "/index.html"; return; }
       if (!(await gateRole(db, user))) return;
@@ -167,7 +184,7 @@
       }
       document.getElementById("printBtn").addEventListener("click", () => window.print());
       document.getElementById("saveOnlyBtn").addEventListener("click", () => saveOrSend(false));
-      document.getElementById("sendBtn").addEventListener("click", () => saveOrSend(true));
+      document.getElementById("sendBtn").addEventListener("click", confirmThenSend);
 
       if (data.quote.pdfPath) {
         setInfo(data.quote.mailedAt ? "この版のPDFは保存済み・送付済みです。もう一度送ると再送になります。" : "この版のPDFは保存済みです。");

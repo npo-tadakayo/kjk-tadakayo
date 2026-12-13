@@ -1086,6 +1086,16 @@ function quoteMailText(q, { resend = false, orderUrl = "" } = {}) {
       `NPO法人タダカヨ 介護情報基盤伴走支援事業\nkjk-staff@tadakayo.jp`,
   };
 }
+// 職員の送付（saveQuotePdf＝初回・resendQuoteMail＝再送）で実際に送る「宛先・cc・件名・本文・添付名」を作る正本（2026-12-13 U8）。
+// 実際の送信と、画面の確認「詳細を見る」（resendQuoteMail の dryRun）が必ず同じ道を通るよう、ここ1か所で作る（読むだけ・書き込みなし）。
+//   flow "resend" … 再送。宛先は toOverride（案件のいまのメール）→見積もりの contactEmail。送付済み（mailedAt あり）なら件名の頭に【再送】
+//   flow "pdf"    … PDFの保存と同時の送付（初回）。宛先は見積もりの contactEmail。件名に【再送】は付けない（saveQuotePdf は送付済みなら送らない）
+async function quoteMailPlan(q, { flow = "resend", toOverride = "" } = {}) {
+  const resend = flow === "resend" ? !!q.mailedAt : false;
+  const to = normalizeEmail(flow === "resend" ? (toOverride || q.contactEmail) : q.contactEmail);
+  const m = quoteMailText(q, { resend, orderUrl: (await quoteOrderLinkForMail([q])).url });
+  return { to, cc: GMAIL_SENDER, subject: m.subject, body: m.body, attachmentName: `${q.estNo}.pdf` };
+}
 // 見積書メールに載せる「承諾書に同意して発注する」アドレス（2026-12-04）。載せてよいときだけアドレス、だめなら ""。
 // スイッチ appConfig/settings.orderByConsent がオン（毎回読み直す）・発行中・最新の版・有効期限内・まとめは同じグループ、のときだけ
 // （判定は acceptQuote の承諾書の道と同じ OrderLink.checkQuoteOrderLink）。読み取りに失敗したら載せない（メールは今の文面で送る）。
@@ -2678,31 +2688,38 @@ exports.setShipmentDiscount = onCall(
 );
 
 // CRM から見積書PDFを再送（スタッフ操作・保存済みPDFを Storage から読んで添付）
+// dryRun: true を付けると、送らずに「宛先・cc・件名・本文・添付名」だけを返す（画面の送付前の確認「詳細を見る」・2026-12-13 U8）。
+//   送らない・見積もりも対応記録も案件も書かない（読むだけ）。この関数には1日の送信数の上限は無い（上限は公開の入口 sendQuotePdf だけ）ので、数えない。
+//   flow: "pdf" を添えると、PDFの保存と同時に送る初回（saveQuotePdf）の文面を返す（この時点では PDF が未保存でもよい）。省くと再送（resendQuoteMail）の文面。
 exports.resendQuoteMail = onCall(
   { region: "asia-northeast1", timeoutSeconds: 60, memory: "512MiB", serviceAccount: SA_MAIL },
   async (request) => {
     await requireStaff(request, { allow: "editor" }); // 登録・有効・ロール（設計 §4）＋練習生（trainee）の拒否（2026-10-20 テストモード）を1か所で
     const email = request.auth?.token?.email || "";
     if (!email.endsWith("@tadakayo.jp")) throw new HttpsError("permission-denied", "このアプリの利用権限がありません");
-    const { quoteId, to: toOverride } = request.data || {};
+    const { quoteId, to: toOverride, dryRun, flow: flowIn } = request.data || {};
     if (!quoteId) throw new HttpsError("invalid-argument", "quoteId は必須です");
+    const flow = dryRun === true && flowIn === "pdf" ? "pdf" : "resend";
     const ref = db.collection("quotes").doc(String(quoteId));
     const snap = await ref.get();
     if (!snap.exists) throw new HttpsError("not-found", "見積もりが見つかりません");
     const q = { id: snap.id, ...snap.data() };
-    if (!q.pdfPath) throw new HttpsError("failed-precondition", "この見積もりのPDFは保存されていません（事業所側でPDF作成が完了していない可能性）");
-    const to = normalizeEmail(toOverride || q.contactEmail);
+    if (flow === "resend" && !q.pdfPath) throw new HttpsError("failed-precondition", "この見積もりのPDFは保存されていません（事業所側でPDF作成が完了していない可能性）");
+    const plan = await quoteMailPlan(q, { flow, toOverride });
+    const to = plan.to;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new HttpsError("invalid-argument", "宛先メールアドレスが不正です");
+    if (dryRun === true) {
+      return { dryRun: true, flow, to, cc: plan.cc, subject: plan.subject, text: plan.body, attachmentName: plan.attachmentName, alreadyMailed: !!q.mailedAt };
+    }
     try {
       const [buf] = await admin.storage().bucket(QUOTE_BUCKET).file(q.pdfPath).download();
-      const m = quoteMailText(q, { resend: !!q.mailedAt, orderUrl: (await quoteOrderLinkForMail([q])).url });
-      const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body,
-        attachments: [{ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: buf.toString("base64") }] });
+      const sent = await sendGmail({ to, cc: plan.cc, subject: plan.subject, body: plan.body,
+        attachments: [{ filename: plan.attachmentName, mimeType: "application/pdf", contentBase64: buf.toString("base64") }] });
       const now = admin.firestore.FieldValue.serverTimestamp();
       await ref.update({ mailedAt: now, mailedTo: to, mailError: null });
       await db.collection("activities").add({
         caseId: q.caseId, type: "gmail_sent", occurredAt: now, userId: request.auth.uid, userName: email,
-        subject: `メール送信: ${m.subject}`, body: `宛先: ${to}（見積書PDF添付）`, attachmentUrls: q.pdfUrl ? [q.pdfUrl] : [],
+        subject: `メール送信: ${plan.subject}`, body: `宛先: ${to}（見積書PDF添付）`, attachmentUrls: q.pdfUrl ? [q.pdfUrl] : [],
       });
       await db.collection("cases").doc(q.caseId).update({ updatedAt: now });
       return { ok: true, id: sent.id };
@@ -2887,9 +2904,10 @@ exports.saveQuotePdf = onCall(
       const to = normalizeEmail(q.contactEmail);
       if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
         try {
-          const m = quoteMailText(q, { orderUrl: (await quoteOrderLinkForMail([q])).url });
-          const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body,
-            attachments: [{ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: pdfBase64 }] });
+          const plan = await quoteMailPlan(q, { flow: "pdf" }); // 件名・本文・添付名は、画面の確認（dryRun flow:"pdf"）と同じ作り方（2026-12-13 U8）
+          const m = { subject: plan.subject, body: plan.body };
+          const sent = await sendGmail({ to, cc: plan.cc, subject: m.subject, body: m.body,
+            attachments: [{ filename: plan.attachmentName, mimeType: "application/pdf", contentBase64: pdfBase64 }] });
           mailed = true;
           await ref.update({ pdfPath: saved.path, pdfUrl: saved.url, mailedAt: now, mailedTo: to, mailError: null });
           await db.collection("activities").add({

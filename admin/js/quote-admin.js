@@ -23,6 +23,7 @@
 import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 import { normalizeEmail } from "/js/normalize.js";
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
+import { confirmSummary, openSendConfirm } from "./quote-send-confirm.js"; // 送る前の確認画面（2026-12-13 U8・見積書の画面と共通）
 // 案件の事業種別 → プランの既定値（2026-12-04・#539。見積もりページと同じ区分。スタッフが手で変える道は残す）
 import { planOfServiceType, PLAN_LABELS, serviceTypeOptionsHtml, needsServiceTypeBeforeQuote, officeInfoMissing } from "/js/service-types.js";
 import {
@@ -443,7 +444,7 @@ function wire() {
   const host = document.getElementById("quoteCard");
   if (!host) return;
   host.querySelectorAll("[data-resend-id]").forEach((btn) => {
-    btn.addEventListener("click", () => resend(btn.getAttribute("data-resend-id")));
+    btn.addEventListener("click", () => confirmResend(btn.getAttribute("data-resend-id")));
   });
   host.querySelectorAll("[data-revise-id]").forEach((btn) => {
     btn.addEventListener("click", () => openRevise(btn.getAttribute("data-revise-id")));
@@ -484,6 +485,30 @@ function wire() {
   if (createBtn) createBtn.addEventListener("click", openCreate);
 }
 
+// 「事業所へ送付／再送」を押したら、すぐ送らずに確認の画面を出す（2026-12-13 U8）。「この内容で送る」で初めて resend する
+function confirmResend(quoteId) {
+  if (!quoteId || sendingIds.has(quoteId)) return;
+  const q = quotes.find((x) => x._id === quoteId);
+  if (!q) return;
+  const kase = ctx.getCase ? ctx.getCase() : {};
+  const summary = confirmSummary(q, kase, { flow: "resend" });
+  openSendConfirm({
+    summary,
+    // 「詳細を見る」: 本文の全文はサーバーに下見を頼む（dryRun＝送らない・記録を書かない）。宛先は送るときと同じく案件のいまのメール
+    loadPreview: async () => {
+      const fn = httpsCallable(ctx.functions, "resendQuoteMail");
+      const r = await fn(summary.to ? { quoteId, to: summary.to, dryRun: true } : { quoteId, dryRun: true });
+      return r.data;
+    },
+    onSend: () => resend(quoteId),
+    // 連絡先を直す: 送らずに閉じて、案件の「連絡先を直す」画面を開く
+    onFixContact: () => {
+      if (ctx && typeof ctx.openEditContact === "function") ctx.openEditContact();
+      else document.getElementById("editContactBtn")?.click();
+    },
+  });
+}
+
 async function resend(quoteId) {
   if (!quoteId || sendingIds.has(quoteId)) return;
   sendingIds.add(quoteId);
@@ -500,6 +525,14 @@ async function resend(quoteId) {
     sendingIds.delete(quoteId);
     render();
   }
+}
+
+// 「メールで知らせる」のチェックの下に出す宛先の1行（2026-12-13 U8・別の確認画面は出さない。今の画面が確認の役）。
+// 作成は案件のメール、改版・値引きは「変更前の見積もりに残っているメール」へサーバーが送る（reviseQuote・setQuoteDiscount・staffCreateQuote）。ここはその宛先をそのまま見せるだけ
+function mailToLineHtml(email) {
+  const to = normalizeEmail(email);
+  const ok = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to);
+  return `<p class="mail-to-line" data-mail-to style="font-size:12.5px;margin:-6px 0 0;line-height:1.7;color:${ok ? "var(--color-ink-muted)" : "var(--color-primary)"}">${ok ? `宛先: <b>${esc(to)}</b>` : "宛先が未登録です"}</p>`;
 }
 
 // ---- 内容の変更（改版）----
@@ -699,6 +732,7 @@ function openRevise(quoteId) {
           <label style="display:flex;align-items:center;gap:8px;font-size:13px;min-height:44px">
             <input type="checkbox" id="rvMail" checked> 変更後の内容を事業所へメールで知らせる
           </label>
+          ${mailToLineHtml(q.contactEmail)}
           <p id="rvError" style="display:none;color:var(--color-primary);font-size:12.5px;margin:0;line-height:1.7"></p>
         </div>
         <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
@@ -799,6 +833,7 @@ function openPmDiscount(quoteId) {
           <label style="display:flex;align-items:center;gap:8px;font-size:13px;min-height:44px">
             <input type="checkbox" id="pmMail"> 変更後の金額を事業所へメールで知らせる
           </label>
+          ${mailToLineHtml(q.contactEmail)}
           <p id="pmError" role="alert" style="display:none;color:var(--color-primary);font-size:12.5px;margin:0;line-height:1.7;white-space:pre-wrap"></p>
         </div>
         <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
@@ -944,6 +979,7 @@ function openCreate() {
           <label style="display:flex;align-items:center;gap:8px;font-size:13px;min-height:44px">
             <input type="checkbox" id="cqMail" ${hasEmail ? "checked" : "disabled"}> 見積もりの内容を事業所へメールで知らせる
           </label>
+          ${mailToLineHtml(kase?.contactEmail || kase?.email)}
           ${!hasEmail ? `<p style="font-size:12.5px;color:var(--color-primary);margin:0">案件にメールアドレスがありません（送付するには先に案件へ登録してください）</p>` : ""}
           <p id="cqError" style="display:none;color:var(--color-primary);font-size:12.5px;margin:0;line-height:1.7"></p>
         </div>
