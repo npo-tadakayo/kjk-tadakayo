@@ -1149,10 +1149,13 @@ async function runRole(browser, roleKey) {
       : "パートナー管理タブに「編集」「停止」「削除」「認定パートナーを追加」が出ない（「発注案内」「宛名」は出る）", async () => {
       await page.click('button.tab[data-tab="partners"]');
       await waitText(page, "#partnersBody", [PARTNER.partnerName]);
-      const row = page.locator("#partnersBody tr", { hasText: PARTNER.partnerName });
-      // 行の文字が先に出て、ボタンが描き直しで後から出ることがある（CI で 12/13 に3回）。見えるまで待つ
-      const guideShown = await row.locator(".guide-partner").waitFor({ state: "visible", timeout: WAIT }).then(() => true, () => false);
+      // 行の文字が先に出て、ボタンが描き直しで後から出ることがある（CI で 12/13 に3回）。
+      // 名前を含む行がほかのテストの登録で2行になると locator が1つに決まらず待ちが失敗していた（12/14）。名前が完全に一致する行を DOM で待つ
+      const guideShown = await page.waitForFunction((name) => [...document.querySelectorAll("#partnersBody tr")]
+        .some((tr) => tr.querySelector("strong")?.textContent.trim() === name && tr.querySelector(".guide-partner")),
+      PARTNER.partnerName, { timeout: WAIT }).then(() => true, () => false);
       assert(guideShown, "「発注案内」が出ていない");
+      const row = page.locator("#partnersBody tr").filter({ has: page.locator("strong", { hasText: new RegExp(`^${PARTNER.partnerName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) }) }).first();
       assert(await row.locator("a", { hasText: "宛名" }).isVisible(), "「宛名」が出ていない");
       const shown = {
         編集: await row.locator(".edit-partner").isVisible(),
@@ -1847,9 +1850,18 @@ async function runReplyWaitRole(browser, role) {
       await page.getByRole("button", { name: "対応記録を追加" }).click({ timeout: WAIT });
       await page.waitForFunction(() => document.getElementById("timelineEl").innerText.includes("UIテスト: 返事を待つ記録"), null, { timeout: WAIT });
       await page.waitForFunction(() => document.querySelectorAll('#timelineEl [data-reply-badge="waiting"]').length === 1, null, { timeout: WAIT }); // 同じ案件の古い返事待ち（w3）は閉じたので、待ちは新しい1件だけ
-      const mine = (await readActivities()).find((a) => a.body.includes("UIテスト: 返事を待つ記録"));
+      // 画面は書き込みの前に手元の表示を先に変えることがあるので、エミュレータに古い印の閉じが届くまで待ってから確かめる（CI で偶発失敗していた）
+      let acts = [];
+      const until = Date.now() + WAIT;
+      do {
+        acts = await readActivities();
+        const m0 = acts.find((a) => a.body.includes("UIテスト: 返事を待つ記録"));
+        if (m0 && acts.find((a) => a.id === REPLYW.w3)?.replyState === "closed") break;
+        await new Promise((r) => setTimeout(r, 200));
+      } while (Date.now() < until);
+      const mine = acts.find((a) => a.body.includes("UIテスト: 返事を待つ記録"));
       assert(mine && mine.awaitReply && mine.replyState === "waiting" && mine.type === "email_out", `書かれた記録: ${JSON.stringify(mine)}`);
-      const w3 = (await readActivities()).find((a) => a.id === REPLYW.w3);
+      const w3 = acts.find((a) => a.id === REPLYW.w3);
       assert(w3 && w3.replyState === "closed" && w3.closedReason === "superseded" && w3.supersededBy === mine.id, `古い印が閉じていない: ${JSON.stringify(w3)}`);
       assert((await readActivities()).find((a) => a.id === REPLYW.n1)?.replyState !== "closed", "印のない記録まで閉じた");
       await page.waitForFunction(() => !document.getElementById("activityAwaitReply").checked, null, { timeout: WAIT }).catch(() => { throw new Error("記録のあとチェックが残っている"); });
