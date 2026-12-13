@@ -56,6 +56,7 @@ await db.collection("users").doc(TRI).set({ active: true, role: "staff", display
 await db.collection("users").doc(AREA).set({ active: true, role: "staff", displayName: "伺え 太郎", chatUserId: "444444", serviceAreas: ["大阪府"] });
 await db.collection("appConfig").doc("settings").set({
   receptionChatWebhookUrl: HOOK, lpLegacyCloseDate: "2099-12-31",
+  notifyQuoteChat: true, orderByConsent: false, mitsumoriLegacyCloseDate: "2099-12-31",
   triageAssignees: { "大阪府": [TRI, STAFF] },
 });
 
@@ -118,10 +119,16 @@ section("A. 振り分けた人の記録（onCaseAssigned）");
   await seed("c8", { caseNumber: 8, officeName: "事業所H", status: 1, assignedUserId: null });
   await change("c8", { assignedUserId: STAFF, assignedUserName: "職員 一郎", assignedBy: ADMIN, assignedAt: at(15) });
   check("他の人が担当にしたとき【担当】の通知は今までどおり", chats.length === 1 && chats[0].includes("【担当】"), JSON.stringify(chats));
-  // triagedBy の書き込みで起こる再発火（担当は変わっていない）: 記録も通知も増えない
-  const cur = await cd("c8").get();
-  await fns.onCaseAssigned.run({ id: `ev-tri-${++evSeq}`, params: { caseId: "c8" }, data: { before: cur, after: cur } });
-  check("triagedBy の書き込みで再発火しても通知は増えない", chats.length === 1, JSON.stringify(chats));
+  // triagedBy の書き込みで起こる再発火: 「triagedBy 系の書き込みだけが変わった before → after」を渡す（担当は変わらない）。通知も記録も増えない
+  const cur = (await cd("c8").get()).data();
+  const { triagedBy, triagedByName, triagedAt, ...withoutTriage } = cur;
+  check("  （前提）c8 には triagedBy が入っている", !!triagedBy && !!triagedAt, JSON.stringify(cur));
+  const snap = (obj) => ({ exists: true, data: () => obj });
+  const notifyLogsBefore = (await db.collection("_notifyLog").get()).size;
+  await fns.onCaseAssigned.run({ id: `ev-tri-${++evSeq}`, params: { caseId: "c8" }, data: { before: snap(withoutTriage), after: snap(cur) } });
+  check("triagedBy の書き込みだけが変わった再発火: 通知は増えない", chats.length === 1, JSON.stringify(chats));
+  check("  記録（triagedBy・triagedAt）は変わらない", (await cd("c8").get()).data().triagedBy === triagedBy && (await cd("c8").get()).data().triagedAt.toMillis() === triagedAt.toMillis());
+  check("  通知の記録（_notifyLog）も増えない", (await db.collection("_notifyLog").get()).size === notifyLogsBefore);
 }
 
 section("B. 受付通知の「伺える方」「振り分け担当」（LP の【新規】【追記】）");
@@ -176,6 +183,33 @@ const NOCHAT = "（Chat の投稿が控えられていません）";
   await http("webhookLpInquiry", { ...body });
   const t3 = chats[0] || NOCHAT;
   check("  担当が決まっていれば「担当: 職員 一郎さん」（🧭 の代わり）", t3.includes("担当: 職員 一郎さん") && !t3.includes("🧭"), t3);
+}
+
+section("C. 【見積】の通知に振り分けの行が入る（1事業所・まとめ）");
+{
+  const mitsu = (over = {}) => ({
+    intent: "download", corpName: "社会福祉法人見積テスト", contactName: "試験 花子", phone: "03-0000-0000",
+    postalCode: "530-0001", prefecture: "大阪府", city: "大阪市北区", addressDetail: "梅田1-1",
+    btSubsidyQty: 1, usbSubsidyQty: 0, btExtraQty: 0, usbExtraQty: 0, usbConnector: null, token: null,
+    serviceCode: "11", serviceType: "訪問介護", subsidyCategory: "houmon", ...over,
+  });
+  chats.length = 0;
+  const r = await http("webhookMitsumori", mitsu({ email: "q1@example.test", officeName: "見積事業所1" }));
+  const t = chats[0] || NOCHAT;
+  check("【見積】1事業所: 200", r.status === 200 && r.body.caseId, JSON.stringify(r.body));
+  check("  本文に intakeLinesFor の結果（📍 伺える方・🧭 振り分け担当）が入る", t.includes("【見積】") && t.includes("📍 この地域（大阪府）に伺える方: <users/444444>") && t.includes("🧭 振り分け担当（大阪府）: <users/333333> <users/222222>"), t);
+
+  chats.length = 0;
+  const g = await http("webhookMitsumori", {
+    ...mitsu({ email: "q2@example.test" }), corpName: "社会福祉法人まとめ",
+    offices: [
+      { officeName: "まとめ大阪", serviceCode: "11", subsidyCategory: "houmon", btSubsidyQty: 1, postalCode: "530-0001", prefecture: "大阪府", city: "大阪市北区", addressDetail: "1" },
+      { officeName: "まとめ東京", serviceCode: "11", subsidyCategory: "houmon", btSubsidyQty: 1, postalCode: "100-0001", prefecture: "東京都", city: "千代田区", addressDetail: "1" },
+    ],
+  });
+  const tg = chats[0] || NOCHAT;
+  check("【見積】まとめ: 200", g.status === 200, JSON.stringify(g.body));
+  check("  県が違う2件は「案件 #番号」の見出しで分かれる", /案件 #\d+\n📍 この地域（大阪府）[^\n]*\n🧭 振り分け担当（大阪府）[^\n]*\n案件 #\d+\n🧭 振り分け担当（東京都）: <users\/111111>/.test(tg), tg);
 }
 
 console.log(results.join("\n"));

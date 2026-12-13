@@ -178,6 +178,62 @@ t("shouldRecordTriage: 空→人・assignedBy あり・assignedAt が変わっ�
   assert.equal(Flow.shouldRecordTriage(done, done), false);
 });
 
+
+// ---------- 通知の文面（文字列で確かめる・2026-12-14 レビュー指摘）----------
+t("通知の文面: 県が違う2案件のまとめは「案件 #番号」の見出しで分かれる／全部同じなら1組", () => {
+  const area = [U("444444", "伺え", { serviceAreas: ["大阪府"], active: true, role: "staff" })];
+  const osaka = NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: area, triageUsers: [U("333333", "振分")] });
+  const tokyo = NT.intakeAssignLines({ prefecture: "東京都", areaUsers: [], triageUsers: [U("111111", "次田")] });
+  assert.equal(NT.groupIntakeLines([{ caseNumber: 12, lines: osaka }, { caseNumber: 34, lines: tokyo }]).join("\n"),
+    ["案件 #12", "📍 この地域（大阪府）に伺える方: <users/444444>", "🧭 振り分け担当（大阪府）: <users/333333>",
+      "案件 #34", "🧭 振り分け担当（東京都）: <users/111111>"].join("\n"));
+  assert.equal(NT.groupIntakeLines([{ caseNumber: 12, lines: osaka }, { caseNumber: 34, lines: osaka }]).join("\n"),
+    ["📍 この地域（大阪府）に伺える方: <users/444444>", "🧭 振り分け担当（大阪府）: <users/333333>"].join("\n"));
+  // 担当が違えば同じ県でも分ける
+  const assigned = NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: area, triageUsers: [], assignedName: "職員 一郎" });
+  assert.equal(NT.groupIntakeLines([{ caseNumber: 1, lines: osaka }, { caseNumber: 2, lines: assigned }]).join("\n"),
+    ["案件 #1", ...osaka, "案件 #2", "📍 この地域（大阪府）に伺える方: <users/444444>", "担当: 職員 一郎さん"].join("\n"));
+});
+t("通知の文面: 担当あり・県が不明・メンションの形・chatUserId の無い人はメールを出さず「名前さん」", () => {
+  assert.equal(NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: [], triageUsers: [], assignedName: "職員 一郎" }).join("\n"), "担当: 職員 一郎さん");
+  assert.equal(NT.intakeAssignLines({ prefecture: "", triageUsers: [U("111111", "次田")] }).join("\n"), "🧭 振り分け担当（県が不明）: <users/111111>");
+  const noChat = { email: "secret-mail@example.test", displayName: "連絡 太郎" };
+  const line = NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: [{ ...noChat, serviceAreas: ["大阪府"], active: true, role: "staff" }], triageUsers: [noChat] }).join("\n");
+  assert.equal(line, "📍 この地域（大阪府）に伺える方: 連絡 太郎さん\n🧭 振り分け担当（大阪府）: 連絡 太郎さん");
+  assert.ok(!line.includes("secret-mail") && !line.includes("@"), line);
+  assert.match(NT.intakeAssignLines({ prefecture: "大阪府", triageUsers: [U("123456", "x")] })[0], /^🧭 振り分け担当（大阪府）: <users\/123456>$/);
+});
+
+// ---------- 県の決め方: 画面（振り分け待ち）と Functions（受付通知）が同じ県を出す ----------
+{
+  const AreaFn = await import("../functions/area.mjs");
+  const cases = [
+    [{ officeId: "o" }, { prefecture: "東京都", city: "千代田区", address: "大阪府大阪市1" }, "東京都"],          // 事業所の県が最優先
+    [{ officeId: "o" }, { city: "福岡市", address: "福岡県福岡市博多区1-1" }, "福岡県"],                          // city だけで県が空 → 事業所の住所から
+    [{ officeId: "o" }, { city: "福岡市" }, ""],                                                                    // どこにも県が無い
+    [{ officeId: "o", address: "愛知県名古屋市中区1-1" }, { city: "名古屋市" }, "愛知県"],                          // 事業所に住所が無ければ案件の住所
+    [{ officeId: "o", address: "愛知県名古屋市中区1-1" }, { address: "福岡県福岡市博多区1-1" }, "福岡県"],           // 事業所の住所が案件の住所に勝つ
+    [{ officeId: "o", address: "愛知県名古屋市中区1-1" }, { address: "住所不明の文字列" }, "愛知県"],               // 事業所の住所が読めなければ案件の住所
+    [{ officeId: "o", address: "高崎市上滝町935" }, {}, "群馬県"],                                                   // 県が省略された住所は市から推定
+    [{ officeId: "none", address: "北海道札幌市中央区1" }, undefined, "北海道"],                                     // 事業所が無い
+    [{ officeId: "o" }, {}, ""],
+  ];
+  for (const [kaseObj, office, want] of cases) {
+    const byId = office === undefined ? {} : { o: office };
+    const kase2 = { ...kaseObj, officeId: office === undefined ? "none" : "o" };
+    assert.equal(prefectureOfCase(kase2, byId), want, JSON.stringify([kaseObj, office]));          // 画面（振り分け待ち）
+    assert.equal(((AreaFn.areaOf(kase2, byId)) || {}).prefecture || "", want, "Functions: " + JSON.stringify([kaseObj, office]));
+  }
+  n++;
+}
+t("県の決め方: functions/area.mjs は admin/js/area.js と同じ・index.js はそれを使う", () => {
+  assert.equal(read("functions/area.mjs"), read("admin/js/area.js"));
+  const idx = read("functions/index.js");
+  assert.match(idx, /import\("\.\/area\.mjs"\)/);
+  assert.match(idx, /prefectureOfOffice\(item\.officeId, kase\)/);
+  assert.match(idx, /ar\.areaOf\(\{ officeId: "o", address: \(kase && kase\.address\)/);
+});
+
 // ---------- 結線（読んで確かめる） ----------
 t("結線: Functions（index.js）", () => {
   const idx = read("functions/index.js");

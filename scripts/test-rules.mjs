@@ -43,6 +43,7 @@ import {
   deleteDoc,
   collection,
   serverTimestamp,
+  deleteField,
 } from "firebase/firestore";
 import { ref, uploadString, uploadBytes, getMetadata, deleteObject, updateMetadata, listAll } from "firebase/storage";
 
@@ -132,6 +133,8 @@ await env.withSecurityRulesDisabled(async (ctx) => {
     ["leadTokens", "lt1"],
   ];
   for (const [c, id] of seed) await setDoc(doc(db, c, id), { name: "seed", partnerEmail: "p1@example.com" });
+  // 振り分けた人が入っている案件（2026-12-14 レビュー指摘: 入った後の普通の更新・値を変えない書き込みが通ること）
+  await setDoc(doc(db, "cases", "c-tri"), { name: "seed", status: 1, triagedBy: "admin@tadakayo.jp", triagedByName: "管理", triagedAt: 1000, assignedUserId: null });
   await setDoc(doc(db, "consentRequests", "tok1"), { status: "pending" });
   // 育成コースの進み具合（1人1文書・ID はメール）
   for (const email of [STAFF, VIEWER, TRAINEE]) await setDoc(doc(db, "learningProgress", email), { name: "seed", lastAt: 1 });
@@ -187,6 +190,19 @@ await check(G, "staff は cases の triagedByName を書き換えられない（
 await check(G, "staff は cases の triagedAt を書き換えられない（振り分け担当）", false, () => updateDoc(doc(prod(STAFF), "cases/c1"), { triagedAt: 1 }));
 await check(G, "admin も cases の triagedBy を書き換えられない（振り分け担当）", false, () => updateDoc(doc(prod(ADMIN), "cases/c1"), { triagedBy: "admin@tadakayo.jp" }));
 await check(G, "staff は triagedBy 以外の項目を今までどおり書ける（担当の保存など）", true, () => updateDoc(doc(prod(STAFF), "cases/c1"), { assignedUserId: STAFF, assignedUserName: "x", assignedBy: STAFF, updatedAt: 3 }));
+
+// 振り分けた人が入っている案件（c-tri）: 普段の更新は通り、triagedBy 系を変える・消す書き込みだけ拒否（staff・admin とも）
+for (const [who, label] of [[STAFF, "staff"], [ADMIN, "admin"]]) {
+  await check(G, `${label} は triagedBy 入りの案件の他の項目だけの更新（担当・状態）が通る`, true, () =>
+    updateDoc(doc(prod(who), "cases/c-tri"), { assignedUserId: STAFF, assignedUserName: "x", assignedBy: who, status: 2, updatedAt: 5 }));
+  await check(G, `${label} は triagedBy・triagedByName・triagedAt を同じ値のまま含めた書き込みが通る`, true, () =>
+    updateDoc(doc(prod(who), "cases/c-tri"), { triagedBy: "admin@tadakayo.jp", triagedByName: "管理", triagedAt: 1000, updatedAt: 6 }));
+  await check(G, `${label} は triagedBy を deleteField で消せない`, false, () => updateDoc(doc(prod(who), "cases/c-tri"), { triagedBy: deleteField() }));
+  await check(G, `${label} は triagedByName を deleteField で消せない`, false, () => updateDoc(doc(prod(who), "cases/c-tri"), { triagedByName: deleteField() }));
+  await check(G, `${label} は triagedAt を deleteField で消せない`, false, () => updateDoc(doc(prod(who), "cases/c-tri"), { triagedAt: deleteField() }));
+  await check(G, `${label} は triagedBy の値を変えられない`, false, () => updateDoc(doc(prod(who), "cases/c-tri"), { triagedBy: `changed-by-${label}@tadakayo.jp` }));
+  await check(G, `${label} は triagedAt の値を変えられない`, false, () => updateDoc(doc(prod(who), "cases/c-tri"), { triagedAt: 2000 }));
+}
 
 // role 未設定の既存登録者: 従来どおり登録済み扱い
 await check(G, "role 未設定の登録者は cases を読める（従来どおり）", true, () => getDoc(doc(prod(LEGACY), "cases/c1")));

@@ -4365,13 +4365,19 @@ const WAREHOUSE_URL = `${CRM_BASE_URL}/warehouse`;
 //   🧭 振り分け担当（settings.triageAssignees・未設定の県と県が不明は次田さん）／担当が決まっていれば「担当: ◯◯さん」。
 // 伺える方は array-contains の単一項目の条件なので複合インデックスは要らない。対象の絞り込み（有効・ロール）は notify-text の canTakeArea。
 // 読めなかったときは行を足さない（受付通知そのものは今までどおり送る）。県は、渡された県 → 事業所の都道府県 → 事業所の住所からの推定の順。
-async function prefectureOfOffice(officeId) {
-  if (!officeId) return "";
+// 県の決め方は画面（admin/js/area.js の areaOf）と同じ関数（functions/area.mjs＝バイト単位で同じコピー）を使う:
+//   渡された県 → 事業所の prefecture → 事業所の住所 → 案件の住所。画面の「振り分け待ち」と受付通知で同じ県になる（2026-12-14 レビュー指摘）。
+let _area = null;
+const loadArea = () => (_area ||= import("./area.mjs"));
+async function prefectureOfOffice(officeId, kase) {
   try {
-    const od = await db.collection("offices").doc(String(officeId)).get();
-    if (!od.exists) return "";
-    const o = od.data();
-    return String(o.prefecture || "").trim() || regionFromAddress(o.address).prefecture || "";
+    const ar = await loadArea();
+    let office = null;
+    if (officeId) {
+      const od = await db.collection("offices").doc(String(officeId)).get();
+      if (od.exists) office = od.data();
+    }
+    return (ar.areaOf({ officeId: "o", address: (kase && kase.address) || "" }, { o: office || {} }) || {}).prefecture || "";
   } catch (e) { console.warn("prefectureOfOffice failed:", e.message); return ""; }
 }
 async function userDocByEmail(email) {
@@ -4383,13 +4389,13 @@ async function userDocByEmail(email) {
 }
 // 1件ぶんの行（配列）。item: { prefecture?, officeId?, caseId?, caseData?（無ければ caseId から読む。{} を渡すと読まない）}
 async function intakeLinesOf(nt, tr, item) {
-  const pref = String(item.prefecture || "").trim() || await prefectureOfOffice(item.officeId);
   let kase = item.caseData;
   if (kase === undefined && item.caseId) {
     try { const cs = await db.collection("cases").doc(String(item.caseId)).get(); kase = cs.exists ? cs.data() : {}; }
     catch (e) { console.warn("intakeLinesOf: 案件の読み取りに失敗", e.message); kase = {}; }
   }
   kase = kase || {};
+  const pref = String(item.prefecture || "").trim() || await prefectureOfOffice(item.officeId, kase);
   let assignedName = "";
   if (String(kase.assignedUserId || "").trim()) {
     const au = await userDocByEmail(kase.assignedUserId).catch(() => null);

@@ -115,9 +115,15 @@ export function parseAddress(address) {
  */
 export function areaOf(caseObj, officesById) {
   const office = officesById?.[caseObj?.officeId] || null;
-  if (office && (office.prefecture || office.city)) {
-    const pref = office.prefecture || "";
+  // 県の決め方（画面の振り分け待ちと Functions の受付通知で同じ県を出す・2026-12-14）:
+  //   事業所の prefecture → 事業所の住所 → 案件の住所 の順。事業所に city だけあって prefecture が空のときも、住所から推定する。
+  if (office && office.prefecture) {
+    const pref = office.prefecture;
     return { prefecture: pref, region: REGION_OF[pref] || "", city: office.city || "" };
   }
-  return parseAddress(office?.address || caseObj?.address || "");
+  const fromOfficeAddr = parseAddress(office?.address || "");
+  const fromCaseAddr = fromOfficeAddr.prefecture ? fromOfficeAddr : parseAddress(caseObj?.address || "");
+  const found = fromCaseAddr.prefecture ? fromCaseAddr : { prefecture: "", region: "", city: "" };
+  if (office && office.city) return { ...found, city: office.city };
+  return found;
 }
