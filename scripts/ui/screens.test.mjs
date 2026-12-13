@@ -594,14 +594,18 @@ async function runRole(browser, roleKey) {
   // ホームの「今日やること」の出荷のリンク（?todo=・2026-12-13 2-6c・W5）: 件数と同じ区分だけを出し、「すべて表示」で戻す。
   // 種の出荷は発送済（status: shipped）なので「発送済で請求書を出していない」に入り、「請求済で入金待ち」には入らない
   if (role === "admin") {
+    // 出荷の読み込み前は空の一覧で描くので、まず段のバー（区分で絞る前の件数）に種の出荷1件が出るのを待ってから見る（2-6c レビュー中3）
+    const shipsLoaded = () => page.waitForFunction(() => /すべて\s*1(\D|$)/.test(document.getElementById("shipStepBar")?.innerText || ""), null, { timeout: WAIT });
     await check(role, "出荷・請求", "?todo=unbilled で開くと、その区分の出荷だけと知らせが出る", async () => {
       await page.goto(`${BASE}/supply.html?emu=1&tab=shipments&todo=unbilled&assignee=all`);
-      await waitText(page, "#shipTodoNote", ["発送済で請求書を出していない", "1件"]);
+      await shipsLoaded();
+      await waitText(page, "#shipTodoNote", ["発送済で請求書を出していない", "（1件）"]);
       await waitText(page, "#shipBody", [OFFICES.A.officeName]);
     });
     await check(role, "出荷・請求", "?todo=unpaid で開くと、区分に入らない出荷は出ない・「すべて表示」で戻る", async () => {
       await page.goto(`${BASE}/supply.html?emu=1&tab=shipments&todo=unpaid&assignee=all`);
-      await waitText(page, "#shipTodoNote", ["請求済で入金待ち", "0件"]);
+      await shipsLoaded();
+      await waitText(page, "#shipTodoNote", ["請求済で入金待ち", "（0件）"]);
       assert(!(await page.locator("#shipBody").innerText()).includes(OFFICES.A.officeName), "区分に入らない出荷が出ている");
       await page.click("#shipTodoClear");
       await waitText(page, "#shipBody", [OFFICES.A.officeName]);

@@ -89,5 +89,16 @@ for (const k of ["draft", "requested", "unbilled", "unpaid", "noReceipt"]) {
 }
 ok(/get\("todo"\)/.test(src("admin/js/supply.js")), "出荷の画面が ?todo= を受け取る");
 
+// ---- レビューの指摘（2026-12-13）----
+const qp = src("admin/quote-print.html");
+ok(/if \(!document\.querySelector\("#docHost \.qdoc"\)\) throw/.test(qp), "高1 見積書の本体が無いときは PDF にしない（buildPdfBase64）");
+ok(/if \(!host\.querySelector\("\.qdoc"\)\)[\s\S]{0,200}"printBtn", "saveOnlyBtn", "sendBtn"[\s\S]{0,200}return;/.test(qp), "高1 知らせだけのときは印刷・保存・送付のボタンを出さない");
+ok(/if \(!host\.querySelector\("\.qdoc"\)\) \{ document\.getElementById\("printBtn"\)\.style\.display = "none"; return; \}/.test(src("admin/quote-group-print.html")), "低6 合計見積書も同じ");
+ok(/type==="po" && !document\.querySelector\("#body \.po"\)/.test(src("admin/js/supply-print.js")), "低6 発注書の印刷も同じ");
+const pr = src("functions/practice.js");
+for (const k of ["poIssuerRep", "poOrderers", "quoteDefaultStaff", "partnerContactName", "partnerContactEmail"]) ok(new RegExp(`${k}:`).test(pr), `中2 練習DBの設定に架空の ${k}`);
+ok(!/次田|佐藤/.test(pr), "中2 練習DBに本番の名前を入れない");
+ok(/stepFilter = b\.dataset\.step\|\|"";[\s\S]{0,200}if\(todoFilter\)\{ todoFilter="";/.test(src("admin/js/supply.js")), "低5 段を選んだら区分の絞り込みを外す");
+
 console.log(`書類の人名と連絡先・ホームの出荷のリンク: ${pass} 件合格 / ${fail} 件不合格`);
 process.exit(fail ? 1 : 0);

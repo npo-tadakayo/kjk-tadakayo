@@ -610,9 +610,11 @@ bool("glossary-exists", "W3", "用語集 docs/CRM_用語集.md があり、認�
 // 崩れたら: 足した人名を消し、admin/js/doc-people.js の poPeople・quoteIssuerStaff・partnerContact を通す（scripts/test-doc-people.mjs）
 bool("doc-people-from-settings", "M8", "発注書・見積書・説明資料・公開の見積もりページに人名を直書きしていない（コメント行を除く）", async () => {
   const files = ["admin/js/po-doc.js", "admin/js/supply-print.js", "admin/js/supply.js", "admin/js/quote-doc.js",
-    "admin/js/quote-group-doc.js", "admin/js/partner-doc.js", "mitsumori.html"];
+    "admin/js/quote-group-doc.js", "admin/js/partner-doc.js", "admin/js/partner-admin.js", "admin/settings.html", "mitsumori.html"];
+  // HTML コメントの部分だけを除いてから探す（同じ行に人名とコメントがあっても見逃さない）
+  const NAME = /次田|佐藤\s?拡史|yoshinao-tsukuda@/;
   const hits = grepFiles(files, /次田|佐藤\s?拡史|yoshinao-tsukuda@/g, { skipComment: true })
-    .filter((h) => !/<!--/.test(read(h.file).split("\n")[h.line - 1]));
+    .filter((h) => NAME.test(read(h.file).split("\n")[h.line - 1].replace(/<!--.*?-->/g, "")));
   return { ok: hits.length === 0, detail: `${hits.length}件`, hits };
 });
 

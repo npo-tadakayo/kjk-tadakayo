@@ -393,6 +393,9 @@ onAuthStateChanged(auth, async (user)=>{
     if (rErr){ st.style.color="var(--color-danger)"; st.textContent=`保存できません: ${rErr}`; toast(rErr); return; }
     const wErr = validateWebhooks();
     if (wErr){ st.style.color="var(--color-danger)"; st.textContent=`保存できません: ${wErr}`; toast(wErr); return; }
+    // 説明資料のメール（2026-12-13 CRM改良 2-6c）。空は可（そのときは説明資料を作らずに知らせる）、入れたならアドレスの形
+    const pcMail=$("partnerContactEmail").value.trim();
+    if (pcMail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pcMail)){ const m="説明資料のメールの形が正しくありません"; st.style.color="var(--color-danger)"; st.textContent=`保存できません: ${m}`; toast(m); return; }
     try{
       await setDoc(doc(db,"appConfig","settings"),{
         ...collectWebhooks(),

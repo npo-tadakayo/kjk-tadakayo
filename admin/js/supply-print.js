@@ -1011,6 +1011,8 @@ onAuthStateChanged(auth, async (user)=>{
         : type==="invoice" ? renderInvoice(d, settings, docContactName)
         : type==="refund" ? renderRefundStatement(d, settings)
         : renderReceipt(d, settings, savedReceipt, docContactName);
+      // 発注書を作れなかったとき（設定の代表者・発注者が空＝doc-people.js の知らせだけ）は印刷のボタンを出さない（2-6c レビュー低6）
+      if(type==="po" && !document.querySelector("#body .po")){ const pb=document.getElementById("printBtn"); if(pb) pb.style.display="none"; return; }
       // 請求書・領収証はメールでも送れる（送付状・宛名・発注書は対象外）
       if(type==="invoice" || type==="receipt") setupMailDoc(type, d, settings, user.email);
       // 返金明細書: 発行記録のボタンを出す（返金がある出荷のみ意味を持つ）

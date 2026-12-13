@@ -81,6 +81,8 @@
     async function buildPdfBase64() {
       for (let i = 0; i < 20 && typeof window.html2pdf !== "function"; i++) await new Promise((r) => setTimeout(r, 250));
       if (typeof window.html2pdf !== "function") throw new Error("PDFライブラリの読み込みに失敗しました");
+      // 見積書の本体（.qdoc）が無い＝「作れません」の知らせだけのときは PDF にしない（知らせを事業所へ送らない・2026-12-13 2-6c レビュー高1）
+      if (!document.querySelector("#docHost .qdoc")) throw new Error("見積書を作れていないため、PDFにできません");
       const { clone, cleanup } = quoteDocPrintableClone("docHost");
       try {
         const opt = { margin: 0, image: { type: "jpeg", quality: 0.95 },
@@ -157,6 +159,12 @@
         gb.style.display = "";
       }
 
+      // 担当が決まらず見積書を作れなかったとき（doc-people.js の知らせ）は、印刷・保存・送付のボタンを出さない（2-6c レビュー高1）
+      if (!host.querySelector(".qdoc")) {
+        for (const id of ["printBtn", "saveOnlyBtn", "sendBtn"]) document.getElementById(id).style.display = "none";
+        setInfo("見積書を作れないため、印刷・PDFの保存・送付はできません。", "error");
+        return;
+      }
       document.getElementById("printBtn").addEventListener("click", () => window.print());
       document.getElementById("saveOnlyBtn").addEventListener("click", () => saveOrSend(false));
       document.getElementById("sendBtn").addEventListener("click", () => saveOrSend(true));

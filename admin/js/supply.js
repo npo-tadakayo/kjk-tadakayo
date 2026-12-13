@@ -3175,6 +3175,7 @@ function renderShipmentsView(){
       : "担当の情報を読み込んでいます…";
     document.getElementById("shipSummary").innerHTML=`<div class="alert-chip ${ownersState==="error"?"danger":"info"}"><i class="ti ti-${ownersState==="error"?"alert-triangle":"loader-2"}" aria-hidden="true"></i><div><div class="alert-label">${msg}</div></div></div>`;
     const ar=document.getElementById("arSummary"); if(ar) ar.innerHTML="";
+    const tn=document.getElementById("shipTodoNote"); if(tn){ tn.style.display="none"; tn.innerHTML=""; } // 前の件数を残さない（2-6c レビュー低4）
     document.getElementById("shipBody").innerHTML="";
     document.getElementById("shipEmpty").style.display="none";
     return;
@@ -3469,7 +3470,10 @@ function renderShipments(ships, dv){
   }));
   // 発送の5段（2026-11-12）: 段の絞り込み・最終確認の OK・発送不可のあとの選び直し
   document.querySelectorAll("#shipStepBar .ship-step-chip").forEach(b=>b.addEventListener("click",()=>{
-    stepFilter = b.dataset.step||""; renderShipmentsView();
+    stepFilter = b.dataset.step||"";
+    // 段を選んだらホームの区分（?todo=）の絞り込みは外す（両方で絞ると段の件数と食い違う・2-6c レビュー低5）
+    if(todoFilter){ todoFilter=""; try{ const u=new URL(location.href); u.searchParams.delete("todo"); history.replaceState(null,"",u); }catch(_){ /* 戻せなくても表示は戻す */ } }
+    renderShipmentsView();
   }));
   document.querySelectorAll(".final-ok").forEach(b=>b.addEventListener("click",()=>{
     const s=ships.find(x=>x._id===b.dataset.id); if(s) finalConfirmShipment(s);
