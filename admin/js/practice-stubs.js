@@ -6,6 +6,7 @@
 // 本番の Functions の書き込み内容は functions/index.js の同名の関数に合わせてある。
 // 本番側を変えたら、ここも合わせること（練習の画面が本番と違う動きにならないように）。
 import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { jstYmd, jstMidnightMs } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, collection, doc, getDoc, getDocs, query, where, addDoc, updateDoc,
@@ -349,15 +350,8 @@ function isValidYmd(v) {
   if (!m) return false;
   return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === v;
 }
-function jstYmdOf(v) {
-  if (v == null || v === "") return "";
-  let ms;
-  if (typeof v.toMillis === "function") ms = v.toMillis();
-  else if (v instanceof Date) ms = v.getTime();
-  else if (typeof v === "number") ms = v;
-  else if (typeof v === "string" && YMD.test(v)) return v;
-  else ms = Date.parse(v);
-  return Number.isFinite(ms) ? new Date(ms + 9 * 3600e3).toISOString().slice(0, 10) : "";
+function jstYmdOf(v) { // 日時 → JST の YYYY-MM-DD（"YYYY-MM-DD" の文字列はそのまま・読めなければ ""）。正本は jst-date.js
+  return jstYmd(v);
 }
 function checkStaffAccept({ quote, siblings, kase, shipments, receivedDate, todayYmd, acceptedName, channel }) {
   const ng = (code, message) => ({ ok: false, code, message });
@@ -389,11 +383,6 @@ function caseStatusOnAccept(status) {
   if (st === 4 || st === 13) return { status: 3, reopenedFrom: st };
   if (st === 1 || st === 2) return { status: 3, reopenedFrom: null };
   return { status: null, reopenedFrom: null };
-}
-function jstMidnightMs(ymd) {
-  if (!isValidYmd(ymd)) return null;
-  const m = YMD.exec(ymd);
-  return Date.UTC(+m[1], +m[2] - 1, +m[3]) - 9 * 3600e3;
 }
 function reopenLabel(from) {
   return Number(from) === 4 ? "再申込で再開（失注から）" : Number(from) === 13 ? "再申込で再開（完了から）" : "";

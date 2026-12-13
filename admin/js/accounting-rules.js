@@ -7,6 +7,7 @@
 //   ・「締め日時点」＝締め日の 23:59 JST まで。締め日の当日に起きたことは入る、翌日（11/1）0:00 以降は入らない。
 //   ・金額は請求書と同じ invoiceTotals（invoice-doc.js）を必ず通す（税込・消費税）。
 //   ・練習モードのデータ（_practiceBy が付いた文書）・キャンセル・下書きは数えない。
+import { jstYmd } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 import { invoiceTotals, priceIsTaxIncluded, billToForReportOf } from "./invoice-doc.js";
 import { dueDateOf } from "./supply-rules.js";
 
@@ -34,9 +35,8 @@ export function ymdJst(v) {
   if (typeof v === "number") return jstOfMs(v);
   return "";
 }
-function jstOfMs(ms) {
-  if (!Number.isFinite(ms)) return "";
-  return new Date(ms + 9 * 3600e3).toISOString().slice(0, 10);
+function jstOfMs(ms) { // ミリ秒 → JST の YYYY-MM-DD（読めなければ ""）。組み立ては jst-date.js
+  return Number.isFinite(ms) ? jstYmd(ms) : "";
 }
 export function addDaysYmd(ymd, n) {
   const m = YMD.exec(String(ymd || ""));

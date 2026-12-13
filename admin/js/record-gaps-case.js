@@ -5,6 +5,7 @@
 // import は相対パス（ブラウザでは /js/ 配下として、node のテストでもそのまま読める）。
 
 import { STATUS_ORDER, STATUS_LABELS, LOST } from "./constants.js";
+import { jstYmd } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 
 // ===== 点検4: メール送信の成否と、送信記録の成否を分ける =====
 // メールは送れたのに記録（mailedAt など）の保存だけ失敗したとき、「送信に失敗しました」と出すと再送＝二重送信を招く。
@@ -318,7 +319,7 @@ export function freeMailRecordRetryText(err) {
 
 /** 送信日時（ISO）から、事前案内の送付日（JST の YYYY-MM-DD）を出す */
 export function jstDateOf(iso) {
-  return new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+  return jstYmd(iso); // 読めない値は ""（以前は "Invalid Date" という文字列だった）
 }
 
 // ===== 点検5: 伴走支援の記録を保存したとき、案件の状態を伴走支援実施済にするか聞く =====

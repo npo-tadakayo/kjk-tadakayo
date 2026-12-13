@@ -1,5 +1,5 @@
 // admin/js/consent-signed-files-rules.js — 署名済みの承諾書のファイル（PDF・画像）の保存（2026-12-04）の判定と文面。
-// 純粋関数だけを置く（DOM・Firestore・Storage に触れない・import なし）。テスト: node scripts/test-consent-signed-files.mjs
+// 純粋関数だけを置く（DOM・Firestore・Storage に触れない・import は jst-date.js だけ）。テスト: node scripts/test-consent-signed-files.mjs
 // 呼び出し元: admin/js/consent-signed-files.js（保存・一覧・開く）／admin/js/quote-admin.js（画面）
 //
 // 背景: 承諾書 v1.2 §7「署名済みの書面またはその写しを当法人が受け取り、本書の記録として保管（当法人が管理する記録システム）」。
@@ -13,6 +13,8 @@
 //   Firestore consentSignedFiles/{ファイルID} = { consentToken, caseId, path, name, contentType, size, uploadedBy, uploadedByName?, uploadedAt }
 //             追加だけ（update・delete はだれもできない）。承諾書の文書（consentRequests）には書かない
 //             （consentRequests はトークンを知っていればだれでも get できる＝職員のメールやファイル名をお客様側に見せないため）
+
+import { jstDateTimeStr } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 
 export const SIGNED_FILE_MAX_BYTES = 10 * 1024 * 1024; // 10MB 未満（storage.rules と同じ）
 export const SIGNED_FILE_ACCEPT = "application/pdf,image/jpeg,image/png,image/heic,image/heif,image/webp,image/gif,.pdf,.jpg,.jpeg,.png,.heic,.heif,.webp,.gif";
@@ -148,7 +150,7 @@ const toMs = (v) => {
 export function jstDateTime(v) {
   const ms = toMs(v);
   if (!ms) return "";
-  return new Date(ms + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
+  return jstDateTimeStr(ms);
 }
 
 /** いくつかの読み取り結果（案件ごと・承諾書ごと）をまとめ、同じIDは1つにして、新しい順に並べる */

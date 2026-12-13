@@ -391,7 +391,7 @@ bool("status-options-single", "M9", "案件詳細のステータスの選択肢�
 // 崩れたら: toLocaleDateString / toLocaleTimeString と、年月日・時刻を出す toLocaleString に timeZone: "Asia/Tokyo" を足す。
 //   （数値の桁区切りの toLocaleString は対象外。functions は日付の整形が0件＝12/13 の洗い出し）
 //   見ないもの: 書式を変数で渡す toLocaleString("ja-JP", OPTS)・書式なしの toLocaleString("ja-JP")（数値と見分けられない）・HTML の中の script・
-//   getFullYear / getDate で組み立てる日付（constants.js deadlineLabel・case-detail-util.js calcExpectedDeposit・dashboard.js ほか5か所。端末の時計のまま＝第3段の候補）
+//   getFullYear / getDate で組み立てる日付（→ 12/13 第3段 3-3 で jst-date.js に集約済み。jst-date-single-source が見張る）
 bool("date-jst", "M11", "画面のコード（admin/js・js）の日付・時刻の整形に timeZone: \"Asia/Tokyo\" がある", async () => {
   const hits = [];
   for (const f of [...walk("admin/js"), ...walk("js")]) {
@@ -654,6 +654,28 @@ bool("org-phone-single-source", "T3-2", "代表電話番号の直書きが、正
   }
   const hits = [...stray, ...wrong];
   return { ok: hits.length === 0, detail: `${stray.length}件の直書き・${wrong.length}件の写しのずれ${hits.length ? `（${hits.slice(0, 3).map(at).join("・")}）` : ""}`, hits };
+});
+
+// 決め事: 日付の組み立て（年・月・日・時・曜日を取り出す）は、端末の時計のゲッター（getFullYear / getMonth / getDate / getHours / getDay）を使わず、
+//   JST 固定の正本 admin/js/jst-date.js を通す（12/13 第3段 3-3 決定）。 ズレID: T3-3
+//   端末の時計の地域が日本以外・JST の 0:00〜9:00 のとき、入金予定日・期限が1日ずれるのを防ぐ。getUTC* は端末の時計に左右されないので対象外。
+//   許可: 正本 jst-date.js ／ zip-store.js（ZIP の DOS 日時は仕様上ローカル時刻で書く決まり。JST に直すと仕様と合わない）。
+//   公開ページ mitsumori.html は admin の部品を import できないので、jst-date.js と同じ式の写し（jstParts・jstAddMonths）を中に持つ。
+//   写しは getUTC* で書いてあり許可リストには入れない（ゲッターを使い始めたら赤）。写しが消えていないかも見る。
+//   独自の JST ヘルパを持つ import なしのファイル（first-contact.js＝functions とバイト同一・order-consent-rules.js＝Functions の写し）は
+//   端末の時計のゲッターを使っていないので、この見張りの対象外（jst-date.js のヘッダに理由を書いてある）。
+// 崩れたら: ゲッターで組み立てている箇所を jstParts / jstYmd / jstJaDate / jstMonthKey / jstMonthEnd（admin/js/jst-date.js）に置き換える。
+//   本当にローカル時刻が要る箇所（ZIP のような仕様上の例外）だけ ALLOWED に足し、理由を上に書く。functions と js/vendor・admin/js/vendor は対象外。
+bool("jst-date-single-source", "T3-3", "画面のコード（admin/js・js・html）に端末の時計で日付を組み立てる書き方（getFullYear などのゲッター・setMonth などのセッター・new Date(年, 月, …)）が無い（正本 jst-date.js・zip-store.js を除く・コメント行を除く）。公開ページは JST の写しを持つ", async () => {
+  const ALLOWED = new Set(["admin/js/jst-date.js", "admin/js/zip-store.js"]);
+  const adminHtml = fs.readdirSync(path.join(ROOT, "admin")).filter((f) => f.endsWith(".html")).map((f) => path.join("admin", f));
+  const files = [...walk("admin/js"), ...walk("js"), ...topFiles([".html"]), ...adminHtml].filter((f) => !ALLOWED.has(f));
+  // ゲッターに加え、端末の時計で日付を動かすセッター（setMonth など）と、端末の時計で日付を作る new Date(年, 月, …) も拾う（3-3 レビュー低3）
+  const hits = grepFiles(files, /\.(getFullYear|getMonth|getDate|getHours|getMinutes|getSeconds|getDay|setFullYear|setMonth|setDate|setHours|setMinutes)\(|new Date\(\s*[^()'"`,]+,/g, { skipComment: true });
+  const copyOk = fs.existsSync(path.join(ROOT, "mitsumori.html")) && /function jstParts\(/.test(read("mitsumori.html")) && /function jstAddMonths\(/.test(read("mitsumori.html"));
+  const hasSrc = fs.existsSync(path.join(ROOT, "admin/js/jst-date.js"));
+  const ok = hits.length === 0 && copyOk && hasSrc;
+  return { ok, detail: `${hits.length}件の端末の時計のゲッター${hits.length ? `（${hits.slice(0, 3).map(at).join("・")}）` : ""}${copyOk ? "" : " / mitsumori.html の JST の写しが無い"}${hasSrc ? "" : " / 正本 jst-date.js が無い"}`, hits };
 });
 
 // 決め事: ホームの「今日やること」の出荷のリンクは、件数と同じ区分（ship-flow.js の todoKeyOf）で出荷の画面を絞って開く（12/13 2-6c）。 ズレID: W5（2-6c）

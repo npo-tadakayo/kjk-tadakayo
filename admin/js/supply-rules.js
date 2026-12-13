@@ -4,6 +4,7 @@
 // import は相対パス（ブラウザでは /js/ 配下として、node のテストでもそのまま読める）。いずれも firebase を import していない。
 
 import { invoiceTotals } from "./invoice-doc.js";
+import { monthEndYmd } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { usesWarehouse, shipStatusOf } from "./ship-flow.js";
 import { billToKeyOf } from "./bank-match.js";
@@ -240,8 +241,7 @@ export function dueDateOf(s) {
   if (s.dueRule === "net14") return addDaysYmd(base, 14);
   const m = /^(\d{4})-(\d{2})/.exec(base);
   if (!m) return "";
-  const d = new Date(Number(m[1]), Number(m[2]) + 1, 0); // 翌月末
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return monthEndYmd(Number(m[1]), Number(m[2]), 1); // 翌月末
 }
 /** 「請求済にする」で保存する支払期限（発行日 invoicedAt で請求済にしたとき）。出荷の画面と印刷画面で共通 */
 export function invoiceDueOf(s, invoicedAt) {

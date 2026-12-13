@@ -1,5 +1,6 @@
 // 案件詳細の純粋ユーティリティ・定数（state非依存）。case-detail.js から切り出し（C2 / 挙動不変）。
 
+import { jstMonthEnd } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 import { esc as escHtml } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
 export const ACTIVITY_ICONS = {
   phone_in: "ti-phone-incoming",
@@ -50,10 +51,8 @@ export function toDateInput(ts) {
 // 振込予定日: 申請月の翌々月末
 export function calcExpectedDeposit(applicationDateStr) {
   if (!applicationDateStr) return null;
-  const d = new Date(applicationDateStr);
-  const year = d.getFullYear();
-  const month = d.getMonth() + 3; // +2ヶ月 → 翌々月末 = +3ヶ月の0日
-  return new Date(year, month, 0);
+  // 申請月（JST）の2か月後の月末＝翌々月末。戻りは 0:00 JST の Date（端末の時計の地域に左右されない・2026-12-13 3-3）
+  return jstMonthEnd(applicationDateStr, 2);
 }
 
 // 失注の理由を聞くモーダル（案件詳細・カンバン共用）。2026-10-19

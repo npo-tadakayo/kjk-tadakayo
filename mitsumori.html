@@ -1499,7 +1499,16 @@
   }
 
   /* ──────── 日付 ──────── */
-  function fmtDate(d) { return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`; }
+  /* 日付の組み立ては日本時間（JST）固定。端末の時計の地域に左右されない（2026-12-13 第3段 3-3）。
+     ここは admin/js/jst-date.js の jstParts・jstJaDate・jstYmd・jstAddMonths と同じ式の写し
+     （ログイン不要の公開ページなので admin の部品を import できない）。式を変えるときは両方を直す。scripts/guard-ledger.mjs の jst-date-single-source が見張る */
+  function jstParts(d) {
+    const t = new Date(d.getTime() + 9 * 3600e3);
+    return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() };
+  }
+  function fmtDate(d) { const p = jstParts(d); return `${p.y}年${p.m}月${p.d}日`; }
+  function jstYmd8(d) { const p = jstParts(d); return `${p.y}${String(p.m).padStart(2, '0')}${String(p.d).padStart(2, '0')}`; }
+  function jstAddMonths(d, n) { const p = jstParts(d); return new Date(Date.UTC(p.y, p.m - 1 + n, p.d) - 9 * 3600e3); } /* 月末は繰り上がる（setMonth と同じ） */
 
   /* ──────── 見積番号（発行前のプレビュー用プレースホルダ。実際の番号はサーバ採番） ──────── */
   function genEstNo() {
@@ -2418,7 +2427,7 @@
       ? [corp, offices[0].officeName].filter(Boolean).join('_')
       : [corp, offices.length ? `${offices.length}事業所` : ''].filter(Boolean).join('_');
     const today = new Date();
-    const dateStr = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`;
+    const dateStr = jstYmd8(today);
     const orig = document.title;
     document.title = nameForFile
       ? `見積書_介護情報基盤伴走支援_${nameForFile}_${dateStr}`
@@ -2665,8 +2674,7 @@
     }
 
     const today = new Date();
-    const expiry = new Date(today);
-    expiry.setMonth(expiry.getMonth() + 1);
+    const expiry = jstAddMonths(today, 1);
 
     const zeroBadge = c.selfPay === 0 ? `<span class="badge-zero">自己負担 ¥0</span>` : '';
     const extraRow = c.extraPartTotal > 0 ? `

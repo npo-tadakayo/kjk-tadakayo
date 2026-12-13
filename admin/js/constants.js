@@ -2,6 +2,7 @@
 // 13ステータスの数値はそのまま。表示・整理のため 5 フェーズに束ねる。
 // 旧: cases.js / kanban.js / dashboard.js に重複していた定義をここへ集約。
 
+import { jstJaDate } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 import { normalizeEmail, normalizePhone } from "./normalize.js"; // 重複判定キーに全角のゆれを持ち込まない
 import { isDupExcludedPair } from "./service-types.js"; // 同じ事業所の別事業（事業種別が違う・コピーでつながった組）は重複にしない（2026-11-01）
 
@@ -199,7 +200,7 @@ export function resolveDeadline(settings) {
 // 期限の和文ラベル（例: 2027年3月12日）
 export function deadlineLabel(deadline) {
   const d = deadline instanceof Date ? deadline : DEADLINE;
-  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+  return jstJaDate(d); // 端末の時計ではなく JST で組み立てる（2026-12-13 3-3）
 }
 // 共通ヘルパ（引数で期限を渡せる。未指定なら既定値 DEADLINE）
 export function daysUntilDeadline(deadline) {
