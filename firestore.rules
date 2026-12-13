@@ -364,6 +364,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // 伴走実績・報酬の月の締め（2026-12-14 第4段）と、締めを外した履歴（rewardClosings/{月}/history）。
+    // 全員分の報酬が入っているので、クライアントからは読めない・書けない（管理者も同じ）。読み書きは Functions（Admin SDK）の
+    // getRewardReport・closeRewardMonth・reopenRewardMonth だけ。本人の分は Callable が絞って返す。
+    match /rewardClosings/{document=**} {
+      allow read, write: if false;
+    }
+
     // それ以外（案件・事業所・在庫・発注・出荷・設定・カウンタ等）は登録スタッフのみ
     //
     // ⚠ 2026-10-20 修正: Firestore のルールは「どれか1つの match が許せば通る」。この「その他すべて」は
@@ -385,15 +392,17 @@ service cloud.firestore {
     //    2026-12-12（決定3・ズレ一覧 R2・2-1b）: cases は update も対象から外す（状態の変更の条件つき・上の個別 match）。create は今まで通りここ。
     //      サブコレクション（cases/{id}/...）の update は上の個別 match で isEditor に戻している。
     //    2026-12-12（決定19・ズレ一覧 R3・2-1b）: _belowStandardLog（標準額より安い伴走支援費の出荷の記録・Functions だけが書く）は読み書きとも対象から外す。
+    //    2026-12-14（伴走実績・報酬 第4段）: rewardClosings（月の締め・締めを外した履歴〔rewardClosings/{月}/history〕。Functions だけが読み書きする）も読み書きとも対象から外す。
+    //      人ごとの報酬の全員分が入っているので、クライアントからは読めない（本人の分は Callable getRewardReport が絞って返す）。
     match /{coll}/{document=**} {
       // _notifyLog・_rateLimit・_belowStandardLog は読みも管理者に絞る（ここで読めてしまうと個別 match の「管理者だけ」が素通りになる）
-      allow read: if isRegistered() && !(coll in ["_notifyLog", "_rateLimit", "_belowStandardLog"]);
+      allow read: if isRegistered() && !(coll in ["_notifyLog", "_rateLimit", "_belowStandardLog", "rewardClosings"]);
       allow create: if isEditor()
-        && !(coll in ["users", "leadTokens", "products", "partners", "cases", "supportBadges", "supportEvaluations", "_belowStandardLog", "appConfig", "_notifyLog", "_rateLimit", "learningProgress", "consentSignedFiles"]);
+        && !(coll in ["users", "leadTokens", "products", "partners", "cases", "supportBadges", "supportEvaluations", "_belowStandardLog", "appConfig", "_notifyLog", "_rateLimit", "learningProgress", "consentSignedFiles", "rewardClosings"]);
       allow update: if isEditor()
-        && !(coll in ["users", "leadTokens", "products", "partners", "cases", "supportBadges", "supportEvaluations", "_belowStandardLog", "appConfig", "_notifyLog", "_rateLimit", "learningProgress", "consentSignedFiles"]);
+        && !(coll in ["users", "leadTokens", "products", "partners", "cases", "supportBadges", "supportEvaluations", "_belowStandardLog", "appConfig", "_notifyLog", "_rateLimit", "learningProgress", "consentSignedFiles", "rewardClosings"]);
       allow delete: if isEditor()
-        && !(coll in ["users", "leadTokens", "products", "partners", "cases", "supportBadges", "supportEvaluations", "_belowStandardLog", "appConfig", "_notifyLog", "_rateLimit", "learningProgress", "consentSignedFiles"]);
+        && !(coll in ["users", "leadTokens", "products", "partners", "cases", "supportBadges", "supportEvaluations", "_belowStandardLog", "appConfig", "_notifyLog", "_rateLimit", "learningProgress", "consentSignedFiles", "rewardClosings"]);
     }
   }
 }

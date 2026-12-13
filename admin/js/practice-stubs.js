@@ -19,6 +19,7 @@ import { stepOf, finalConfirmOn, requestMissing, requestMissingText, validateAcc
 import { validatePatch, composeOfficeAddress, resolveKeep, buildAliases, checkMerge, pickRestorable, canRestoreTo, shipmentSyncPlan, shipmentSyncActivity, shipmentSyncActivityId } from "/js/office-merge.js";
 import { groupOf as joinGroupOf, pickLatest as joinPickLatest, checkJoinCandidates, planGroupAssignment, planLeave, canLeaveState, MAX_GROUP_SIZE as JOIN_MAX, TOO_MANY as JOIN_TOO_MANY, checkCreateCandidates, groupSizeAfterCreate, planCreateAssignment, carryGroupFields, isStamped as joinIsStamped } from "/js/quote-group-join-rules.js"; // まとめ見積もりに入れる・外す（2026-12-13 U9a・本物は functions/index.js の staffJoinQuoteGroup / staffLeaveQuoteGroup）
 import { checkSendRequest as sendCheckRequest, groupMailSubject as sendGroupSubject, isResendMail as sendIsResend } from "/js/quote-group-send-rules.js"; // まとめて事業所へ送付の判定（2026-12-13 U9c・本物は functions/index.js の staffSendQuoteGroupMail）
+import { ratesFrom as rewardRatesFrom, buildMonthlyReport as buildRewardReport } from "/js/reward-core.js"; // 伴走実績・報酬の数え方（本物の getRewardReport と同じ正本・2026-12-14）
 import { replyMarkForSend } from "/js/reply-wait.js";
 import { addActivityWithMark } from "/js/reply-wait-ui.js"; // 見積メールの対応記録に付ける「返事待ち」の印（2026-12-13 U10・本物は functions/index.js の replyMarkFor）
 import { TRAINER_PRACTICE_STUBS } from "/js/practice-stubs-trainer.js"; // トレーナー認定の代役（2026-11-12・別ファイル）
@@ -1987,5 +1988,41 @@ export const PRACTICE_STUBS = {
     if (s.fulfillment === "direct") throw fail("直送（AB Circleから直接）の出荷は倉庫で扱いません");
     await updateDoc(ref, { warehouseNote: v.note ? v.note : deleteField(), updatedAt: serverTimestamp() });
     return { ok: true };
+  },
+
+  // ===== 伴走実績・報酬（2026-12-14・本物は functions/reward.js の getRewardReport / closeRewardMonth / reopenRewardMonth） =====
+  // 練習DBの記録・請求書から、本物と同じ数え方（reward-core.js）で数える。管理者は全員分・それ以外は自分の分だけ（ロールは本番の users）。
+  // 月の締め・締めを外すは何も書かない（練習の記録を固定しないため）。管理者でなければ本物と同じく断る。
+  async getRewardReport({ month }) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month || ""))) throw fail("月は YYYY-MM の形で指定してください");
+    const u = me();
+    let user = null;
+    try { const snap = await getDoc(doc(getProdFirestore(getApp()), "users", u.email)); user = snap.exists() ? snap.data() : null; } catch (_) { user = null; }
+    const admin = isAdminRole(user);
+    let settings = {};
+    try { const ss = await getDoc(doc(db(), "appConfig", "settings")); if (ss.exists()) settings = ss.data(); } catch (_) { settings = {}; }
+    const rates = rewardRatesFrom(settings);
+    const [cs, sc, sh] = await Promise.all(["cases", "supportChecklists", "shipments"].map((c) => getDocs(collection(db(), c))));
+    const performances = {};
+    sc.docs.forEach((d) => { const p = d.data().performance; if (p && p.date) performances[d.id] = p; });
+    const report = buildRewardReport({
+      cases: cs.docs.map((d) => ({ _id: d.id, ...d.data() })), performances, shipments: sh.docs.map((d) => d.data()),
+      rates, month, viewerId: admin ? undefined : u.email,
+    });
+    return {
+      ok: true, month, scope: admin ? "all" : "self", viewer: u.email.toLowerCase(), rates: admin ? rates : null,
+      report: { people: report.people, ojt: report.ojt, almost: report.almost, totals: report.totals },
+      closing: null, diff: null, closedMonths: [], generatedAt: new Date().toISOString(),
+    };
+  },
+  async closeRewardMonth() {
+    await practiceAdmin();
+    showPracticeNotice("練習モードのため、月は締めていません");
+    return { ok: true, practice: true };
+  },
+  async reopenRewardMonth() {
+    await practiceAdmin();
+    showPracticeNotice("練習モードのため、締めは外していません");
+    return { ok: true, practice: true };
   },
 };

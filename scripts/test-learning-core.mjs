@@ -637,10 +637,11 @@ const V = await import("../admin/js/video-catalog.js");
 t("「画面が新しくなりました」: 文面と対象は video-catalog.js の1か所・U1/U2 と STEP4 だけに出る", () => {
   const N = V.SCREEN_CHANGE_NOTICE;
   assert.deepEqual(N.videos, ["U1", "U2"]); assert.deepEqual(N.steps, ["S4"]);
-  assert.equal(N.items.length, 6); // 6つめ: 事業所の「都道府県が未入力」（2026-12-14 U11）。5つめ: 「やりとり（返事待ち）」（2026-12-13 U10）。4つめ: 見積もりのカードの「同じ法人の事業所とまとめる」（2026-12-13 U9a）
+  assert.equal(N.items.length, 7); // 7つめ: 「伴走実績・報酬」（2026-12-14 第3段）。6つめ: 事業所の「都道府県が未入力」（2026-12-14 U11）。5つめ: 「やりとり（返事待ち）」（2026-12-13 U10）。4つめ: 見積もりのカードの「同じ法人の事業所とまとめる」（2026-12-13 U9a）
   assert.match(N.items[3], /同じ法人の事業所とまとめる/); assert.match(N.items[3], /同じ法人の事業所をまとめて見積もる/); // U9b で同じ項目に追記
   assert.match(N.items[3], /まとめて事業所へ送付/); // U9c で同じ項目に追記
   assert.match(N.items[4], /やりとり（返事待ち）/); assert.match(N.items[4], /返事があった/); assert.match(N.items[4], /返事を待つ/); // U10
+  assert.match(N.items[6], /伴走実績・報酬/); assert.match(N.items[6], /月ごとの件数と報酬/);
   assert.match(N.items[0], /今日やること・受付・担当・見積・発注・訪問・伴走支援・出荷・請求・入金・申請・完了・調べる・管理/);
   const esc = (x) => String(x);
   for (const id of ["U1", "U2"]) { const h = V.screenChangeNoticeHtml("video", id, esc); assert.match(h, /画面が新しくなりました/); assert.match(h, /止まっている案件/); }

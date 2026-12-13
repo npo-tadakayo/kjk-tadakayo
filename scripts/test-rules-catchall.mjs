@@ -12,6 +12,7 @@
 //     スタッフは商品の在庫の数・認定パートナーの発注案内の記録だけ（決定15）／商品を読めるのは登録職員と有効な認定パートナーだけ（決定16）
 //   ・2026-12-12 2-1b: 承諾書のスイッチがオンのとき、受注前の案件を受注確定より先へ進める状態の変更は管理者だけ（決定3・R2）／
 //     標準額より安い出荷の記録 _belowStandardLog は Functions だけが書き、管理者だけが読む（決定19・R3）
+//   ・2026-12-14 伴走実績・報酬 第4段: 月の締め rewardClosings（履歴 history も）はクライアントから読み書きできない（管理者も）。単価 rewardRates は管理者だけが書ける
 //
 // 実行手順（依存はリポジトリに入れない。本番に繋がらない demo- プロジェクトIDで動かす）
 //   mkdir -p <作業用>/rules-test && cd <作業用>/rules-test && npm init -y && npm i @firebase/rules-unit-testing firebase
@@ -350,6 +351,38 @@ await t("admin は記録を読める", () => yes(getDoc(doc(as(ADMIN), "_belowSt
 await t("admin でも記録を書き換えられない・消せない（Functions だけ）", async () => {
   await no(updateDoc(doc(as(ADMIN), "_belowStandardLog", "ship1_10000"), { amount: 1 }));
   await no(deleteDoc(doc(as(ADMIN), "_belowStandardLog", "ship1_10000")));
+});
+
+// 2026-12-14 伴走実績・報酬 第4段: 月の締め rewardClosings（と履歴 rewardClosings/{月}/history）は、クライアントからは読めない・書けない（管理者も）。Functions（Admin SDK）だけが使う
+console.log("第4段 月の締め rewardClosings（全員分の報酬が入っている）");
+await env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), "rewardClosings", "2026-11"), { month: "2026-11", report: { people: [] } });
+  await setDoc(doc(ctx.firestore(), "rewardClosings", "2026-11", "history", "h1"), { reason: "x" });
+});
+for (const [who, email] of [["staff", STAFF], ["admin", ADMIN], ["viewer", VIEWER]]) {
+  await t(`${who} は rewardClosings を読めない（文書・一覧・履歴）`, async () => {
+    await no(getDoc(doc(as(email), "rewardClosings", "2026-11")));
+    await no(getDocs(collection(as(email), "rewardClosings")));
+    await no(getDoc(doc(as(email), "rewardClosings", "2026-11", "history", "h1")));
+    await no(getDocs(collection(as(email), "rewardClosings", "2026-11", "history")));
+  });
+  await t(`${who} は rewardClosings を作れない・書き換えられない・消せない（履歴も）`, async () => {
+    await no(setDoc(doc(as(email), "rewardClosings", "2026-12"), { month: "2026-12" }));
+    await no(updateDoc(doc(as(email), "rewardClosings", "2026-11"), { month: "x" }));
+    await no(deleteDoc(doc(as(email), "rewardClosings", "2026-11")));
+    await no(setDoc(doc(as(email), "rewardClosings", "2026-11", "history", "h2"), { reason: "y" }));
+    await no(deleteDoc(doc(as(email), "rewardClosings", "2026-11", "history", "h1")));
+  });
+}
+await t("未認証も rewardClosings を読めない・書けない", async () => {
+  await no(getDoc(doc(anon(), "rewardClosings", "2026-11")));
+  await no(setDoc(doc(anon(), "rewardClosings", "2026-12"), { month: "2026-12" }));
+});
+await t("単価 appConfig/settings.rewardRates: admin は書ける・staff は書けない・staff も読める（画面が単価を出す）", async () => {
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "appConfig", "settings"), { a: 1 }));
+  await yes(setDoc(doc(as(ADMIN), "appConfig", "settings"), { rewardRates: { performer: 15000, trainee: 5000, triage: 1000 } }, { merge: true }));
+  await no(setDoc(doc(as(STAFF), "appConfig", "settings"), { rewardRates: { performer: 1, trainee: 1, triage: 1 } }, { merge: true }));
+  await yes(getDoc(doc(as(STAFF), "appConfig", "settings")));
 });
 
 await env.cleanup();

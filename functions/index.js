@@ -5579,3 +5579,12 @@ exports.onSupportBadgeCreated = onDocumentCreated(
   { document: "supportBadges/{badgeId}", database: "(default)", region: "asia-northeast1", serviceAccount: SA_BATCH, retry: true },
   (event) => BadgeRoleWatch.handleBadgeCreated(event)
 );
+
+// ===== 伴走実績・報酬（2026-12-14 第3段・第4段）=====
+// getRewardReport（管理者は全員分・それ以外は自分の分だけ）／ closeRewardMonth・reopenRewardMonth（管理者だけ・月の締めと取り消し）。
+// 本体は functions/reward.js（数え方は reward-core.mjs＝正本 admin/js/reward-core.js のコピー）。締めの置き場 rewardClosings は Functions だけが読み書きする（firestore.rules）。
+// ⚠️ 出す順番: この関数を先に出してから Hosting（画面が呼ぶため）。索引の追加は要らない（日付の文字列の範囲検索だけ）。
+const Reward = require("./reward")({ db, admin, requireStaff, SA_BATCH });
+exports.getRewardReport = Reward.getRewardReport;
+exports.closeRewardMonth = Reward.closeRewardMonth;
+exports.reopenRewardMonth = Reward.reopenRewardMonth;

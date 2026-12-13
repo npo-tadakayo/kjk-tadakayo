@@ -510,3 +510,17 @@ export async function readReplyWaitDays() {
   const f = (await r.json()).fields || {};
   return f.replyWaitDays?.integerValue != null ? Number(f.replyWaitDays.integerValue) : (f.replyWaitDays?.stringValue ?? null);
 }
+
+// 伴走実績・報酬の単価（2026-12-14 第3段）: 画面が appConfig/settings.rewardRates に保存した値を読む・片付ける
+export async function readRewardRates() {
+  assertLocal();
+  const r = await fetch(`${DOCS()}/appConfig/settings`, { headers: { Authorization: "Bearer owner" } });
+  if (!r.ok) return null;
+  const m = (await r.json()).fields?.rewardRates?.mapValue?.fields;
+  if (!m) return null;
+  return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Number(v.integerValue)]));
+}
+export async function deleteRewardRates() {
+  assertLocal();
+  await req("DELETE", `${DOCS()}/appConfig/settings`).catch(() => {});
+}

@@ -1,0 +1,245 @@
+// admin/js/rewards.js — 「伴走実績・報酬」画面（2026-12-14 第3段・第4段）
+// 数字はサーバーの Callable getRewardReport が数えて返す（管理者は全員分・それ以外は自分の分だけ。ほかの人の報酬は届かない）。
+// 月の締め・締めを外すは管理者だけ（closeRewardMonth・reopenRewardMonth）。単価は appConfig/settings.rewardRates（管理者だけが書ける）。
+// 数え方の正本は reward-core.js、画面の部品は reward-view.js（テスト: scripts/test-reward-view.mjs）。
+// 練習モードでは Callable が練習用の代役（practice-stubs.js）に替わり、練習DBの記録から数える。月は締められない。
+import { esc } from "./html-escape.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, doc, setDoc, isPracticeMode } from "/js/fs.js";
+import { getFunctions, httpsCallable } from "/js/fn.js";
+import { gateRole, applyViewerMode } from "/js/role.js";
+import { jstDateTimeStr } from "/js/jst-date.js";
+import { yen } from "/js/money-format.js";
+import { ROLE_LABEL, reportCsvRows } from "/js/reward-core.js";
+import { monthChoices, jstMonthOf, isMonth, monthLabel, csvText, csvFileName, parseRates, sortOjt, DIFF_LABEL, ALMOST_LABEL } from "/js/reward-view.js";
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const functions = getFunctions(app, "asia-northeast1");
+const getReportFn = httpsCallable(functions, "getRewardReport");
+const closeFn = httpsCallable(functions, "closeRewardMonth");
+const reopenFn = httpsCallable(functions, "reopenRewardMonth");
+
+export const ALMOST_SHOW = 100; // 「あと一歩」の一覧に出す最大の件数（残りは件数だけ）
+
+let data = null;       // 最後に読んだ getRewardReport の結果
+let loadSeq = 0;
+let busy = false;
+const nowMonth = jstMonthOf(Date.now());
+
+const $ = (id) => document.getElementById(id);
+function toast(m) { const t = $("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(t._t); t._t = setTimeout(() => { t.style.display = "none"; }, 3200); }
+const errText = (e) => String((e && e.message) || e).replace(/^FirebaseError:\s*/, "");
+
+const caseLink = (id, num, office) =>
+  `<a href="/case-detail.html?id=${esc(id)}" data-viewer-ok>#${esc(num)} ${esc(office || "（事業所名なし）")}</a>`;
+
+// ===== 描く =====
+function renderMonthSel(selected, closedMonths) {
+  const sel = $("monthSel");
+  const closed = new Set(closedMonths || []);
+  const list = monthChoices(Date.now(), 24);
+  if (!list.some((c) => c.value === selected)) list.push({ value: selected, label: monthLabel(selected) });
+  sel.innerHTML = list.map((c) => `<option value="${esc(c.value)}"${c.value === selected ? " selected" : ""}>${esc(c.label)}${closed.has(c.value) ? "（締め済み）" : ""}</option>`).join("");
+}
+
+function peopleHtml(d) {
+  const people = d.report.people || [];
+  if (!people.length) return `<div class="empty-state"><i class="ti ti-report-money" aria-hidden="true"></i><p>${d.scope === "all" ? "この月に数えた報酬はありません。" : "この月に数えた、あなたの報酬はありません。"}</p></div>`;
+  const linesTable = (lines) => `<table class="rw-lines"><thead><tr><th>案件</th><th>サービス種別</th><th>請求書番号</th><th>役</th><th class="num">金額</th></tr></thead><tbody>${
+    lines.map((l) => `<tr><td>${caseLink(l.caseId, l.caseNumber, l.officeName)}</td><td>${esc(l.serviceType || "—")}</td><td>${esc(l.invoiceNo || "—")}</td><td>${esc(ROLE_LABEL[l.role] || l.role)}</td><td class="num">${yen(l.amount)}</td></tr>`).join("")
+  }</tbody></table>`;
+  if (d.scope === "self") {
+    const p = people[0];
+    return `<p style="margin:0;padding:12px 16px;font-weight:700">${esc(p.userName)}さん：${p.count}件・合計 ${yen(p.total)}</p>${linesTable(p.lines)}`;
+  }
+  return `<table id="rwPeople"><thead><tr><th>氏名</th><th class="num">件数</th><th class="num">報酬の合計</th><th>内訳</th></tr></thead><tbody>${
+    people.map((p, i) => `<tr data-person="${esc(p.userId)}"><td>${esc(p.userName)}</td><td class="num">${p.count}</td><td class="num">${yen(p.total)}</td>
+      <td><button class="btn btn-secondary" type="button" data-rw-toggle="${i}" aria-expanded="false" data-viewer-ok style="font-size:12px;padding:4px 10px">内訳を見る</button></td></tr>
+      <tr class="rw-detail" data-rw-detail="${i}" hidden><td colspan="4">${linesTable(p.lines)}</td></tr>`).join("")
+  }<tr class="rw-total"><td><strong>合計</strong></td><td class="num"><strong>${d.report.totals.count}</strong></td><td class="num"><strong>${yen(d.report.totals.total)}</strong></td><td></td></tr></tbody></table>`;
+}
+
+function ojtHtml(d) {
+  const list = sortOjt(d.report.ojt || []);
+  if (!list.length) return `<div class="empty-state"><p>練習生のトレーニングの記録はありません。</p></div>`;
+  return `<table id="rwOjt"><thead><tr><th>練習生</th><th class="num">${esc(monthLabel(d.month))}</th><th class="num">累積</th><th></th></tr></thead><tbody>${
+    list.map((o) => `<tr data-ojt="${esc(o.userId)}"${o.over ? ' data-over="1" style="background:#fde4e4"' : ""}><td>${esc(o.userName)}</td><td class="num">${(o.month && o.month[d.month]) || 0}回</td><td class="num">${o.cumulative}回</td>
+      <td>${o.over ? '<span class="badge badge-reply-late">3回を超えています</span>' : ""}</td></tr>`).join("")
+  }</tbody></table>`;
+}
+
+function almostHtml(d) {
+  const list = d.report.almost || [];
+  if (!list.length) return `<div class="empty-state"><p>ありません。</p></div>`;
+  const shown = list.slice(0, ALMOST_SHOW);
+  return `<div class="table-wrap"><table id="rwAlmost"><thead><tr><th>案件</th><th>足りないもの</th></tr></thead><tbody>${
+    shown.map((a) => `<tr data-almost="${esc(a.caseId)}"><td>${caseLink(a.caseId, a.caseNumber, a.officeName)}</td><td>${esc(ALMOST_LABEL[a.reason] || a.reason)}</td></tr>`).join("")
+  }</tbody></table></div>${list.length > shown.length ? `<p class="todo-hint" style="margin:8px 16px">ほか ${list.length - shown.length} 件（新しい記録・請求書が入ると入れ替わります）</p>` : ""}`;
+}
+
+function closeHtml(d) {
+  const m = d.month;
+  if (d.closing) {
+    const at = jstDateTimeStr(d.closing.closedAt) || "—";
+    return `<div class="card-body" id="rwClosed"><p style="margin:0 0 8px"><i class="ti ti-lock" aria-hidden="true"></i> <strong>${esc(monthLabel(m))}は締め済みです</strong>（${esc(at)}・${esc(d.closing.closedByName || d.closing.closedBy)}さん）。いま出している数字は、締めたときのものです。</p>
+      <button class="btn btn-secondary" id="reopenOpenBtn" type="button">締めを外す…</button>
+      <div id="reopenForm" style="display:none;margin-top:10px">
+        <label class="form-label" for="reopenReason">締めを外す理由（記録に残ります）</label>
+        <textarea class="form-control" id="reopenReason" rows="2" maxlength="500"></textarea>
+        <button class="btn btn-danger" id="reopenBtn" type="button" style="margin-top:8px">この月の締めを外す</button>
+      </div></div>`;
+  }
+  if (m > nowMonth) return `<div class="card-body"><p style="margin:0" class="todo-hint">まだ来ていない月は締められません。</p></div>`;
+  return `<div class="card-body" id="rwOpen"><p style="margin:0 0 8px">${esc(monthLabel(m))}は、まだ締めていません。締めると、いまの数字が固定されます（あとで記録や請求書が変わっても、この月の数字は変わりません）。</p>
+    <button class="btn btn-primary" id="closeBtn" type="button"><i class="ti ti-lock" aria-hidden="true"></i> ${esc(String(Number(m.slice(5, 7))))}月を締める</button></div>`;
+}
+
+function diffHtml(d) {
+  const df = d.diff;
+  if (!df || !df.lines.length) return "";
+  return `<div class="card-header"><h2 style="font-size:16px;margin:0">${esc(monthLabel(df.month))}の締め後の差分</h2></div>
+    <p class="todo-hint" style="margin:8px 16px">${esc(monthLabel(df.month))}を締めたあとに、記録や請求書が変わって増えた・減った分です。締めた${esc(monthLabel(df.month))}の数字は変えていません。</p>
+    <div class="table-wrap"><table id="rwDiff"><thead><tr><th>案件</th><th>人</th><th>役</th><th class="num">金額</th><th></th></tr></thead><tbody>${
+    df.lines.map((l) => `<tr data-diff="${esc(l.kind)}"><td>${caseLink(l.caseId, l.caseNumber, l.officeName)}</td><td>${esc(l.userName)}</td><td>${esc(ROLE_LABEL[l.role] || l.role)}</td><td class="num">${yen(l.amount)}</td>
+      <td><span class="badge ${l.kind === "added" ? "badge-3" : "badge-reply-late"}">${esc(DIFF_LABEL[l.kind])}</span></td></tr>`).join("")
+  }</tbody></table></div>`;
+}
+
+function ratesHtml(d) {
+  const r = d.rates || {};
+  const practice = isPracticeMode();
+  const f = (id, label, v) => `<div class="form-group" style="margin:0"><label class="form-label" for="${id}">${esc(label)}</label><input class="form-control" id="${id}" inputmode="numeric" value="${esc(v)}" style="width:140px"${practice ? " disabled" : ""}> 円</div>`;
+  return `<div class="card-header"><h2 style="font-size:16px;margin:0">単価（1件あたり）</h2></div>
+    <div class="card-body"><div style="display:flex;gap:20px;flex-wrap:wrap;align-items:flex-end">
+      ${f("ratePerformer", "実施者（単独・見学・トレーナー）", r.performer)}${f("rateTrainee", "練習生", r.trainee)}${f("rateTriage", "振り分け", r.triage)}
+      <button class="btn btn-primary" id="rateSaveBtn" type="button"${practice ? " disabled" : ""}><i class="ti ti-device-floppy" aria-hidden="true"></i> 単価を保存</button></div>
+      <p class="todo-hint" style="margin:10px 0 0">${practice ? "練習モードでは単価を変えられません。" : "保存すると、まだ締めていない月の金額に反映されます（締めた月の数字は変わりません）。1 以上の整数で入れてください。"}</p></div>`;
+}
+
+function render() {
+  const d = data;
+  const admin = d.scope === "all";
+  renderMonthSel(d.month, d.closedMonths);
+  $("rwScope").textContent = admin ? "全員分を表示しています" : "あなたの分だけを表示しています";
+  $("peopleTitle").textContent = admin ? "人ごとの報酬" : "あなたの報酬";
+  $("ojtTitle").textContent = admin ? "OJT（練習生のトレーニング）" : "あなたのOJT（練習生のトレーニング）";
+  $("peopleEl").innerHTML = peopleHtml(d);
+  $("ojtCard").style.display = admin || (d.report.ojt || []).length ? "" : "none";
+  $("ojtEl").innerHTML = ojtHtml(d);
+  $("almostEl").innerHTML = almostHtml(d);
+  $("csvBtn").style.display = admin ? "" : "none";
+  $("csvBtn").disabled = !(d.report.people || []).length;
+
+  const closeEl = $("closeEl");
+  closeEl.style.display = admin ? "" : "none";
+  closeEl.innerHTML = admin ? closeHtml(d) : "";
+  const diff = diffHtml(d);
+  $("diffEl").style.display = diff ? "" : "none";
+  $("diffEl").innerHTML = diff;
+  const ratesEl = $("ratesEl");
+  ratesEl.style.display = admin && d.rates ? "" : "none";
+  ratesEl.innerHTML = admin && d.rates ? ratesHtml(d) : "";
+
+  const notes = [];
+  if (!admin && d.closing) notes.push(`${monthLabel(d.month)}は締め済みです（${jstDateTimeStr(d.closing.closedAt) || "—"}）。締めたときの数字を出しています。`);
+  if (d.diff && !d.diff.lines.length) notes.push(`${monthLabel(d.diff.month)}は締め済みで、締めたあとの変更はありません。`);
+  $("rwNote").textContent = notes.join(" ");
+  $("loadingEl").style.display = "none";
+  $("errEl").style.display = "none";
+  $("bodyEl").style.display = "";
+}
+
+// ===== 読む =====
+async function load(month) {
+  const seq = ++loadSeq;
+  $("loadingEl").style.display = ""; $("bodyEl").style.display = "none"; $("errEl").style.display = "none";
+  try {
+    const r = await getReportFn({ month });
+    if (seq !== loadSeq) return; // 月が続けて変わったときは、最後の読み込みだけを使う
+    data = r.data;
+    render();
+  } catch (e) {
+    if (seq !== loadSeq) return;
+    $("loadingEl").style.display = "none"; $("bodyEl").style.display = "none";
+    $("errEl").style.display = "";
+    $("errEl").innerHTML = `<div class="empty-state"><i class="ti ti-alert-triangle" aria-hidden="true"></i><p>報酬を読み込めませんでした。通信を確かめて、画面を読み込み直してください。（${esc(errText(e))}）</p></div>`;
+  }
+}
+
+// ===== 操作 =====
+function csvDownload() {
+  const rows = reportCsvRows({ people: data.report.people });
+  const blob = new Blob([csvText(rows)], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = csvFileName(data.month);
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function run(btn, fn, okMsg) {
+  if (busy) return;
+  busy = true; btn.disabled = true;
+  try {
+    const r = await fn();
+    toast(r && r.data && r.data.practice ? "練習モードのため、実際には変えていません" : okMsg);
+    await load(data.month);
+  } catch (e) {
+    toast(errText(e));
+    btn.disabled = false;
+  } finally { busy = false; }
+}
+
+function bindActions() {
+  $("monthSel").addEventListener("change", () => {
+    const m = $("monthSel").value;
+    history.replaceState(null, "", `?month=${encodeURIComponent(m)}`);
+    load(m);
+  });
+  $("csvBtn").addEventListener("click", csvDownload);
+  document.addEventListener("click", (ev) => {
+    const t = ev.target.closest && ev.target.closest("button");
+    if (!t) return;
+    if (t.dataset.rwToggle != null) {
+      const row = document.querySelector(`tr[data-rw-detail="${t.dataset.rwToggle}"]`);
+      const open = row.hidden;
+      row.hidden = !open;
+      t.setAttribute("aria-expanded", String(open));
+      t.textContent = open ? "内訳を閉じる" : "内訳を見る";
+    } else if (t.id === "closeBtn") {
+      const m = data.month;
+      if (!confirm(`${monthLabel(m)}を締めます。いまの数字（${data.report.totals.people}人・${data.report.totals.count}件・合計 ${yen(data.report.totals.total)}）が固定されます。よろしいですか？`)) return;
+      run(t, () => closeFn({ month: m }), `${monthLabel(m)}を締めました`);
+    } else if (t.id === "reopenOpenBtn") {
+      $("reopenForm").style.display = "";
+      $("reopenReason").focus();
+    } else if (t.id === "reopenBtn") {
+      const reason = $("reopenReason").value.trim();
+      if (!reason) { toast("締めを外す理由を入れてください"); return; }
+      if (!confirm(`${monthLabel(data.month)}の締めを外します。外した記録（理由つき）は残ります。よろしいですか？`)) return;
+      run(t, () => reopenFn({ month: data.month, reason }), `${monthLabel(data.month)}の締めを外しました`);
+    } else if (t.id === "rateSaveBtn") {
+      const p = parseRates({ performer: $("ratePerformer").value, trainee: $("rateTrainee").value, triage: $("rateTriage").value });
+      if (!p.ok) { toast(p.error); return; }
+      run(t, () => setDoc(doc(db, "appConfig", "settings"), { rewardRates: p.rates }, { merge: true }), "単価を保存しました");
+    }
+  });
+}
+
+// ===== 起動 =====
+onAuthStateChanged(auth, async (u) => {
+  if (!u || !u.email?.endsWith("@tadakayo.jp")) { location.href = "/index.html"; return; }
+  const myRole = await gateRole(db, u);
+  if (!myRole) return;
+  applyViewerMode(myRole);
+  $("userEmail").textContent = u.displayName || u.email;
+  $("logoutBtn").addEventListener("click", () => signOut(auth).then(() => location.href = "/index.html"));
+  bindActions();
+  const q = new URLSearchParams(location.search).get("month");
+  const month = isMonth(q) ? q : nowMonth;
+  renderMonthSel(month, []);
+  await load(month);
+});
