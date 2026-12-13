@@ -1496,20 +1496,20 @@ sequenceDiagram
 | 場所 | 中身 | 読める人 / 書ける人 |
 |---|---|---|
 | `appConfig/settings.rewardRates` | `{ performer, trainee, triage }`（正の整数。無い・不正なら既定 15000・5000・1000） | 読む＝登録職員 / 書く＝管理者だけ（既存の appConfig のルールのまま） |
-| `rewardClosings/{YYYY-MM}` | `{ month, status:"closed", report:{ people, ojt, totals, rates }, closedAt, closedBy, closedByName }`。`people[].lines[]` が人×役の行（案件ID・番号・事業所・サービス種別・請求書番号・金額） | **クライアントからは読み書きとも不可**（管理者も。`firestore.rules` の個別 match＋「その他すべて」から除外）。Functions だけ |
+| `rewardClosings/{YYYY-MM}` | `{ month, status:"closed", report:{ people, ojt, totals, rates }, carried:[{ kind:"added"か"removed", fromMonth, caseId, caseNumber, officeName, userId, userName, role, amount, month, invoiceNo }], closedAt, closedBy, closedByName }`。`people[].lines[]` が人×役の行（案件ID・番号・事業所・サービス種別・請求書番号・金額）。**`carried`＝締めた時点で画面に出ていた「締め済みの前の月たちの差分」（元の月 `fromMonth`）。締めた月の支払い＝ `report` ＋ `carried`**（`movedTo` は保存しない） | **クライアントからは読み書きとも不可**（管理者も。`firestore.rules` の個別 match＋「その他すべて」から除外）。Functions だけ |
 | `rewardClosings/{YYYY-MM}/history/{auto}` | 締めを外した記録 `{ reopenedAt, reopenedBy, reopenedByName, reason, previous:{ closedAt, closedBy, closedByName, report } }` | 同上。締めを外すと親の文書は消え、履歴だけが残る（締め直すときは新しい文書） |
 
 **Callable**（`functions/reward.js`・index.js は末尾で require と exports だけ・region asia-northeast1・fn-batch-sa）
 
 | 名前 | 権限 | 動き |
 |---|---|---|
-| `getRewardReport({ month })` | 登録済みで有効（練習生・倉庫は requireStaff が拒否） | 管理者は全員分、ほかは `viewerId`＝自分のメールで自分の分だけ（人・OJT・あと一歩・差分とも、サーバーで絞ってから返す）。締めた月は締めた数字（スタッフにも自分の行だけに絞る）。前の月が締めてあれば `diff`（締め後の差分）を付ける。単価 `rates` は管理者にだけ返す |
-| `closeRewardMonth({ month })` | 管理者 | 全員分を `rewardClosings/{月}` に `create`（すでにあれば `already-exists`＝二重に締めない・同時に押しても1つだけ）。未来の月は拒否 |
+| `getRewardReport({ month })` | 登録済みで有効（練習生・倉庫は requireStaff が拒否） | 管理者は全員分、ほかは `viewerId`＝自分のメールで自分の分だけ（人・OJT・あと一歩・差分とも、サーバーで絞ってから返す）。締めた月は締めた数字（スタッフにも自分の行だけに絞る）。M より前の締め済みのすべての月の「まだ払っていない差分」を `diffs:[{ month(元の月), lines[] }]` で付ける（M が締め済みなら保存した `carried` をそのまま返す）。単価 `rates` は管理者にだけ返す。非管理者には締めた管理者のメールを返さない（`closedBy` は空・名前と日時だけ）。非管理者が締め済みの月を見るときは読み込みを省く（`almostSkipped:true`・あと一歩は空） |
+| `closeRewardMonth({ month })` | 管理者 | 全員分を `rewardClosings/{月}` に `create`（すでにあれば `already-exists`＝二重に締めない・同時に押しても1つだけ）。**月が終わってから（JST で翌月1日以降）だけ**＝当月・未来の月は拒否。そのとき画面に出ていた差分を `carried` として一緒に固定 |
 | `reopenRewardMonth({ month, reason })` | 管理者 | 理由が必須（500字まで）。トランザクションで履歴を足して親を消す |
 
-**読む量の絞り方**: 対象月 M について、`supportChecklists` は `performance.date <= "M-31"`、`shipments` は `invoicedAt <= "M-31"`（日付の文字列の範囲検索・**索引の追加は要らない**）。案件は、その2つに出てくる案件だけを `getAll`（必要な項目だけ）。月 M の数字は記録・請求書の日付が M の末日以前のものだけで決まるので、結果は変わらない。OJT の累積と「あと一歩」は**その月の終わりの時点**の値になる。
+**読む量の絞り方**: 対象月 M について、`supportChecklists` は `performance.date <= "M-31"`、`shipments` は `invoicedAt <= "M-31"`（読む項目は `select` で絞る＝記録は `performance` だけ・出荷は `caseId`・`status`・`invoicedAt`・`soNumber`。1回の呼び出しで読み込みは1回で、前の月たちの数え直しも同じ結果から作る）（日付の文字列の範囲検索・**索引の追加は要らない**）。案件は、その2つに出てくる案件だけを `getAll`（必要な項目だけ）。月 M の数字は記録・請求書の日付が M の末日以前のものだけで決まるので、結果は変わらない。OJT の累積と「あと一歩」は**その月の終わりの時点**の値になる。
 
-**締め後の差分**: 月 M の画面に、前の月 P が締め済みなら P を「今の記録・請求書」で数え直し、締めた数字と行（案件・人・役・金額）で比べて増えた行・消えた行を返す。数え直しは**締めたときの単価**（`report.rates`）で行う（単価を変えただけで全行が差分に出ないように）。P の画面の数字は変えない。差分は直前の1か月だけ。
+**締め後の差分（台帳・2026-12-14 M1）**: 締め済みの月 X の「まだ払っていない差分」＝ いまの数え方での X の行（X を締めたときの単価で数える）と、**X で払った行**との違い。X で払った行＝ X のスナップショットの行 ＋ X より後に締めた月の `carried` のうち `fromMonth = X` の行（追加は足し・取り消しは引く）。キーは 案件・人・役・金額。`getRewardReport(M)` は M より前の締め済みのすべての月についてこれを出す（月ごとにまとめ、元の月を明記）。M を締めるとき、その一覧を `carried` に固定する＝次の月には同じ行が出ない（二重に払わない）／締め後に取り消した行は「取り消し」、取り消した行が再び現れれば「追加」になる。取り消しの行には、いまの完了月が元の月と違えば `movedTo`（取り消し→再発行で月が移ったとき・二重に払わない目印・M2）。X の画面の数字は変えない。CSV には差分の行も入る（役の列＝「差分（◯月分）」＋役・取り消しは金額マイナス）。
 
 **画面**: `admin/rewards.html`・`admin/js/rewards.js`（部品は `admin/js/reward-view.js`）。メニュー「調べる」。練習モードでは `practice-stubs.js` の代役が練習DBの記録から数える（月は締めない・単価は変えられない）。単価の保存は画面から `appConfig/settings` へ merge（管理者のルール）。
 

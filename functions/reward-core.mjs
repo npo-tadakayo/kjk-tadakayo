@@ -174,12 +174,22 @@ export function buildMonthlyReport({ cases, performances, shipments, rates, mont
   return { month: month || null, people: peopleOut, ojt: ojtOut, almost, totals };
 }
 
-/** CSV 用の行（最初の行が見出し）。列: 月・氏名・役・案件番号・事業所・サービス種別・請求書番号・金額 */
-export function reportCsvRows(report) {
+/**
+ * CSV 用の行（最初の行が見出し）。列: 月・氏名・役・案件番号・事業所・サービス種別・請求書番号・金額
+ * diffs（締め後の差分・[{ month, lines }]）を渡すと、その行も最後に足す。月は元の月・役の列は「差分（◯月分）」＋役・取り消しの金額はマイナス
+ */
+export function reportCsvRows(report, diffs) {
   const rows = [["月", "氏名", "役", "案件番号", "事業所", "サービス種別", "請求書番号", "金額"]];
   for (const p of (report && report.people) || []) {
     for (const l of p.lines) {
       rows.push([l.month, l.userName, ROLE_LABEL[l.role] || l.role, l.caseNumber, l.officeName, l.serviceType, l.invoiceNo, l.amount]);
+    }
+  }
+  for (const g of Array.isArray(diffs) ? diffs : []) {
+    const mo = Number(String(g.month || "").slice(5, 7));
+    for (const l of g.lines || []) {
+      const role = `差分（${mo}月分）${ROLE_LABEL[l.role] || l.role}${l.kind === "removed" ? "・取り消し" : ""}`;
+      rows.push([l.month || g.month, l.userName, role, l.caseNumber, l.officeName, l.serviceType || "", l.invoiceNo, l.kind === "removed" ? -l.amount : l.amount]);
     }
   }
   return rows;

@@ -2012,7 +2012,7 @@ export const PRACTICE_STUBS = {
     return {
       ok: true, month, scope: admin ? "all" : "self", viewer: u.email.toLowerCase(), rates: admin ? rates : null,
       report: { people: report.people, ojt: report.ojt, almost: report.almost, totals: report.totals },
-      closing: null, diff: null, closedMonths: [], generatedAt: new Date().toISOString(),
+      closing: null, diffs: [], closedMonths: [], almostSkipped: false, generatedAt: new Date().toISOString(),
     };
   },
   async closeRewardMonth() {

@@ -107,7 +107,7 @@ check("あと一歩: c3（請求書なし）・c4（記録なし）・c5（11月
   const a = Object.fromEntries(r.r.report.almost.map((x) => [x.caseId, x.reason]));
   return a.c3 === "no-invoice" && a.c4 === "no-record" && a.c5 === "no-invoice" && a.c0 === "no-invoice" && !("c1" in a) && !("c2" in a);
 })(), JSON.stringify(r.r.report.almost));
-check("締めていない・差分なし・締め済みの月の一覧は空", r.r.closing === null && r.r.diff === null && r.r.closedMonths.length === 0);
+check("締めていない・差分なし・締め済みの月の一覧は空", r.r.closing === null && Array.isArray(r.r.diffs) && r.r.diffs.length === 0 && r.r.closedMonths.length === 0);
 r = await report(ADMIN, NEXT);
 check("12月: c5 が入る（記録11/28・請求12/3 → 遅いほうの12月）", r.ok && byId(r)[STAFF]?.total === 15000 && byId(r)[STAFF].lines[0].caseId === "c5" && r.r.report.totals.total === 15000, JSON.stringify(r).slice(0, 300));
 
@@ -144,12 +144,15 @@ check("拒否のあいだ何も書かれていない", (await db.collection("rew
 r = await call("closeRewardMonth", ADMIN, { month: "2026-1" });
 check("月の形が正しくないと拒否", !r.ok && r.code === "invalid-argument");
 r = await call("closeRewardMonth", ADMIN, { month: "2099-01" });
-check("まだ来ていない月は締められない", !r.ok && r.code === "failed-precondition" && /まだ来ていない/.test(r.msg), JSON.stringify(r));
+check("まだ来ていない月は締められない", !r.ok && r.code === "failed-precondition" && /まだ終わっていない/.test(r.msg), JSON.stringify(r));
+const thisMonth = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 7);
+r = await call("closeRewardMonth", ADMIN, { month: thisMonth });
+check("当月（JST）は締められない（月が終わってから）・何も書かれない", !r.ok && r.code === "failed-precondition" && /まだ終わっていない/.test(r.msg) && (await get(db.collection("rewardClosings").doc(thisMonth))) === null, JSON.stringify(r));
 r = await call("closeRewardMonth", ADMIN, { month: MONTH });
 check("管理者は締められる（人数・合計が返る）", r.ok && r.r.ok && r.r.totals.people === 4 && r.r.totals.total === 36000, JSON.stringify(r));
 const cl = await get(db.collection("rewardClosings").doc(MONTH));
 check("rewardClosings/2026-11 に { month・report（人ごとの行・OJT・合計・単価）・closedAt・closedBy } が入る", cl && cl.month === MONTH && cl.report.people.length === 4 && cl.report.totals.total === 36000 && cl.report.rates.performer === 15000
-  && cl.closedBy === ADMIN && cl.closedByName === "管理者" && !!cl.closedAt && !("almost" in cl.report), JSON.stringify(cl).slice(0, 300));
+  && cl.closedBy === ADMIN && cl.closedByName === "管理者" && !!cl.closedAt && !("almost" in cl.report) && Array.isArray(cl.carried) && cl.carried.length === 0, JSON.stringify(cl).slice(0, 300));
 r = await call("closeRewardMonth", ADMIN, { month: MONTH });
 check("二重には締められない（すでに締めてあります）", !r.ok && r.code === "already-exists", JSON.stringify(r));
 check("二重に押しても締めの文書は変わらない（締めた人・日時はそのまま）", (await get(db.collection("rewardClosings").doc(MONTH))).closedAt.isEqual(cl.closedAt));
@@ -157,6 +160,8 @@ r = await report(ADMIN);
 check("締めた月を開くと closing（日時・誰）が付く・締め済みの月の一覧に入る", r.ok && r.r.closing && r.r.closing.closedBy === ADMIN && r.r.closing.closedByName === "管理者" && !!r.r.closing.closedAt && r.r.closedMonths.join() === MONTH, JSON.stringify(r).slice(0, 300));
 r = await report(STAFF);
 check("スタッフが締めた月を開いても、自分の分だけ（締めた数字・ほかの人は入らない）", r.ok && r.r.closing && names(r).join() === STAFF && r.r.report.totals.total === 15000 && ![OTHER, TRAINEE, TRIAGE].some((w) => JSON.stringify(r).includes(w)), JSON.stringify(r).slice(0, 300));
+check("L4: スタッフには締めた管理者のメールを返さない（名前と日時だけ）", r.ok && r.r.closing.closedBy === "" && r.r.closing.closedByName === "管理者" && !!r.r.closing.closedAt && !JSON.stringify(r).includes(ADMIN), JSON.stringify(r.r?.closing));
+check("M3: スタッフが締め済みの月を見るときは読み込みを省く（あと一歩は出さない印）", r.ok && r.r.almostSkipped === true && r.r.report.almost.length === 0);
 
 // ---------- D ----------
 section("D. 締めたあとの変更: 締めた月は変わらず、次の月に差分が出る");
@@ -168,8 +173,8 @@ r = await report(ADMIN);
 P = r.ok ? byId(r) : {};
 check("締めた月の数字は変わらない（職員 15,000・振り分け 1,000・合計 36,000・c6 は入らない・c1 は残る）", r.ok && r.r.report.totals.total === 36000 && P[STAFF].lines.length === 1 && P[STAFF].lines[0].caseId === "c1" && !r.r.report.people.some((p) => p.lines.some((l) => l.caseId === "c6")), JSON.stringify(r.r.report.totals));
 r = await report(ADMIN, NEXT);
-const dl = r.ok && r.r.diff ? r.r.diff.lines : [];
-check("次の月（12月）に diff が付く: 11月の差分", r.ok && r.r.diff && r.r.diff.month === MONTH && r.r.diff.closedBy === ADMIN, JSON.stringify(r.r.diff).slice(0, 200));
+const dl = r.ok && r.r.diffs && r.r.diffs[0] ? r.r.diffs[0].lines : [];
+check("次の月（12月）に diffs が付く: 11月分の差分・各行に元の月", r.ok && r.r.diffs.length === 1 && r.r.diffs[0].month === MONTH && dl.every((l) => l.fromMonth === MONTH), JSON.stringify(r.r.diffs).slice(0, 200));
 check("差分: c6 の職員 15,000 が「締め後に追加」・c1 の職員 15,000 と振り分け 1,000 が「締め後に取り消し」（計3行）", dl.length === 3
   && dl.some((l) => l.kind === "added" && l.caseId === "c6" && l.userId === STAFF && l.role === "performer" && l.amount === 15000)
   && dl.some((l) => l.kind === "removed" && l.caseId === "c1" && l.userId === STAFF && l.role === "performer" && l.amount === 15000)
@@ -178,11 +183,11 @@ check("差分の行に 案件番号・事業所・人の名前・役・金額 �
 check("12月の数字そのもの（人ごと）には差分は混ざらない（c5 の 15,000 だけ）", r.r.report.totals.total === 15000);
 r = await report(STAFF, NEXT);
 const sj = JSON.stringify(r);
-check("スタッフの12月: 差分は自分の行だけ（c6 追加・c1 取り消しの2行）。振り分け太郎・ほかの人は入らない", r.ok && r.r.diff.lines.length === 2 && r.r.diff.lines.every((l) => l.userId === STAFF) && !sj.includes(TRIAGE) && !sj.includes("振り分け太郎"), sj.slice(0, 300));
+check("スタッフの12月: 差分は自分の行だけ（c6 追加・c1 取り消しの2行）。振り分け太郎・ほかの人は入らない", r.ok && r.r.diffs.length === 1 && r.r.diffs[0].lines.length === 2 && r.r.diffs[0].lines.every((l) => l.userId === STAFF) && !sj.includes(TRIAGE) && !sj.includes("振り分け太郎"), sj.slice(0, 300));
 r = await report(ADMIN, "2027-01");
-check("2か月あとの月には差分は付かない（前の月が締めてあるときだけ）", r.ok && r.r.diff === null);
+check("M1: 2か月あとの月にも、まだ払っていない11月の差分が出る（直前の月でなくても取りこぼさない）", r.ok && r.r.diffs.length === 1 && r.r.diffs[0].month === MONTH && r.r.diffs[0].lines.length === 3, JSON.stringify(r.r?.diffs).slice(0, 200));
 r = await report(ADMIN, "2026-10");
-check("前の月（10月）が締めてなければ差分なし・10月は空", r.ok && r.r.diff === null && r.r.report.people.length === 0);
+check("前の月たちが締めてなければ差分なし・10月は空", r.ok && r.r.diffs.length === 0 && r.r.report.people.length === 0);
 
 // ---------- E ----------
 section("E. 締めを外す（管理者だけ・理由つき・履歴が残る）");
@@ -209,7 +214,7 @@ r = await report(ADMIN);
 P = r.ok ? byId(r) : {};
 check("外したあとは今の数字（c1 は消え・c6 が入る＝職員 15,000・ほか職員 15,000・練習生 5,000）・closing なし", r.ok && r.r.closing === null && P[STAFF]?.total === 15000 && P[STAFF].lines[0].caseId === "c6" && !P[TRIAGE] && r.r.report.totals.total === 35000, JSON.stringify(r.r.report.totals));
 r = await report(ADMIN, NEXT);
-check("12月の差分も無くなる（前の月が締め済みでなくなったため）", r.ok && r.r.diff === null);
+check("12月の差分も無くなる（前の月が締め済みでなくなったため）", r.ok && r.r.diffs.length === 0);
 r = await call("closeRewardMonth", ADMIN, { month: MONTH });
 check("外したあとは、もう一度締められる（いまの数字 35,000）", r.ok && r.r.totals.total === 35000, JSON.stringify(r));
 
@@ -217,13 +222,60 @@ check("外したあとは、もう一度締められる（いまの数字 35,000
 section("F. 単価: 管理者にだけ返る・変えても差分に出ない・金額は新しい単価");
 await db.collection("appConfig").doc("settings").set({ rewardRates: { performer: 20000, trainee: 6000, triage: 2000 } });
 r = await report(ADMIN, NEXT);
-check("単価を変えても、締めた月の差分には出ない（締めたときの単価で数え直す）", r.ok && r.r.diff && r.r.diff.lines.length === 0, JSON.stringify(r.r?.diff).slice(0, 200));
+check("単価を変えても、締めた月の差分には出ない（締めたときの単価で数え直す）", r.ok && r.r.diffs.length === 0, JSON.stringify(r.r?.diffs).slice(0, 200));
 check("12月の金額は新しい単価（職員 c5 = 20,000）・単価が管理者に返る", r.ok && r.r.report.totals.total === 20000 && r.r.rates.performer === 20000 && r.r.rates.trainee === 6000 && r.r.rates.triage === 2000, JSON.stringify(r.r?.rates));
 r = await report(ADMIN);
 check("締めた11月は、単価を変えても締めたときの数字のまま（35,000）", r.ok && r.r.report.totals.total === 35000 && r.r.closing, JSON.stringify(r.r?.report.totals));
 await db.collection("appConfig").doc("settings").set({ rewardRates: { performer: -1, trainee: "x", triage: 0 } });
 r = await report(ADMIN, NEXT);
 check("単価が正の整数でないときは既定の単価で数える", r.ok && r.r.rates.performer === 15000 && r.r.rates.trainee === 5000 && r.r.rates.triage === 1000);
+
+// ---------- G ----------
+section("G. 締め後の差分の台帳（M1）・移った月（M2）・読む量（M3）");
+await db.collection("appConfig").doc("settings").delete();
+await putCase("g1", 201); await putPerf("g1", { date: "2026-08-05", performerId: STAFF, performerName: "職員", mode: "solo" }); await putShip("sg1", "g1", "2026-08-10");
+await putCase("g2", 202, { assignedUserId: OTHER }); await putPerf("g2", { date: "2026-09-05", performerId: OTHER, performerName: "ほか職員", mode: "solo" }); await putShip("sg2", "g2", "2026-09-10");
+r = await call("closeRewardMonth", ADMIN, { month: "2026-08" });
+check("8月を締める（g1 の 15,000・持ち越しなし）", r.ok && r.r.totals.total === 15000 && r.r.carriedCount === 0, JSON.stringify(r));
+await putCase("g3", 203); await putPerf("g3", { date: "2026-08-20", performerId: STAFF, performerName: "職員", mode: "solo" }); await putShip("sg3", "g3", "2026-08-25"); // 8月分が締め後に増えた
+r = await report(ADMIN, "2026-09");
+check("9月の画面に、8月の差分（g3 追加 15,000・元の月 8月）が出る", r.ok && r.r.diffs.length === 1 && r.r.diffs[0].month === "2026-08" && r.r.diffs[0].lines.length === 1
+  && r.r.diffs[0].lines[0].kind === "added" && r.r.diffs[0].lines[0].caseId === "g3" && r.r.diffs[0].lines[0].fromMonth === "2026-08" && r.r.report.totals.total === 15000, JSON.stringify(r.r?.diffs));
+r = await call("closeRewardMonth", ADMIN, { month: "2026-09" });
+check("9月を締める（9月の数字 15,000・持ち越し1件）", r.ok && r.r.totals.total === 15000 && r.r.carriedCount === 1, JSON.stringify(r));
+const c9 = await get(db.collection("rewardClosings").doc("2026-09"));
+check("9月の締めに carried（g3・added・fromMonth 8月・movedTo は保存しない）が入る", c9.carried.length === 1 && c9.carried[0].caseId === "g3" && c9.carried[0].kind === "added" && c9.carried[0].fromMonth === "2026-08" && c9.carried[0].amount === 15000 && !("movedTo" in c9.carried[0]) && c9.report.totals.total === 15000, JSON.stringify(c9.carried));
+r = await report(ADMIN, "2026-10");
+check("M1: 9月に持ち越した8月の差分は、10月の画面には出ない（払い済み・二重に払わない）", r.ok && r.r.diffs.length === 0, JSON.stringify(r.r?.diffs));
+r = await report(ADMIN, "2026-09");
+check("締めた9月を開くと、保存した持ち越しをそのまま返す（数字は 15,000 のまま）", r.ok && r.r.closing && r.r.diffs.length === 1 && r.r.diffs[0].month === "2026-08" && r.r.diffs[0].lines[0].caseId === "g3" && r.r.report.totals.total === 15000, JSON.stringify(r.r?.diffs));
+r = await report(STAFF, "2026-09");
+check("スタッフ（g3 は職員の行）: 持ち越しは自分の行だけ・締めた管理者のメールは無い・読み込みを省く", r.ok && r.r.diffs.length === 1 && r.r.diffs[0].lines.every((l) => l.userId === STAFF) && r.r.closing.closedBy === "" && r.r.almostSkipped === true && !JSON.stringify(r).includes(ADMIN), JSON.stringify(r).slice(0, 300));
+r = await report(OTHER, "2026-09");
+check("ほか職員（g2 の人）: 持ち越し（職員の行）は1つも入らない", r.ok && r.r.diffs.length === 0 && !JSON.stringify(r).includes(STAFF) && !JSON.stringify(r).includes("g3"), JSON.stringify(r).slice(0, 300));
+// 9月を締めたあとの変更: g3 の請求書を取り消し（8月の払った分が消える）・g2 の請求書を取り消して10月に出し直し（9月の分が10月へ移る）
+await db.collection("shipments").doc("sg3").update({ status: "canceled" });
+await db.collection("shipments").doc("sg2").update({ status: "canceled" });
+await putShip("sg2b", "g2", "2026-10-03");
+r = await report(ADMIN, "2026-10");
+const byFrom = r.ok ? Object.fromEntries(r.r.diffs.map((g) => [g.month, g.lines])) : {};
+check("10月の画面: 8月分（g3 取り消し）と9月分（g2 取り消し）が月ごとに出る。8月に先に追加した分を二重に出さない", r.ok && r.r.diffs.map((g) => g.month).join() === "2026-08,2026-09" && byFrom["2026-08"].length === 1 && byFrom["2026-08"][0].kind === "removed" && byFrom["2026-08"][0].caseId === "g3" && byFrom["2026-09"].length === 1 && byFrom["2026-09"][0].kind === "removed" && byFrom["2026-09"][0].caseId === "g2", JSON.stringify(r.r?.diffs));
+check("M2: 取り消し→出し直しで10月に移った g2 には movedTo=2026-10。移っていない g3 には付かない", byFrom["2026-09"]?.[0]?.movedTo === "2026-10" && !("movedTo" in (byFrom["2026-08"]?.[0] || {})), JSON.stringify(r.r?.diffs));
+check("10月の数字は g2 の 15,000（出し直しの請求書で10月に数える）", r.r.report.totals.total === 15000 && byId(r)[OTHER]?.lines[0].caseId === "g2", JSON.stringify(r.r?.report.totals));
+r = await report(STAFF, "2026-10");
+check("スタッフの10月: 差分は自分の行（8月 g3）だけ・ほか職員の g2 は入らない", r.ok && r.r.diffs.length === 1 && r.r.diffs[0].month === "2026-08" && r.r.diffs[0].lines.every((l) => l.userId === STAFF) && !JSON.stringify(r).includes("ほか職員") && !JSON.stringify(r).includes(OTHER), JSON.stringify(r).slice(0, 300));
+r = await call("closeRewardMonth", ADMIN, { month: "2026-10" });
+const c10 = await get(db.collection("rewardClosings").doc("2026-10"));
+check("10月を締める: 10月の数字 15,000 と、持ち越し2件（8月 g3 取り消し・9月 g2 取り消し）を固定", r.ok && r.r.carriedCount === 2 && c10.carried.length === 2 && c10.carried.every((l) => l.kind === "removed" && l.fromMonth) && c10.report.totals.total === 15000, JSON.stringify(c10.carried).slice(0, 300));
+r = await report(ADMIN, "2026-12");
+check("M1: 10月に持ち越した分は、12月には出ない（8月・9月・10月とも払い済み）。11月は動いていない", r.ok && r.r.diffs.length === 0, JSON.stringify(r.r?.diffs));
+// 払い済みの台帳: g3 の請求書を出し直すと、8月の払った分（取り消し済み）が「追加」として戻る
+await putShip("sg3b", "g3", "2026-08-28");
+r = await report(ADMIN, "2026-12");
+check("取り消した行がまた現れたら「追加」として出る（払った台帳＝スナップショット＋持ち越しで比べる）", r.ok && r.r.diffs.length === 1 && r.r.diffs[0].month === "2026-08" && r.r.diffs[0].lines.length === 1 && r.r.diffs[0].lines[0].kind === "added" && r.r.diffs[0].lines[0].caseId === "g3", JSON.stringify(r.r?.diffs));
+r = await report(ADMIN, "2026-08");
+check("締めた8月自身には差分は出ない（締めたときの持ち越しは空）", r.ok && r.r.closing && r.r.diffs.length === 0 && r.r.report.totals.total === 15000);
+
 check("メール・Chat は外へ出ていない", outbound === 0, `outbound=${outbound}`);
 
 console.log(results.join("\n"));

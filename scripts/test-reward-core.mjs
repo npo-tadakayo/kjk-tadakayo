@@ -171,6 +171,14 @@ t("CSV の中身", () => {
   assert.equal(rows.reduce((s, r) => s + r[7], 0), 36000);
   assert.deepEqual(reportCsvRows(null), [["月", "氏名", "役", "案件番号", "事業所", "サービス種別", "請求書番号", "金額"]]);
 });
+t("CSV: 締め後の差分の行（役の列は「差分（◯月分）」・取り消しはマイナス・元の月）", () => {
+  const dl = (kind, amount) => ({ kind, caseId: "c9", caseNumber: 9, officeName: "事業所9", userId: "a", userName: "A", role: "performer", amount, month: "2026-11", invoiceNo: "INV-9" });
+  const rows = reportCsvRows(rep, [{ month: "2026-11", lines: [dl("added", 15000), dl("removed", 1000)] }]);
+  assert.equal(rows.length, 1 + 4 + 2);
+  assert.deepEqual(rows[5], ["2026-11", "A", "差分（11月分）実施者", 9, "事業所9", "", "INV-9", 15000]);
+  assert.deepEqual(rows[6], ["2026-11", "A", "差分（11月分）実施者・取り消し", 9, "事業所9", "", "INV-9", -1000]);
+  assert.equal(reportCsvRows(rep, []).length, 5);
+});
 t("正本と写しが同じ", () => {
   assert.ok(readFileSync(new URL("../admin/js/reward-core.js", import.meta.url)).equals(readFileSync(new URL("../functions/reward-core.mjs", import.meta.url))));
 });

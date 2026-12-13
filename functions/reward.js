@@ -4,12 +4,19 @@
 //   reopenRewardMonth({ month, reason }) … 管理者だけ。締めを外す。外した記録（理由つき）は rewardClosings/{月}/history に残る
 //
 // 決めたこと（設計 docs の「第3段・第4段」。迷って決めた点は報告に書いた）
-//   ・読む量を絞る: 実施の記録（supportChecklists）は performance.date が対象月の末日以前のものだけ、
-//     出荷（shipments）は invoicedAt が対象月の末日以前のものだけ読む（どちらも日付の文字列の範囲検索＝索引の追加は要らない）。
+//   ・読む量を絞る: 実施の記録（supportChecklists・performance だけ）は performance.date が対象月の末日以前のものだけ、
+//     出荷（shipments・必要な項目だけ）は invoicedAt が対象月の末日以前のものだけ読む（どちらも日付の文字列の範囲検索＝索引の追加は要らない）。
+//     1回の呼び出しで読み込みは1回。前の月たちの数え直しも同じ読み込み結果から作る（上限は見ている月の末日）。
 //     案件は、その2つに出てくる案件だけを getAll で読む（必要な項目だけ）。完了した月は記録と請求書の遅いほうの月なので、
 //     対象月の末日より後の日付は、その月の数字にも「あと一歩」にも影響しない（OJT の累積は「その月の終わりまで」の数になる）。
-//   ・締めた月の数字は動かさない。次の月の画面には「締め後の差分」（締めた月を今の記録・請求書で数え直した結果との違い）を出す。
-//     差分は締めたときの単価で数え直して比べる（単価を変えただけで全行が差分に出ないように）。比べる単位は 案件・人・役・金額
+//   ・締めた月の数字は動かさない。画面には「締め後の差分」（前の月たちを今の記録・請求書で数え直した結果との違い）を出す（M1・台帳の考え方）:
+//       月 M を締めるとき、スナップショットに report（M の数字）と carried（その時点で出ていた「締め済みの前の月たちの差分」の行・各行に元の月 fromMonth）を保存。
+//       締めた月の支払い＝ M の数字 ＋ carried。
+//       締め済みの月 X の「まだ払っていない差分」＝ いまの数え方での X の行 と、X で払った行（X のスナップショットの行 ＋ X より後に締めた月の carried の X 分の追加 − 取り消し）との違い。
+//       getRewardReport(M) は M より前の締め済みのすべての月について、これを月ごとに出す。M が締め済みなら保存した carried をそのまま返す。
+//     比べるときの単価は、その月を締めたときの単価（単価を変えただけで全行が差分に出ないように）。比べる単位は 案件・人・役・金額
+//   ・差分の取り消し行には、いまの完了月があれば movedTo（取り消し→再発行で別の月に移ったとき。二重に払わないための目印）
+//   ・月が終わってから（JST で翌月1日以降）だけ締められる（当月は締められない）。非管理者には締めた管理者のメールは返さない
 //   ・非管理者には、ほかの人の行・氏名・金額を一切返さない（人・OJT・あと一歩・差分とも、サーバーで絞ってから返す）
 //   ・練習生は requireStaff が止める（練習モードでは画面が練習用の代役を使う）
 // index.js から require("./reward")(deps) で作る。
@@ -35,21 +42,41 @@ function jstMonthNow(ms = Date.now()) {
 }
 const idOf = (s) => String(s || "").trim().toLowerCase();
 
-/** 締めた数字（snapshot.people）と、いま数え直した数字（live.people）の行の違い。比べる単位は 案件・人・役・金額 */
-function diffLines(snapshotPeople, livePeople) {
-  const keyOf = (l) => [l.caseId, l.userId, l.role, l.amount].join("|");
-  const flat = (people) => (Array.isArray(people) ? people : []).flatMap((p) => p.lines || []);
-  const before = new Map(flat(snapshotPeople).map((l) => [keyOf(l), l]));
+const keyOf = (l) => [l.caseId, l.userId, l.role, l.amount].join("|");
+const flat = (people) => (Array.isArray(people) ? people : []).flatMap((p) => p.lines || []);
+const sortLines = (a, b) => (String(a.caseNumber).localeCompare(String(b.caseNumber), "ja", { numeric: true }))
+  || (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0) || (a.kind < b.kind ? -1 : 1);
+const slim = (l) => ({
+  caseId: l.caseId, caseNumber: l.caseNumber, officeName: l.officeName, userId: l.userId, userName: l.userName,
+  role: l.role, amount: l.amount, month: l.month, invoiceNo: l.invoiceNo || "",
+});
+
+/** 払った行（Map: キー→行）と、いま数え直した数字（livePeople）の違い。比べる単位は 案件・人・役・金額 */
+function diffAgainstPaid(paid, livePeople) {
   const now = new Map(flat(livePeople).map((l) => [keyOf(l), l]));
   const out = [];
-  for (const [k, l] of now) if (!before.has(k)) out.push({ kind: "added", ...l });
-  for (const [k, l] of before) if (!now.has(k)) out.push({ kind: "removed", ...l });
-  out.sort((a, b) => (String(a.caseNumber).localeCompare(String(b.caseNumber), "ja", { numeric: true }))
-    || (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0) || (a.kind < b.kind ? -1 : 1));
-  return out.map((l) => ({
-    kind: l.kind, caseId: l.caseId, caseNumber: l.caseNumber, officeName: l.officeName, userId: l.userId, userName: l.userName,
-    role: l.role, amount: l.amount, month: l.month, invoiceNo: l.invoiceNo || "",
-  }));
+  for (const [k, l] of now) if (!paid.has(k)) out.push({ ...l, kind: "added" });
+  for (const [k, l] of paid) if (!now.has(k)) out.push({ ...l, kind: "removed" });
+  out.sort(sortLines);
+  return out.map((l) => ({ kind: l.kind, ...slim(l) }));
+}
+/** 締めた数字（snapshot.people）と、いま数え直した数字（live.people）の行の違い */
+function diffLines(snapshotPeople, livePeople) {
+  return diffAgainstPaid(new Map(flat(snapshotPeople).map((l) => [keyOf(l), l])), livePeople);
+}
+
+/** 締め済みの月 x で、すでに払った行。x のスナップショットの行 ＋ x より後に締めた月の carried の x 分（追加は足し・取り消しは引く） */
+function paidLinesOf(x, closings) {
+  const own = closings.find((c) => c.month === x);
+  const paid = new Map(flat((own && own.data.report && own.data.report.people) || []).map((l) => [keyOf(l), l]));
+  for (const c of closings) { // 月の昇順
+    if (c.month <= x) continue;
+    for (const l of c.data.carried || []) {
+      if (l.fromMonth !== x) continue;
+      if (l.kind === "added") paid.set(keyOf(l), l); else paid.delete(keyOf(l));
+    }
+  }
+  return paid;
 }
 
 /** 管理者でない人に返す形に絞る（その人の行だけ）。締めた数字・差分にも使う */
@@ -78,12 +105,12 @@ module.exports = function makeReward(deps) {
     return RC.ratesFrom(s);
   }
 
-  // 対象月の末日以前の記録と請求書を読み、案件を必要な分だけ読む
+  // 対象月の末日以前の記録と請求書を読み、案件を必要な分だけ読む（必要な項目だけ）
   async function loadData(month) {
     const end = monthEnd(month);
     const [scSnap, shSnap] = await Promise.all([
-      db.collection("supportChecklists").where("performance.date", "<=", end).get(),
-      db.collection("shipments").where("invoicedAt", "<=", end).get(),
+      db.collection("supportChecklists").where("performance.date", "<=", end).select("performance").get(),
+      db.collection("shipments").where("invoicedAt", "<=", end).select("caseId", "status", "invoicedAt", "soNumber").get(),
     ]);
     const performances = {};
     const ids = new Set();
@@ -109,14 +136,47 @@ module.exports = function makeReward(deps) {
     return { cases, performances, shipments };
   }
 
-  async function build(RC, month, rates, viewerId) {
-    const data = await loadData(month);
-    return RC.buildMonthlyReport({ ...data, rates, month, viewerId: viewerId || undefined });
+  // 締めてある月（月の昇順）。文書そのものを読む（数は月の数だけ）
+  async function loadClosings() {
+    const snap = await db.collection("rewardClosings").get();
+    return snap.docs.map((d) => ({ month: d.id, data: d.data() })).sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
   }
 
+  /**
+   * month より前の、締め済みのすべての月の「まだ払っていない差分」を、元の月ごとにまとめて返す（全員分）。
+   * data は month の末日までの読み込み結果（1回分）。月ごとの数え直しは同じ結果から、その月を締めたときの単価で作る
+   */
+  function pendingDiffs(RC, data, closings, month, rates, { withMoved }) {
+    const cmap = withMoved ? new Map(data.cases.map((k) => [k._id, k])) : null;
+    const groups = [];
+    for (const c of closings) {
+      if (c.month >= month) continue;
+      const crates = (c.data.report && c.data.report.rates) || rates;
+      const live = RC.buildMonthlyReport({ ...data, rates: crates, month: c.month });
+      const lines = diffAgainstPaid(paidLinesOf(c.month, closings), live.people).map((l) => {
+        const out = { ...l, fromMonth: c.month };
+        if (withMoved && l.kind === "removed") {
+          const kase = cmap.get(l.caseId);
+          if (kase) {
+            const comp = RC.completionOf(kase, data.performances[l.caseId], data.shipments);
+            if (comp.done && comp.month && comp.month !== l.month) out.movedTo = comp.month;
+          }
+        }
+        return out;
+      });
+      if (lines.length) groups.push({ month: c.month, lines });
+    }
+    return groups;
+  }
+  const groupByFrom = (lines) => {
+    const m = new Map();
+    for (const l of lines || []) { if (!m.has(l.fromMonth)) m.set(l.fromMonth, []); m.get(l.fromMonth).push(l); }
+    return [...m.keys()].sort().map((k) => ({ month: k, lines: m.get(k) }));
+  };
+
   const tsIso = (t) => (t && typeof t.toDate === "function" ? t.toDate().toISOString() : null);
-  function closingInfo(c) {
-    return { closedAt: tsIso(c.closedAt), closedBy: c.closedBy || "", closedByName: c.closedByName || "" };
+  function closingInfo(c, isAdmin) {
+    return { closedAt: tsIso(c.closedAt), closedBy: isAdmin ? c.closedBy || "" : "", closedByName: c.closedByName || "" };
   }
   function requireMonth(data) {
     const month = data && data.month;
@@ -133,36 +193,38 @@ module.exports = function makeReward(deps) {
       const viewerId = isAdmin ? "" : idOf(me.email);
       const RC = await loadReward();
       const rates = await loadRates(RC);
+      const closings = await loadClosings();
+      const closedMonths = closings.map((c) => c.month);
+      const cur = closings.find((c) => c.month === month);
 
-      const live = await build(RC, month, rates, viewerId);
-      const cSnap = await closingRef(month).get();
-      let report = { people: live.people, ojt: live.ojt, almost: live.almost, totals: live.totals };
-      let closing = null;
-      if (cSnap.exists) {
-        const c = cSnap.data();
-        const snap = isAdmin ? c.report : onlyViewer(c.report || {}, viewerId);
-        report = { people: snap.people || [], ojt: snap.ojt || [], almost: live.almost, totals: snap.totals || { count: 0, total: 0, people: 0 } };
-        closing = closingInfo(c);
+      let report, closing = null, diffs, almostSkipped = false;
+      if (cur && !isAdmin) {
+        // 非管理者が締め済みの月を見る: 締めた数字と保存した carried だけで足りる＝読み込みを省く
+        const c = cur.data;
+        const snap = onlyViewer(c.report || {}, viewerId);
+        report = { people: snap.people || [], ojt: snap.ojt || [], almost: [], totals: snap.totals || { count: 0, total: 0, people: 0 } };
+        closing = closingInfo(c, false);
+        diffs = groupByFrom(onlyViewerLines(c.carried || [], viewerId));
+        almostSkipped = true;
+      } else {
+        const data = await loadData(month); // 1回だけ読む（前の月たちの数え直しも、これから作る）
+        const live = RC.buildMonthlyReport({ ...data, rates, month, viewerId: viewerId || undefined });
+        report = { people: live.people, ojt: live.ojt, almost: live.almost, totals: live.totals };
+        if (cur) {
+          const c = cur.data; // 管理者: 締めた数字と、締めたときに持ち越した差分。今の数字では動かさない
+          report = { people: (c.report && c.report.people) || [], ojt: (c.report && c.report.ojt) || [], almost: live.almost, totals: (c.report && c.report.totals) || { count: 0, total: 0, people: 0 } };
+          closing = closingInfo(c, true);
+          diffs = groupByFrom(c.carried || []);
+        } else {
+          diffs = pendingDiffs(RC, data, closings, month, rates, { withMoved: true });
+          if (!isAdmin) diffs = diffs.map((g) => ({ ...g, lines: onlyViewerLines(g.lines, viewerId) })).filter((g) => g.lines.length);
+        }
       }
 
-      // 前の月を締めてあれば、その月の「締め後の差分」
-      let diff = null;
-      const pm = prevMonth(month);
-      const pSnap = await closingRef(pm).get();
-      if (pSnap.exists) {
-        const pc = pSnap.data();
-        const prates = (pc.report && pc.report.rates) || rates;
-        const nowP = await build(RC, pm, prates, viewerId);
-        let lines = diffLines((pc.report && pc.report.people) || [], nowP.people);
-        if (!isAdmin) lines = onlyViewerLines(lines, viewerId);
-        diff = { month: pm, ...closingInfo(pc), lines };
-      }
-
-      const closedMonths = (await db.collection("rewardClosings").select().get()).docs.map((d) => d.id).sort();
       return {
         ok: true, month, scope: isAdmin ? "all" : "self", viewer: idOf(me.email),
         rates: isAdmin ? rates : null,
-        report, closing, diff, closedMonths, generatedAt: new Date().toISOString(),
+        report, closing, diffs, closedMonths, almostSkipped, generatedAt: new Date().toISOString(),
       };
     }
   );
@@ -172,23 +234,28 @@ module.exports = function makeReward(deps) {
     async (request) => {
       const me = await requireStaff(request, { allow: "admin" });
       const month = requireMonth(request.data);
-      if (month > jstMonthNow()) throw new HttpsError("failed-precondition", "まだ来ていない月は締められません");
+      if (month >= jstMonthNow()) throw new HttpsError("failed-precondition", "まだ終わっていない月は締められません。月が終わった翌月1日から締められます");
       const RC = await loadReward();
       const rates = await loadRates(RC);
-      const rep = await build(RC, month, rates, "");
+      const closings = await loadClosings();
+      const data = await loadData(month);
+      const rep = RC.buildMonthlyReport({ ...data, rates, month });
+      // この月の支払い＝この月の数字 ＋ 画面に出ていた「締め済みの前の月たちの差分」。差分も一緒に固定する
+      const carried = pendingDiffs(RC, data, closings, month, rates, { withMoved: false }).flatMap((g) => g.lines);
       const ref = closingRef(month);
       try {
         // create は文書がすでにあれば失敗する＝二重に締めない（同時に2人が押しても1つだけ）
         await ref.create({
           month, status: "closed",
           report: { people: rep.people, ojt: rep.ojt, totals: rep.totals, rates },
+          carried,
           closedAt: FV.serverTimestamp(), closedBy: me.email, closedByName: me.name,
         });
       } catch (e) {
         if (e && (e.code === 6 || e.code === "already-exists")) throw new HttpsError("already-exists", "この月はすでに締めてあります。画面を読み込み直してください");
         throw e;
       }
-      return { ok: true, month, totals: rep.totals };
+      return { ok: true, month, totals: rep.totals, carriedCount: carried.length };
     }
   );
 
@@ -218,4 +285,4 @@ module.exports = function makeReward(deps) {
   return { getRewardReport, closeRewardMonth, reopenRewardMonth };
 };
 
-module.exports.helpers = { validMonth, prevMonth, jstMonthNow, monthEnd, diffLines, onlyViewer, onlyViewerLines };
+module.exports.helpers = { validMonth, prevMonth, jstMonthNow, monthEnd, diffLines, diffAgainstPaid, paidLinesOf, onlyViewer, onlyViewerLines };

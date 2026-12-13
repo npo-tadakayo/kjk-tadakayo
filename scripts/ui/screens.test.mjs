@@ -1960,9 +1960,9 @@ function rwFixture(scope, state) {
     ok: true, month, scope, viewer: sa, rates: scope === "all" ? { performer: 15000, trainee: 5000, triage: 1000 } : null,
     report: { people, ojt, almost, totals },
     closing: state.closed && month === RW.month ? { closedAt: "2026-12-02T01:15:00.000Z", closedBy: "uitest-admin@tadakayo.jp", closedByName: "テスト管理者" } : null,
-    diff: month === RW.next && state.closed ? { month: RW.month, closedAt: "2026-12-02T01:15:00.000Z", closedBy: "x", closedByName: "テスト管理者", lines: [
-      { kind: "added", caseId: "rw5", caseNumber: 105, officeName: "事業所105", userId: sa, userName: "テスト職員", role: "performer", amount: 15000, month: RW.month, invoiceNo: "" },
-      { kind: "removed", caseId: "rw1", caseNumber: 101, officeName: "事業所101", userId: tr, userName: "振り分けの人", role: "triage", amount: 1000, month: RW.month, invoiceNo: "" }] } : null,
+    diffs: month === RW.next && state.closed ? [{ month: RW.month, lines: [
+      { kind: "added", fromMonth: RW.month, caseId: "rw5", caseNumber: 105, officeName: "事業所105", userId: sa, userName: "テスト職員", role: "performer", amount: 15000, month: RW.month, invoiceNo: "" },
+      { kind: "removed", fromMonth: RW.month, caseId: "rw1", caseNumber: 101, officeName: "事業所101", userId: tr, userName: "振り分けの人", role: "triage", amount: 1000, month: RW.month, invoiceNo: "", movedTo: RW.next }] }] : [],
     closedMonths: state.closed ? [RW.month] : [], generatedAt: "2026-12-14T00:00:00.000Z",
   });
 }
@@ -2096,20 +2096,30 @@ async function runRewardsRole(browser, role) {
       await page.click("#closeBtn"); // もう一度締める（確認の窓は自動で承諾）
       await page.locator("#rwClosed").waitFor({ state: "visible", timeout: WAIT });
       await page.selectOption("#monthSel", RW.next);
-      await page.locator("#rwDiff").waitFor({ state: "visible", timeout: WAIT });
-      assert((await page.locator("#rwDiff tr[data-diff]").count()) === 2, "差分が2行でない");
-      const a = (await page.locator('#rwDiff tr[data-diff="added"]').innerText()).replace(/\s+/g, " ");
-      const r = (await page.locator('#rwDiff tr[data-diff="removed"]').innerText()).replace(/\s+/g, " ");
+      await page.locator("#rwDiffTotal").waitFor({ state: "visible", timeout: WAIT });
+      assert((await page.locator("#diffEl tr[data-diff]").count()) === 2, "差分が2行でない");
+      const a = (await page.locator('#diffEl tr[data-diff="added"]').innerText()).replace(/\s+/g, " ");
+      const r = (await page.locator('#diffEl tr[data-diff="removed"]').innerText()).replace(/\s+/g, " ");
+      assert((await textOf(page, '#diffEl h3[data-diff-month="2026-11"]')).includes("2026年11月分"), "元の月の見出し");
+      assert(r.includes("2026年12月に移りました"), `移った月の表示: ${r}`);
+      const tot = await textOf(page, "#rwDiffTotal");
+      assert(tot.includes("2件") && tot.includes("¥14,000"), `差分の合計: ${tot}`);
       assert(a.includes("#105") && a.includes("テスト職員") && a.includes("実施者") && a.includes("¥15,000") && a.includes("締め後に追加"), a);
       assert(r.includes("#101") && r.includes("振り分けの人") && r.includes("振り分け") && r.includes("¥1,000") && r.includes("締め後に取り消し"), r);
       assert((await page.evaluate(() => location.search)) === `?month=${RW.next}`, "URL に月が入る");
       await page.selectOption("#monthSel", RW.month);
       await page.locator("#rwClosed").waitFor({ state: "visible", timeout: WAIT });
-      assert((await page.locator("#rwDiff").count()) === 0, "締めた月自身に差分が出ている");
+      assert((await page.locator("#diffEl tr[data-diff]").count()) === 0, "締めた月自身に差分が出ている");
     });
     await check(role, S, "締めたあとは「締めを外す…」だけ（二重に締めるボタンは出ない）・金額の書式は3桁区切り", async () => {
       assert((await page.locator("#closeBtn").count()) === 0 && (await page.locator("#reopenOpenBtn").count()) === 1, "ボタン");
       assert(!/¥\d{4,}/.test(await bodyText()), "3桁区切りでない金額がある");
+    });
+    await check(role, S, "L5: まだ終わっていない月は締められない（締めるボタンは出ず、理由が出る）", async () => {
+      await page.goto(url("2099-01"));
+      await page.locator("#bodyEl").waitFor({ state: "visible", timeout: WAIT });
+      assert((await page.locator("#closeBtn").count()) === 0, "締めるボタンが出ている");
+      assert((await textOf(page, "#rwNotEnded")).includes("まだ終わっていない"), await textOf(page, "#closeEl"));
     });
   } else {
     await check(role, S, "自分の分だけ: 自分の行（1人・¥15,000）だけで、ほかの人の名前・人ごとの表・締めるボタン・単価・CSV が無い", async () => {

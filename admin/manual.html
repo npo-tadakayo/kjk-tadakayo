@@ -239,12 +239,12 @@
 <li>変えた単価は、<strong>まだ締めていない月</strong>の金額に反映されます。締めた月は変わりません</li>
 </ul>
 <h4 style="margin:12px 0 6px;font-size:14px">月を締める（管理者のみ）</h4>
-<div class="step"><span class="n">1</span><div>月を選び、上の「<strong>◯月を締める</strong>」を押します。確認の窓で「OK」を押すと、その月の全員分の数字が<strong>固定</strong>されます</div></div>
+<div class="step"><span class="n">1</span><div><strong>月が終わってから</strong>（翌月1日以降）、月を選び、上の「<strong>◯月を締める</strong>」を押します。確認の窓で「OK」を押すと、その月の全員分の数字が<strong>固定</strong>されます。終わっていない月（今月）は締められません</div></div>
 <div class="step"><span class="n">2</span><div>締めた月を開くと「<strong>締め済み</strong>（日時・締めた人）」が出て、<strong>締めたときの数字</strong>を出します。あとで記録や請求書が変わっても、締めた月の数字は変わりません</div></div>
-<div class="step"><span class="n">3</span><div>締めたあとに記録や請求書が変わって増えた・減った分は、<strong>その次の月の画面</strong>に「<strong>締め後の差分</strong>」として出ます（案件・人・役・金額と「締め後に追加」「締め後に取り消し」）。次の締めのときの確認に使います</div></div>
+<div class="step"><span class="n">3</span><div>締めたあとに記録や請求書が変わって増えた・減った分は、<strong>あとの月の画面</strong>に「<strong>締め後の差分（前の月までの分）</strong>」として、元の月ごとに出ます（案件・人・役・金額と「締め後に追加」「締め後に取り消し」。請求書を出し直して月が移った分には「◯月に移りました」）。<strong>締めるときの確認の窓に件数と金額が出て、その月の分として一緒に締めます</strong>。一度締めた差分は、次の月には出ません（二重に払いません）。CSV にも差分の行が入ります（役の列は「差分（◯月分）」・取り消しはマイナス）</div></div>
 <div class="step"><span class="n">4</span><div>締めを間違えたときは「<strong>締めを外す…</strong>」を押し、<strong>理由を入れて</strong>外します。外した記録（いつ・だれが・理由）は残ります。外すと今の数字になり、もう一度締められます</div></div>
 <ul>
-<li>すでに締めた月は、二重には締められません。まだ来ていない月は締められません</li>
+<li>すでに締めた月は、二重には締められません。まだ終わっていない月（今月・先の月）は締められません</li>
 <li><strong>練習モード</strong>では、練習用データの記録から数えます。月は締められず、単価も変えられません</li>
 </ul>
 </div>

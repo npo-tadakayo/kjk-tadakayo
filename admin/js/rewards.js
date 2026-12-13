@@ -92,20 +92,33 @@ function closeHtml(d) {
         <button class="btn btn-danger" id="reopenBtn" type="button" style="margin-top:8px">この月の締めを外す</button>
       </div></div>`;
   }
-  if (m > nowMonth) return `<div class="card-body"><p style="margin:0" class="todo-hint">まだ来ていない月は締められません。</p></div>`;
-  return `<div class="card-body" id="rwOpen"><p style="margin:0 0 8px">${esc(monthLabel(m))}は、まだ締めていません。締めると、いまの数字が固定されます（あとで記録や請求書が変わっても、この月の数字は変わりません）。</p>
+  if (m >= nowMonth) return `<div class="card-body" id="rwNotEnded"><p style="margin:0" class="todo-hint">${esc(monthLabel(m))}はまだ終わっていないので、締められません（月が終わった翌月1日から締められます）。</p></div>`;
+  const dt = diffTotals(d.diffs);
+  const carry = dt.count ? `<p style="margin:0 0 8px"><strong>締め後の差分（前の月までの分）${dt.count}件・合計 ${yen(dt.net)} も、この月の分として一緒に締めます。</strong></p>` : "";
+  return `<div class="card-body" id="rwOpen"><p style="margin:0 0 8px">${esc(monthLabel(m))}は、まだ締めていません。締めると、いまの数字が固定されます（あとで記録や請求書が変わっても、この月の数字は変わりません）。</p>${carry}
     <button class="btn btn-primary" id="closeBtn" type="button"><i class="ti ti-lock" aria-hidden="true"></i> ${esc(String(Number(m.slice(5, 7))))}月を締める</button></div>`;
 }
 
+/** 差分の件数と金額（追加は足し・取り消しは引く） */
+export function diffTotals(diffs) {
+  let count = 0, added = 0, removed = 0;
+  for (const g of diffs || []) for (const l of g.lines || []) { count++; if (l.kind === "removed") removed += l.amount; else added += l.amount; }
+  return { count, added, removed, net: added - removed };
+}
+
 function diffHtml(d) {
-  const df = d.diff;
-  if (!df || !df.lines.length) return "";
-  return `<div class="card-header"><h2 style="font-size:16px;margin:0">${esc(monthLabel(df.month))}の締め後の差分</h2></div>
-    <p class="todo-hint" style="margin:8px 16px">${esc(monthLabel(df.month))}を締めたあとに、記録や請求書が変わって増えた・減った分です。締めた${esc(monthLabel(df.month))}の数字は変えていません。</p>
-    <div class="table-wrap"><table id="rwDiff"><thead><tr><th>案件</th><th>人</th><th>役</th><th class="num">金額</th><th></th></tr></thead><tbody>${
-    df.lines.map((l) => `<tr data-diff="${esc(l.kind)}"><td>${caseLink(l.caseId, l.caseNumber, l.officeName)}</td><td>${esc(l.userName)}</td><td>${esc(ROLE_LABEL[l.role] || l.role)}</td><td class="num">${yen(l.amount)}</td>
-      <td><span class="badge ${l.kind === "added" ? "badge-3" : "badge-reply-late"}">${esc(DIFF_LABEL[l.kind])}</span></td></tr>`).join("")
-  }</tbody></table></div>`;
+  const groups = (d.diffs || []).filter((g) => g.lines.length);
+  if (!groups.length) return "";
+  const dt = diffTotals(groups);
+  const closed = !!d.closing;
+  return `<div class="card-header"><h2 style="font-size:16px;margin:0">締め後の差分（前の月までの分）</h2></div>
+    <p class="todo-hint" style="margin:8px 16px">${closed ? "この月を締めたときに、一緒に固定した分です。" : "前の月を締めたあとに、記録や請求書が変わって増えた・減った分です。この月を締めると、この月の分として一緒に締めます。"}締めた月の数字は変えていません。</p>
+    ${groups.map((g) => `<h3 style="font-size:14px;margin:8px 16px 0" data-diff-month="${esc(g.month)}">${esc(monthLabel(g.month))}分</h3>
+    <div class="table-wrap"><table id="rwDiff-${esc(g.month)}" class="rw-diff"><thead><tr><th>案件</th><th>人</th><th>役</th><th class="num">金額</th><th></th></tr></thead><tbody>${
+      g.lines.map((l) => `<tr data-diff="${esc(l.kind)}"><td>${caseLink(l.caseId, l.caseNumber, l.officeName)}</td><td>${esc(l.userName)}</td><td>${esc(ROLE_LABEL[l.role] || l.role)}</td><td class="num">${l.kind === "removed" ? "−" : ""}${yen(l.amount)}</td>
+      <td><span class="badge ${l.kind === "added" ? "badge-3" : "badge-reply-late"}">${esc(DIFF_LABEL[l.kind])}</span>${l.movedTo ? ` <span class="todo-hint" data-moved-to="${esc(l.movedTo)}">（${esc(monthLabel(l.movedTo))}に移りました）</span>` : ""}</td></tr>`).join("")
+    }</tbody></table></div>`).join("")}
+    <p id="rwDiffTotal" style="margin:8px 16px;font-weight:700">差分の合計：${dt.count}件・${dt.net < 0 ? "−" : ""}${yen(Math.abs(dt.net))}（追加 ${yen(dt.added)} − 取り消し ${yen(dt.removed)}）</p>`;
 }
 
 function ratesHtml(d) {
@@ -129,9 +142,9 @@ function render() {
   $("peopleEl").innerHTML = peopleHtml(d);
   $("ojtCard").style.display = admin || (d.report.ojt || []).length ? "" : "none";
   $("ojtEl").innerHTML = ojtHtml(d);
-  $("almostEl").innerHTML = almostHtml(d);
+  $("almostEl").innerHTML = d.almostSkipped ? `<div class="empty-state"><p>締め済みの月では出していません。</p></div>` : almostHtml(d);
   $("csvBtn").style.display = admin ? "" : "none";
-  $("csvBtn").disabled = !(d.report.people || []).length;
+  $("csvBtn").disabled = !((d.report.people || []).length || diffTotals(d.diffs).count);
 
   const closeEl = $("closeEl");
   closeEl.style.display = admin ? "" : "none";
@@ -145,7 +158,7 @@ function render() {
 
   const notes = [];
   if (!admin && d.closing) notes.push(`${monthLabel(d.month)}は締め済みです（${jstDateTimeStr(d.closing.closedAt) || "—"}）。締めたときの数字を出しています。`);
-  if (d.diff && !d.diff.lines.length) notes.push(`${monthLabel(d.diff.month)}は締め済みで、締めたあとの変更はありません。`);
+  if (d.almostSkipped) notes.push("締め済みの月では「あと一歩」は出していません（いまの状況は、まだ締めていない月で見られます）。");
   $("rwNote").textContent = notes.join(" ");
   $("loadingEl").style.display = "none";
   $("errEl").style.display = "none";
@@ -171,7 +184,7 @@ async function load(month) {
 
 // ===== 操作 =====
 function csvDownload() {
-  const rows = reportCsvRows({ people: data.report.people });
+  const rows = reportCsvRows({ people: data.report.people }, data.diffs);
   const blob = new Blob([csvText(rows)], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -211,7 +224,9 @@ function bindActions() {
       t.textContent = open ? "内訳を閉じる" : "内訳を見る";
     } else if (t.id === "closeBtn") {
       const m = data.month;
-      if (!confirm(`${monthLabel(m)}を締めます。いまの数字（${data.report.totals.people}人・${data.report.totals.count}件・合計 ${yen(data.report.totals.total)}）が固定されます。よろしいですか？`)) return;
+      const dt = diffTotals(data.diffs);
+      const carryMsg = dt.count ? `\n\n締め後の差分（前の月までの分）${dt.count}件・合計 ${dt.net < 0 ? "−" : ""}${yen(Math.abs(dt.net))} も、この月の分として締めます。` : "";
+      if (!confirm(`${monthLabel(m)}を締めます。いまの数字（${data.report.totals.people}人・${data.report.totals.count}件・合計 ${yen(data.report.totals.total)}）が固定されます。${carryMsg}\n\nよろしいですか？`)) return;
       run(t, () => closeFn({ month: m }), `${monthLabel(m)}を締めました`);
     } else if (t.id === "reopenOpenBtn") {
       $("reopenForm").style.display = "";
