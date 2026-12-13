@@ -130,6 +130,9 @@ const ACTIVITY_DEFS = {
   11: [["phone_out", "ご案内", "他社（認定パートナー）をご案内しました。"], ["memo", "失注", "理由：他社紹介。"]],
 };
 
+// 返事待ちの印を付ける練習用の対応記録（案件の番号:その案件の何件目か）。案件3（見積もりをご案内・状態2）と案件8（申請書類のご案内・状態9）。ホームの「返事待ち」とやりとりの練習に使う
+const REPLY_WAIT_EXAMPLES = new Set(["3:1", "8:0"]);
+
 // 本物の seed を組み立てる。
 // now: 基準時刻（Date）／ opts.availableProductIds: products にある品番の配列（省略時は固定の品番をそのまま使う）
 function buildPracticeSeed(now, opts = {}) {
@@ -323,6 +326,8 @@ function buildPracticeSeed(now, opts = {}) {
         // 1件目が一番古い。最後の1件が案件の最終更新（updDays）と同じ頃
         occurredAt: ago(t0, c.updDays + (ACTIVITY_DEFS[k].length - 1 - j)),
         userId: person.id, userName: person.name, attachmentUrls: [],
+        // 返事待ちの練習用（2026-12-13 U10）: 項目は admin/js/reply-wait.js の replyMarkFields と同じ。案件の状態はそのときの状態
+        ...(REPLY_WAIT_EXAMPLES.has(`${i}:${j}`) ? { awaitReply: true, replyState: "waiting", caseStatusAtMark: c.status } : {}),
       };
     });
   });

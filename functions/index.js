@@ -47,6 +47,9 @@ const loadQuoteGroupJoin = () => (_qgj ||= import("./quote-group-join-rules.mjs"
 // 合計見積書から「まとめて事業所へ送付」するときの判定（純粋 ESM・正本 admin/js/quote-group-send-rules.js のコピー・2026-12-13 U9c）
 let _qgs;
 const loadQuoteGroupSend = () => (_qgs ||= import("./quote-group-send-rules.mjs"));
+// 返事待ちの印の判定（純粋 ESM・正本 admin/js/reply-wait.js のコピー・2026-12-13 U10）
+let _rw;
+const loadReplyWait = () => (_rw ||= import("./reply-wait.mjs"));
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -1239,6 +1242,42 @@ async function alertQuoteMailTotalLimit(day) {
   }
 }
 
+// 見積メールの対応記録（gmail_sent）に付ける「返事待ち」の印の項目（2026-12-13 U10・次田さん決定 第4弾 決定4）。
+// kind は reply-wait.js の SEND_KINDS（見積書・見積もりの案内を事業所へ送ったものだけ印を付ける。受注確定の確認などは付けない）。
+// 案件のいまの状態を caseStatusAtMark に入れる（案件の状態がこれより進んだら、画面が返事待ちから外す）。
+// 読めなくてもメールの送信・記録は止めない（状態なしの印になる＝「状態が進んだ」では外れない）。
+async function replyMarkFor(kind, caseId) {
+  try {
+    const R = await loadReplyWait();
+    if (!R.isReplyMarkedSend(kind)) return {};
+    let st = null, gid = null;
+    try {
+      const cs = await db.collection("cases").doc(String(caseId)).get();
+      if (cs.exists) { st = cs.data().status; gid = cs.data().quoteGroupId || null; } // まとめ見積もりに入っている案件は、まとめの ID も印に残す（返事待ちを「まとめ」で1件に数える）
+    } catch (e) { console.warn("replyMarkFor: 案件の状態を読めませんでした:", e.message); }
+    return R.replyMarkFields(st, gid);
+  } catch (e) { console.error("replyMarkFor error:", e); return {}; }
+}
+
+// 返事待ちの印の付いた対応記録を書く（2026-12-13 U10 の見直し）。1案件に生きている印は1つ:
+// 新しい印を書くのと同じバッチで、同じ案件の古い「返事待ち」を closed（closedReason: "superseded"）にする。
+// 古い印を読めなくても送信・記録は止めない（新しい記録だけ書く）。印を付けない種類は今までどおり1件を書くだけ。
+async function addActivityMarked(kind, caseId, data) {
+  const mark = await replyMarkFor(kind, caseId);
+  const ref = db.collection("activities").doc();
+  const batch = db.batch();
+  batch.set(ref, { ...data, ...mark });
+  if (mark.awaitReply) {
+    try {
+      const R = await loadReplyWait();
+      const olds = await db.collection("activities").where("caseId", "==", String(caseId)).where("awaitReply", "==", true).where("replyState", "==", "waiting").get();
+      olds.forEach((d) => { if (d.id !== ref.id) batch.update(d.ref, R.supersededPatch({ ts: admin.firestore.FieldValue.serverTimestamp(), byActivityId: ref.id })); });
+    } catch (e) { console.warn("addActivityMarked: 古い返事待ちを読めませんでした:", e.message); }
+  }
+  await batch.commit();
+  return ref;
+}
+
 exports.sendQuotePdf = onRequest(
   { region: "asia-northeast1", cors: true, timeoutSeconds: 120, memory: "512MiB", serviceAccount: SA_MAIL },
   async (req, res) => {
@@ -1318,7 +1357,7 @@ exports.sendQuotePdf = onRequest(
             const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject, body, attachments });
             mailed = true;
             for (const { q, saved } of saves) {
-              await db.collection("activities").add({
+              await db.collection("activities").add({ // 公開ページから自動で届くメールには返事待ちの印を付けない（2026-12-13 次田さん決定）
                 caseId: q.caseId, type: "gmail_sent", occurredAt: admin.firestore.FieldValue.serverTimestamp(),
                 userId: "system", userName: sent.sender,
                 subject: `メール送信: ${subject}`, body: `宛先: ${to}（見積書PDF添付・自動送付・${saves.length}事業所分）`, attachmentUrls: [saved.url],
@@ -1370,7 +1409,7 @@ exports.sendQuotePdf = onRequest(
           const sent = await sendGmail({ to, cc: GMAIL_SENDER, subject: m.subject, body: m.body,
             attachments: [{ filename: `${q.estNo}.pdf`, mimeType: "application/pdf", contentBase64: pdf.base64 }] });
           mailed = true;
-          await db.collection("activities").add({
+          await db.collection("activities").add({ // 公開ページから自動で届くメールには返事待ちの印を付けない（2026-12-13 次田さん決定）
             caseId: q.caseId, type: "gmail_sent", occurredAt: admin.firestore.FieldValue.serverTimestamp(),
             userId: "system", userName: sent.sender,
             subject: `メール送信: ${m.subject}`, body: `宛先: ${to}（見積書PDF添付・自動送付）`, attachmentUrls: [saved.url],
@@ -2597,7 +2636,7 @@ async function mailRevisedQuote({ base, quoteId, estNo, version, amounts, sendMa
         (link.url ? `${OrderLink.quoteMailOrderBlock({ url: link.url, until: link.until })}紙の承諾書でのご発注も、このメールへの返信で承ります。\n\n` : "") +
         `NPO法人タダカヨ 介護情報基盤伴走支援事業\nkjk-staff@tadakayo.jp`,
     });
-    await db.collection("activities").add({
+    await addActivityMarked("quote_revised", base.caseId, {
       caseId: base.caseId, type: "gmail_sent", occurredAt: admin.firestore.FieldValue.serverTimestamp(),
       userId: request.auth.uid, userName: email,
       subject: `メール送信: 【変更後】お見積もり（${estNo} v${version}）`, body: `宛先: ${to}`, attachmentUrls: [],
@@ -2771,7 +2810,7 @@ exports.resendQuoteMail = onCall(
         attachments: [{ filename: plan.attachmentName, mimeType: "application/pdf", contentBase64: buf.toString("base64") }] });
       const now = admin.firestore.FieldValue.serverTimestamp();
       await ref.update({ mailedAt: now, mailedTo: to, mailError: null });
-      await db.collection("activities").add({
+      await addActivityMarked("quote_staff_resend", q.caseId, {
         caseId: q.caseId, type: "gmail_sent", occurredAt: now, userId: request.auth.uid, userName: email,
         subject: `メール送信: ${plan.subject}`, body: `宛先: ${to}（見積書PDF添付）`, attachmentUrls: q.pdfUrl ? [q.pdfUrl] : [],
       });
@@ -2879,7 +2918,7 @@ exports.staffSendQuoteGroupMail = onCall(
     const now = admin.firestore.FieldValue.serverTimestamp();
     for (const { q, saved } of saves) {
       await quoteRefOf(q).update({ pdfPath: saved.path, pdfUrl: saved.url, mailedAt: now, mailedTo: to, mailError: null });
-      await db.collection("activities").add({
+      await addActivityMarked("quote_staff_group", q.caseId, {
         caseId: q.caseId, type: "gmail_sent", occurredAt: now, userId: request.auth.uid, userName: sent.sender,
         subject: `メール送信: ${m.subject}`,
         body: `宛先: ${to}（見積書PDF・合計見積書PDF添付・スタッフ送付・まとめて${saves.length}事業所分${parts > 1 ? `・${part}/${parts}通目` : ""}）`,
@@ -3049,7 +3088,7 @@ exports.staffCreateQuote = onCall(
         mailed = true;
         // sendQuotePdf/saveQuotePdf の mailedAt（PDF送付済み判定）とは別物にする
         await quoteRef.update({ noticeMailedAt: admin.firestore.FieldValue.serverTimestamp(), noticeMailedTo: contactEmail });
-        await db.collection("activities").add({
+        await addActivityMarked("quote_staff_notice", kase.id, {
           caseId: kase.id, type: "gmail_sent", occurredAt: admin.firestore.FieldValue.serverTimestamp(),
           userId: request.auth.uid, userName: email,
           subject: `メール送信: お見積り内容のご案内（${estNo} v${version}）`, body: `宛先: ${contactEmail}`, attachmentUrls: [],
@@ -3389,7 +3428,7 @@ exports.saveQuotePdf = onCall(
             attachments: [{ filename: plan.attachmentName, mimeType: "application/pdf", contentBase64: pdfBase64 }] });
           mailed = true;
           await ref.update({ pdfPath: saved.path, pdfUrl: saved.url, mailedAt: now, mailedTo: to, mailError: null });
-          await db.collection("activities").add({
+          await addActivityMarked("quote_staff_pdf", q.caseId, {
             caseId: q.caseId, type: "gmail_sent", occurredAt: now, userId: request.auth.uid, userName: sent.sender,
             subject: `メール送信: ${m.subject}`, body: `宛先: ${to}（見積書PDF添付・スタッフ送付）`, attachmentUrls: [saved.url],
           });

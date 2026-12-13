@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>やりとり — タダカヨ CRM</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/favicon.png">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.24.0/dist/tabler-icons.min.css">
+  <link rel="stylesheet" href="/css/crm.css">
+</head>
+<body>
+  <div class="layout">
+    <!-- サイドバー -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="app-name">タダカヨ CRM</div>
+        <div class="app-sub">介護情報基盤伴走支援</div>
+      </div>
+      <nav class="sidebar-nav" id="nav"></nav>
+      <div class="sidebar-footer">
+        <div class="user-info" id="userEmail"></div>
+        <button class="btn-logout" id="logoutBtn" type="button">
+          <i class="ti ti-logout" aria-hidden="true"></i>ログアウト
+        </button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <div class="page-header">
+        <h1 class="page-title">やりとり</h1>
+      </div>
+      <p class="page-intro">メール・電話・訪問の記録を、案件をまたいで新しい順に並べます。送ったあと返事が来ていないものは「返事待ち」の印が付きます（見積書のメールは自動・手で残した記録は「返事を待つ」にチェックしたとき）。返事が来たら「返事があった」を押してください。</p>
+
+      <!-- 絞り込み（読むための欄。閲覧のみでも使える＝data-viewer-ok・role.js） -->
+      <div class="filter-bar" data-viewer-ok>
+        <select id="assigneeFilter" aria-label="担当で絞り込み">
+          <option value="">担当：全員</option>
+          <option value="__me">担当：自分</option>
+        </select>
+        <select id="periodFilter" aria-label="期間で絞り込み">
+          <option value="7">期間：7日</option>
+          <option value="30" selected>期間：30日</option>
+          <option value="90">期間：90日</option>
+        </select>
+        <select id="typeFilter" aria-label="種類で絞り込み">
+          <option value="">種類：すべて</option>
+          <option value="gmail_sent">Gmail送信</option>
+          <option value="email_out">メール（送信）</option>
+          <option value="email_in">メール（受信）</option>
+          <option value="phone_out">電話（発信）</option>
+          <option value="phone_in">電話（着信）</option>
+          <option value="visit">訪問・対面</option>
+        </select>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap">
+          <input type="checkbox" id="waitingOnly"> 返事待ちだけ
+        </label>
+      </div>
+      <p id="exNote" class="todo-hint" style="margin:8px 0" aria-live="polite"></p>
+
+      <div id="loadingEl" class="loading">
+        <i class="ti ti-loader-2 ti-spin" aria-hidden="true"></i> 読み込み中...
+      </div>
+      <div id="listEl" style="display:none"></div>
+    </main>
+  </div>
+
+  <!-- トースト -->
+  <div id="toast" role="status" aria-live="polite" aria-atomic="true"
+       style="position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#2C2416;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;display:none;z-index:100;"></div>
+
+  <script src="/js/sidebar.js"></script>
+  <script src="/js/mobilenav.js"></script>
+  <script src="/js/tooltip.js" type="module"></script><!-- ボタンの説明の吹き出し（data-tip） -->
+  <script src="/js/firebase-config.js"></script>
+  <script src="/js/exchanges.js" type="module"></script>
+</body>
+</html>

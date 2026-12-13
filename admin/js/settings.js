@@ -9,6 +9,7 @@ import { httpsCallable as realCallable } from "https://www.gstatic.com/firebasej
 import { DEFAULT_INVOICE_MAIL_SUBJECT, DEFAULT_INVOICE_MAIL_BODY } from "/js/invoice-doc.js";
 import { REFERRAL_DEFAULTS } from "/js/constants.js";
 import { dailyPreviewBlocks } from "/js/screen-rules.js";
+import { validateReplyWaitDays, resolveReplyWaitConfig } from "/js/reply-wait.js"; // 返事待ちの日数（2026-12-13 U10）
 
 // 経理報告の既定値（未設定のときの初期表示）
 const DEFAULT_ACCOUNTING_EMAIL = "hidetoshi-tanaka@tadakayo.jp";
@@ -364,6 +365,7 @@ onAuthStateChanged(auth, async (user)=>{
   $("poMailSubject").value = s.poMailSubject || "【発注書送付】NPO法人タダカヨ（{{発注番号}}）";
   $("poMailBody").value = s.poMailBody || DEFAULT_PO_MAIL_BODY;
   $("subsidyDeadline").value = s.subsidyDeadline || "";
+  $("replyWaitDays").value = String(resolveReplyWaitConfig(s).days); // 未設定・正しくない値は既定の3日で表示（保存で確定）
   renderReferrals(s.referralSources);
   $("addReferralBtn").addEventListener("click", ()=>{ addReferralRow({ active:true }); });
   $("invoiceIssuerName").value = s.invoiceIssuerName || "";
@@ -395,6 +397,9 @@ onAuthStateChanged(auth, async (user)=>{
     // 説明資料のメール（2026-12-13 CRM改良 2-6c）。空は可（そのときは説明資料を作らずに知らせる）、入れたならアドレスの形
     const pcMail=$("partnerContactEmail").value.trim();
     if (pcMail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pcMail)){ const m="説明資料のメールの形が正しくありません"; st.style.color="var(--color-danger)"; st.textContent=`保存できません: ${m}`; toast(m); return; }
+    // 返事待ちの日数（1〜30の整数）。空・範囲外は保存しない
+    const rwd = validateReplyWaitDays($("replyWaitDays").value);
+    if (!rwd.ok){ st.style.color="var(--color-danger)"; st.textContent=`保存できません: ${rwd.message}`; toast(rwd.message); return; }
     try{
       await setDoc(doc(db,"appConfig","settings"),{
         ...collectWebhooks(),
@@ -422,6 +427,7 @@ onAuthStateChanged(auth, async (user)=>{
         poMailSubject: $("poMailSubject").value.trim(),
         poMailBody: $("poMailBody").value,
         subsidyDeadline: $("subsidyDeadline").value || "",
+        replyWaitDays: rwd.value,
         referralSources,
         invoiceIssuerName: $("invoiceIssuerName").value.trim(),
         invoiceRegNo: $("invoiceRegNo").value.trim(),

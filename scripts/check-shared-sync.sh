@@ -14,6 +14,8 @@
 #   ・functions/quote-group-send-rules.mjs … 合計見積書から「まとめて事業所へ送付」するときの判定（1通10事業所・宛先の候補・件名）。正本は admin/js/quote-group-send-rules.js
 #     （2026-12-13 画面の改良 第4弾 U9c: 画面の確認と Callable staffSendQuoteGroupMail が同じ判定を使う）
 #     functions は CommonJS で ESM の admin 側を require できないため、拡張子だけ .mjs にしたバイト単位で同じコピーを置く。
+#   ・functions/reply-wait.mjs … 返事待ちの判定（印を付ける項目・状態が進んだかの判定・日数）。正本は admin/js/reply-wait.js
+#     （2026-12-13 画面の改良 第4弾 U10: ホーム・やりとり・案件詳細の画面と、見積メールの対応記録に印を付ける Functions が同じ項目名・判定を使う）
 # 違っていたら正本（admin 側）からコピーし直して揃える。
 cd "$(dirname "$0")/.."
 ok=1
@@ -75,6 +77,12 @@ if cmp -s admin/js/quote-group-send-rules.js functions/quote-group-send-rules.mj
   echo "OK: admin/js/quote-group-send-rules.js と functions/quote-group-send-rules.mjs は一致"
 else
   echo "NG: admin/js/quote-group-send-rules.js と functions/quote-group-send-rules.mjs が違う。cp admin/js/quote-group-send-rules.js functions/quote-group-send-rules.mjs"
+  ok=0
+fi
+if cmp -s admin/js/reply-wait.js functions/reply-wait.mjs; then
+  echo "OK: admin/js/reply-wait.js と functions/reply-wait.mjs は一致"
+else
+  echo "NG: admin/js/reply-wait.js と functions/reply-wait.mjs が違う。cp admin/js/reply-wait.js functions/reply-wait.mjs"
   ok=0
 fi
 [ "$ok" = "1" ] && exit 0 || exit 1

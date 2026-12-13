@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, readActivities, putMissingCaseReply, MISSING_CASE_ACT, putGroupReplyMarks, deleteReplyWaitData, readReplyWaitDays } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
@@ -1601,6 +1601,276 @@ async function runSettingsFailed(browser) {
   await ctx.close();
 }
 
+
+// 「やりとり」と返事待ち（2026-12-13 U10）: 種に足した5件の対応記録で、一覧・ホームの件数・案件詳細の印・「返事があった」「対応不要」・設定の日数を確かめる。
+// 閲覧のみ→管理者→スタッフの順（スタッフが記録を書き換えるので、読むだけの確認を先に済ませる）。終わったら対応記録と設定を消す
+async function runReplyWait(browser) {
+  await putReplyWaitActivities();
+  try {
+    for (const roleKey of ["viewer", "admin", "staff"]) await runReplyWaitRole(browser, roleKey);
+  } finally {
+    await deleteReplyWaitData().catch(() => {});
+  }
+}
+async function runReplyWaitRole(browser, role) {
+  const S = "やりとり・返事待ち";
+  const ctx = await browser.newContext({ locale: "ja-JP", timezoneId: "Asia/Tokyo" });
+  const page = await ctx.newPage();
+  const errs = [], dialogs = [];
+  page.on("pageerror", (e) => errs.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error") errs.push(`console.error: ${m.text()}`); });
+  page.on("dialog", (d) => { dialogs.push(d.message()); d.accept().catch(() => {}); });
+  const rowSel = "#exTable tbody tr";
+  const homeRow = () => page.locator("#todoList .todo-row", { hasText: "返事待ち" });
+  const rowCount = () => page.locator(rowSel).count();
+  const waitRows = (n) => page.waitForFunction(([sel, k]) => document.querySelectorAll(sel).length === k, [rowSel, n], { timeout: WAIT })
+    .catch(async () => { throw new Error(`行が ${n} にならない（いま ${await rowCount()}）: ${(await page.locator("#exNote").innerText().catch(() => "")).slice(0, 80)}`); });
+  let opened = false;
+  await check(role, S, "ログインして「やりとり」を開ける（全員分・5件）", async () => {
+    await login(ctx, page, USERS[role]);
+    await page.goto(`${BASE}/exchanges.html?emu=1&assignee=all`);
+    await waitRows(5);
+    opened = true;
+  });
+  if (!opened) { await ctx.close(); return; }
+  await check(role, S, "メニュー「調べる」に「やりとり（返事待ち）」があり、この画面で強調される", async () => {
+    const active = (await page.locator("#nav .nav-item.active").allInnerTexts()).map((x) => x.trim());
+    assert(active.length === 1 && active[0].includes("やりとり"), `強調: ${active.join("|")}`);
+  });
+  await check(role, S, "返事待ちの印は3件（案件が進んだものと印なしには出ない）・日数が出る", async () => {
+    assert((await page.locator('[data-reply-badge="waiting"]').count()) === 3, "返事待ちの印が3件でない");
+    const t = await textOf(page, `tr[data-act-id="${REPLYW.w1}"]`);
+    assert(t.includes("返事待ち（5日）") && t.includes(OFFICES.A.officeName) && t.includes(REPLYW.subjects.w1) && t.includes("メール送信"), `w1: ${t.replace(/\s+/g, " ").slice(0, 120)}`);
+    assert((await page.locator(`tr[data-act-id="${REPLYW.adv}"]`).getAttribute("data-reply-status")) === "advanced", "案件が進んだ記録が advanced でない");
+    assert((await page.locator(`tr[data-act-id="${REPLYW.n1}"] [data-reply-badge]`).count()) === 0, "印なしに印が出ている");
+  });
+  await check(role, S, "「返事待ちだけ」で3件・期間の欄は止まる・外すと5件に戻る", async () => {
+    await page.check("#waitingOnly");
+    await waitRows(3);
+    assert(await page.locator("#periodFilter").isDisabled(), "期間が止まっていない");
+    await page.uncheck("#waitingOnly");
+    await waitRows(5);
+    await page.selectOption("#typeFilter", "phone_out");
+    await waitRows(1);
+    await page.selectOption("#typeFilter", "");
+    await waitRows(5);
+  });
+  await check(role, S, "担当の絞り込み: 自分の分は、スタッフが担当なのでスタッフだけ5件・閲覧のみ・管理者は0件", async () => {
+    await page.selectOption("#assigneeFilter", "__me");
+    await waitRows(role === "staff" ? 5 : 0);
+    await page.selectOption("#assigneeFilter", "");
+    await waitRows(5);
+  });
+  if (role === "viewer") {
+    await check(role, S, "閲覧のみ: 「返事があった」「対応不要にする」のボタンが無い・絞り込みは使える・ほかの欄は止まる", async () => {
+      assert((await page.locator("[data-reply-act]").count()) === 0, "ボタンが出ている");
+      await expectUsableAll(page, "#assigneeFilter, #periodFilter, #typeFilter, #waitingOnly");
+      assert((await page.locator("#exTable [data-viewer-lock]").count()) === 0, "表の中に押せるボタンがある");
+    });
+    await check(role, S, "ホーム: 「返事待ち」の行（自分の分は なし・全員分は2件）", async () => {
+      await page.goto(`${BASE}/dashboard.html?emu=1`);
+      await homeRow().waitFor({ timeout: WAIT });
+      await waitText(page, "#todoList", ["返事待ち"]);
+      await page.waitForFunction(() => (document.querySelector("#todoList")?.innerText || "").includes("返事待ち"), null, { timeout: WAIT });
+      const txt = async () => (await homeRow().first().innerText()).replace(/\s+/g, " ");
+      await page.waitForFunction(() => { const r = [...document.querySelectorAll("#todoList .todo-row")].find((x) => x.innerText.includes("返事待ち")); return r && r.innerText.includes("なし"); }, null, { timeout: WAIT }).catch(() => { throw new Error("自分の分が「なし」にならない"); });
+      assert((await homeRow().first().locator("a.todo-open").getAttribute("href")) === "/exchanges.html?waiting=1&minDays=3&assignee=me", "リンク（自分の分）");
+      await page.selectOption("#assigneeFilter", "");
+      await page.waitForFunction(() => { const r = [...document.querySelectorAll("#todoList .todo-row")].find((x) => x.innerText.includes("返事待ち")); return r && r.innerText.includes("2件"); }, null, { timeout: WAIT }).catch(async () => { throw new Error(`全員分が2件にならない: ${await txt()}`); });
+      assert((await homeRow().first().locator("a.todo-open").getAttribute("href")) === "/exchanges.html?waiting=1&minDays=3&assignee=all", "リンク（全員分）");
+    });
+    await check(role, S, "案件詳細: 時間線に「返事待ち（N日）」の印が出て、ボタンは出ない", async () => {
+      await page.goto(`${BASE}/case-detail.html?id=${CASES.A.id}&emu=1`);
+      await page.locator(`#timelineEl [data-act-id="${REPLYW.w1}"]`).waitFor({ timeout: WAIT });
+      const t = await textOf(page, `#timelineEl [data-act-id="${REPLYW.w1}"]`);
+      assert(t.includes("返事待ち（5日）"), `w1: ${t.replace(/\s+/g, " ").slice(0, 100)}`);
+      assert((await page.locator("#timelineEl [data-reply-act]").count()) === 0, "ボタンが出ている");
+    });
+  }
+  if (role === "staff") {
+    await check(role, S, "ホーム: 「返事待ち」の行は自分の分で2件（既定3日を過ぎた2件だけ・1日前と進んだものは数えない）・全員分も2件", async () => {
+      await page.goto(`${BASE}/dashboard.html?emu=1`);
+      await page.waitForFunction(() => { const r = [...document.querySelectorAll("#todoList .todo-row")].find((x) => x.innerText.includes("返事待ち")); return r && r.innerText.includes("2件"); }, null, { timeout: WAIT })
+        .catch(() => { throw new Error("自分の分が2件にならない"); });
+      const hrefMe = await homeRow().first().locator("a.todo-open").getAttribute("href");
+      assert(/^\/exchanges\.html\?waiting=1&minDays=\d+&assignee=me$/.test(hrefMe), `リンク（自分の分）: ${hrefMe}`); // 日数は設定の値（管理者の確認で 5 に変わっていることがある）
+      await page.selectOption("#assigneeFilter", "");
+      await page.waitForFunction(() => { const r = [...document.querySelectorAll("#todoList .todo-row")].find((x) => x.innerText.includes("返事待ち")); return r && r.innerText.includes("2件"); }, null, { timeout: WAIT });
+      await page.selectOption("#assigneeFilter", "__me");
+    });
+    await check(role, S, "ホームの「開く」から、返事待ち・3日以上・自分の分で「やりとり」が開く（件数がホームと同じ2件）", async () => {
+      await page.goto(`${BASE}/dashboard.html?emu=1`);
+      await homeRow().first().locator("a.todo-open").click({ timeout: WAIT });
+      await page.waitForURL(/\/exchanges/, { timeout: WAIT });
+      await waitRows(2); // 画面が読み込まれてから確かめる（3日以上＝w1・w2。1日前の w3 は出ない）
+      assert((await page.locator("#waitingOnly").isChecked()), "「返事待ちだけ」が入っていない");
+      assert((await page.locator("#assigneeFilter").inputValue()) === "__me", "担当が自分でない");
+    });
+    await check(role, S, "案件詳細: 時間線に「返事待ち（N日）」の印とボタン2つ（返事待ちの行だけ）・「返事を待つ」は発信の種類だけで出る", async () => {
+      await page.goto(`${BASE}/case-detail.html?id=${CASES.A.id}&emu=1`);
+      await page.locator(`#timelineEl [data-act-id="${REPLYW.w1}"]`).waitFor({ timeout: WAIT });
+      const t = await textOf(page, `#timelineEl [data-act-id="${REPLYW.w1}"]`);
+      assert(t.includes("返事待ち（5日）") && t.includes("返事があった") && t.includes("対応不要にする"), `w1: ${t.replace(/\s+/g, " ").slice(0, 120)}`);
+      assert((await page.locator(`#timelineEl [data-act-id="${REPLYW.n1}"] [data-reply-act]`).count()) === 0, "印なしにボタンが出ている");
+      assert((await page.locator(`#timelineEl [data-act-id="${REPLYW.adv}"] [data-reply-act]`).count()) === 0, "進んだ記録にボタンが出ている");
+      await page.selectOption("#activityType", "email_out");
+      assert(await page.locator("#awaitReplyRow").isVisible(), "メール送信で「返事を待つ」が出ない");
+      assert(!(await page.locator("#activityAwaitReply").isChecked()), "最初からチェックされている");
+      await page.selectOption("#activityType", "phone_out");
+      assert(await page.locator("#awaitReplyRow").isVisible(), "電話発信で「返事を待つ」が出ない");
+      await page.selectOption("#activityType", "phone_in");
+      assert(!(await page.locator("#awaitReplyRow").isVisible()), "電話着信で「返事を待つ」が出ている");
+    });
+    await check(role, S, "「返事があった」の窓: 開くと中にフォーカスが入り、Esc で閉じて押したボタンに戻る（記録は変わらない）", async () => {
+      await page.goto(`${BASE}/exchanges.html?emu=1&assignee=all&waiting=1`);
+      await page.locator(`tr[data-act-id="${REPLYW.w1}"]`).waitFor({ timeout: WAIT });
+      const before = (await readActivities()).length;
+      const trigger = page.locator(`tr[data-act-id="${REPLYW.w1}"] [data-reply-act="replied"]`);
+      await trigger.focus();
+      await trigger.click({ timeout: WAIT });
+      await page.locator("#replyModal.open").waitFor({ timeout: WAIT });
+      assert(await page.evaluate(() => !!document.activeElement?.closest("#replyModal")), "窓の中にフォーカスが入っていない");
+      for (let i = 0; i < 12; i++) { await page.keyboard.press("Tab"); assert(await page.evaluate(() => !!document.activeElement?.closest("#replyModal")), `Tab で窓の外に出た（${i + 1}回目）`); }
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector("#replyModal.open"), null, { timeout: WAIT });
+      assert(await page.evaluate((id) => document.activeElement?.getAttribute("data-reply-id") === id && document.activeElement?.getAttribute("data-reply-act") === "replied", REPLYW.w1), "閉じたあと、押したボタンにフォーカスが戻っていない");
+      assert((await readActivities()).length === before, "Esc で記録が増えた");
+    });
+    await check(role, S, "「返事があった」: 窓で電話（着信）とメモを選ぶと、返事の記録が1件増え、元の記録は返事ありで外れる", async () => {
+      await page.goto(`${BASE}/exchanges.html?emu=1&assignee=all&waiting=1`);
+      await page.locator(`tr[data-act-id="${REPLYW.w1}"]`).waitFor({ timeout: WAIT });
+      const before = (await readActivities()).length;
+      await page.locator(`tr[data-act-id="${REPLYW.w1}"] [data-reply-act="replied"]`).click({ timeout: WAIT });
+      await page.locator("#replyModal.open").waitFor({ timeout: WAIT });
+      assert((await page.locator('input[name="replyChoice"]:checked').inputValue()) === "email_in", "既定がメール受信でない");
+      assert((await page.locator('input[name="replyChoice"]').count()) === 3, "選択肢が3つでない");
+      await page.check('input[name="replyChoice"][value="phone_in"]');
+      await page.fill("#replyNote", "UIテスト: 来週で調整");
+      await page.click("#replyOk");
+      await page.waitForFunction((id) => !document.querySelector(`tr[data-act-id="${id}"]`), REPLYW.w1, { timeout: WAIT });
+      const all = await readActivities();
+      assert(all.length === before + 1, `記録が1件増えていない（${before}→${all.length}）`);
+      const orig = all.find((a) => a.id === REPLYW.w1), reply = all.find((a) => a.replyToActivityId === REPLYW.w1);
+      assert(orig && orig.replyState === "replied", `元の記録: ${JSON.stringify(orig)}`);
+      assert(reply && reply.type === "phone_in" && reply.body.includes("UIテスト: 来週で調整") && reply.caseId === CASES.A.id, `返事の記録: ${JSON.stringify(reply)}`);
+    });
+    await check(role, S, "「対応不要にする」: 確認のあと、記録は残り、印だけが外れる", async () => {
+      await page.goto(`${BASE}/exchanges.html?emu=1&assignee=all&waiting=1`);
+      await page.locator(`tr[data-act-id="${REPLYW.w2}"]`).waitFor({ timeout: WAIT });
+      const before = (await readActivities()).length, n = dialogs.length;
+      await page.locator(`tr[data-act-id="${REPLYW.w2}"] [data-reply-act="closed"]`).click({ timeout: WAIT });
+      await page.waitForFunction((id) => !document.querySelector(`tr[data-act-id="${id}"]`), REPLYW.w2, { timeout: WAIT });
+      assert(dialogs.slice(n).some((m) => m.includes("対応不要")), `確認が出ていない: ${dialogs.slice(n).join("/").slice(0, 80)}`);
+      const all = await readActivities();
+      assert(all.length === before, "対応不要で記録が増減した");
+      assert(all.find((a) => a.id === REPLYW.w2)?.replyState === "closed", "closed になっていない");
+      // 期間の絞り込みでは「対応不要」の印で出る
+      await page.uncheck("#waitingOnly");
+      await page.locator(`tr[data-act-id="${REPLYW.w2}"][data-reply-status="closed"]`).waitFor({ timeout: WAIT });
+    });
+    await check(role, S, "ホーム: 返事待ちの行は、2件とも外れたので「なし」", async () => {
+      await page.goto(`${BASE}/dashboard.html?emu=1`);
+      await page.waitForFunction(() => { const r = [...document.querySelectorAll("#todoList .todo-row")].find((x) => x.innerText.includes("返事待ち")); return r && r.innerText.includes("なし"); }, null, { timeout: WAIT });
+    });
+    await check(role, S, "案件詳細: 「返事を待つ」にチェックして記録すると、印つきで残り、古い返事待ちは閉じる（同じ案件に印は1つ）", async () => {
+      await page.goto(`${BASE}/case-detail.html?id=${CASES.A.id}&emu=1`);
+      await page.locator("#activityType").waitFor({ timeout: WAIT });
+      await page.selectOption("#activityType", "email_out");
+      await page.fill("#activityBody", "UIテスト: 返事を待つ記録");
+      await page.check("#activityAwaitReply");
+      await page.getByRole("button", { name: "対応記録を追加" }).click({ timeout: WAIT });
+      await page.waitForFunction(() => document.getElementById("timelineEl").innerText.includes("UIテスト: 返事を待つ記録"), null, { timeout: WAIT });
+      await page.waitForFunction(() => document.querySelectorAll('#timelineEl [data-reply-badge="waiting"]').length === 1, null, { timeout: WAIT }); // 同じ案件の古い返事待ち（w3）は閉じたので、待ちは新しい1件だけ
+      const mine = (await readActivities()).find((a) => a.body.includes("UIテスト: 返事を待つ記録"));
+      assert(mine && mine.awaitReply && mine.replyState === "waiting" && mine.type === "email_out", `書かれた記録: ${JSON.stringify(mine)}`);
+      const w3 = (await readActivities()).find((a) => a.id === REPLYW.w3);
+      assert(w3 && w3.replyState === "closed" && w3.closedReason === "superseded" && w3.supersededBy === mine.id, `古い印が閉じていない: ${JSON.stringify(w3)}`);
+      assert((await readActivities()).find((a) => a.id === REPLYW.n1)?.replyState !== "closed", "印のない記録まで閉じた");
+      await page.waitForFunction(() => !document.getElementById("activityAwaitReply").checked, null, { timeout: WAIT }).catch(() => { throw new Error("記録のあとチェックが残っている"); });
+      // チェックなしの記録には印が付かない
+      await page.fill("#activityBody", "UIテスト: 待たない記録");
+      await page.getByRole("button", { name: "対応記録を追加" }).click({ timeout: WAIT });
+      await page.waitForFunction(() => document.getElementById("timelineEl").innerText.includes("UIテスト: 待たない記録"), null, { timeout: WAIT });
+      const plain = (await readActivities()).find((a) => a.body.includes("UIテスト: 待たない記録"));
+      assert(plain && !plain.awaitReply && plain.replyState === "", `印なしの記録: ${JSON.stringify(plain)}`);
+    });
+    await check(role, S, "案件が見つからない記録: 一覧に出るがボタンは出ず、「案件が見つかりません」と出る", async () => {
+      await putMissingCaseReply();
+      await page.goto(`${BASE}/exchanges.html?emu=1&assignee=all&waiting=1`);
+      const row = page.locator(`tr[data-act-id="${MISSING_CASE_ACT}"]`);
+      await row.waitFor({ timeout: WAIT });
+      assert((await row.locator("[data-reply-act]").count()) === 0, "ボタンが出ている");
+      assert((await row.innerText()).includes("案件が見つかりません"), "「案件が見つかりません」が出ていない");
+    });
+    await check(role, S, "まとめ見積もりの返事待ち: 一覧は1行（法人名・まとめ2事業所）。「返事があった」で事業所を選ぶと、まとめの2件が一度に外れ、返事の記録は選んだ事業所に1件だけ入る", async () => {
+      await putGroupReplyMarks("ui-grp-x", { a: "ui-act-gx-a", b: "ui-act-gx-b" });
+      await page.goto(`${BASE}/exchanges.html?emu=1&assignee=all&waiting=1`);
+      const row = page.locator('tr[data-group-id="ui-grp-x"]');
+      await row.waitFor({ timeout: WAIT });
+      assert((await row.count()) === 1, "まとめが1行になっていない");
+      assert((await row.innerText()).includes("まとめ 2事業所"), `行: ${(await row.innerText()).replace(/\s+/g, " ").slice(0, 80)}`);
+      assert((await page.locator("tr[data-act-id=ui-act-gx-b], tr[data-act-id=ui-act-gx-a]").count()) === 1, "まとめの記録が畳まれていない");
+      await row.locator('[data-reply-act="replied"]').click({ timeout: WAIT });
+      await page.locator("#replyModal.open").waitFor({ timeout: WAIT });
+      assert((await page.locator("#replyGroupNote").innerText()).includes("同じまとめの2事業所の返事待ちも外れます"), "まとめの注記が出ていない");
+      assert((await page.locator("#replyCase option").count()) === 2, "事業所の選択肢が2つでない");
+      await page.selectOption("#replyCase", CASES.B.id);
+      await page.fill("#replyNote", "UIテスト: まとめの返事");
+      await page.click("#replyOk");
+      await page.waitForFunction(() => !document.querySelector('tr[data-group-id="ui-grp-x"][data-reply-status="waiting"]'), null, { timeout: WAIT });
+      const all = await readActivities();
+      assert(all.find((a) => a.id === "ui-act-gx-a")?.replyState === "replied" && all.find((a) => a.id === "ui-act-gx-b")?.replyState === "replied", "まとめの2件が両方 replied でない");
+      const reps = all.filter((a) => a.body.includes("UIテスト: まとめの返事"));
+      assert(reps.length === 1 && reps[0].caseId === CASES.B.id && reps[0].body.includes("まとめ（2事業所）の返事"), `返事の記録: ${JSON.stringify(reps)}`);
+    });
+    await check(role, S, "案件詳細: まとめの印の「対応不要にする」は、同じまとめの事業所の分も外し、確認の文に事業所数が出る", async () => {
+      await putGroupReplyMarks("ui-grp-y", { a: "ui-act-gy-a", b: "ui-act-gy-b" });
+      const n = dialogs.length;
+      await page.goto(`${BASE}/case-detail.html?id=${CASES.A.id}&emu=1`);
+      const btn = page.locator('#timelineEl [data-act-id="ui-act-gy-a"] [data-reply-act="closed"]');
+      await btn.waitFor({ timeout: WAIT });
+      await btn.click({ timeout: WAIT });
+      await page.waitForFunction(() => !document.querySelector('#timelineEl [data-act-id="ui-act-gy-a"] [data-reply-act]'), null, { timeout: WAIT });
+      assert(dialogs.slice(n).some((m) => m.includes("同じまとめの2事業所の返事待ちも外れます")), `確認の文: ${dialogs.slice(n).join("/").slice(0, 100)}`);
+      // 画面は書き込みの前に手元の表示を先に変える（ボタンが消える）ので、エミュレータに届くまで待ってから確かめる
+      let all = [];
+      const until = Date.now() + WAIT;
+      do {
+        all = await readActivities();
+        if (all.find((a) => a.id === "ui-act-gy-a")?.replyState === "closed" && all.find((a) => a.id === "ui-act-gy-b")?.replyState === "closed") break;
+        await new Promise((r) => setTimeout(r, 200));
+      } while (Date.now() < until);
+      assert(all.find((a) => a.id === "ui-act-gy-a")?.replyState === "closed" && all.find((a) => a.id === "ui-act-gy-b")?.replyState === "closed", "まとめの2件が両方 closed でない");
+    });
+  }
+  if (role === "admin") {
+    await check(role, S, "設定: 「返事待ちをホームに出すまでの日数」の欄が既定3で出る", async () => {
+      await page.goto(`${BASE}/settings.html?emu=1`);
+      await page.locator("#replyWaitDays").waitFor({ timeout: WAIT });
+      assert((await page.inputValue("#replyWaitDays")) === "3", `既定: ${await page.inputValue("#replyWaitDays")}`);
+    });
+    await check(role, S, "設定: 0・31・小数・空は保存できず（理由が出る）、5 は保存できる", async () => {
+      for (const bad of ["0", "31", "1.5", ""]) {
+        await page.fill("#replyWaitDays", bad);
+        await page.click("#saveBtn");
+        await waitText(page, "#saveStatus", ["保存できません", "1"]);
+        assert((await readReplyWaitDays()) === null, `不正な値 "${bad}" が保存された`);
+      }
+      await page.fill("#replyWaitDays", "5");
+      await page.click("#saveBtn");
+      await page.waitForFunction(() => !(document.getElementById("saveStatus")?.innerText || "").includes("保存できません"), null, { timeout: WAIT });
+      const t0 = Date.now();
+      while ((await readReplyWaitDays()) !== 5) { if (Date.now() - t0 > WAIT) throw new Error(`保存されない: ${await readReplyWaitDays()}`); await page.waitForTimeout(200); }
+    });
+  }
+  await check(role, S, "ボタン以外の知らせ（alert・confirm）が出ていない・ページのエラーが0件", () => {
+    const stray = dialogs.filter((m) => !m.includes("対応不要"));
+    assert(stray.length === 0, `想定外の知らせ: ${stray.join(" / ").slice(0, 120)}`);
+    assert(errs.length === 0, errs.join(" / ").slice(0, 160));
+  });
+  await ctx.close();
+}
+
 const t0 = Date.now();
 let server, browser;
 try {
@@ -1632,6 +1902,10 @@ try {
     await runSettingsFailed(browser);
     console.log("== 独り立ちバッジ（管理者・2-4b）"); // バッジを1件書くので最後に回す
     await runBadgeFlow(browser);
+  }
+  if (roles.includes("admin") && roles.includes("staff") && roles.includes("viewer")) {
+    console.log("== やりとりと返事待ち（閲覧のみ・スタッフ・管理者・U10）"); // 対応記録と設定を書き換えて消すので最後に回す
+    await runReplyWait(browser);
   }
 } catch (e) {
   record("-", "準備", "テストの準備", false, e.message);

@@ -19,6 +19,8 @@ import { stepOf, finalConfirmOn, requestMissing, requestMissingText, validateAcc
 import { validatePatch, resolveKeep, buildAliases, checkMerge, pickRestorable, canRestoreTo, shipmentSyncPlan, shipmentSyncActivity, shipmentSyncActivityId } from "/js/office-merge.js";
 import { groupOf as joinGroupOf, pickLatest as joinPickLatest, checkJoinCandidates, planGroupAssignment, planLeave, canLeaveState, MAX_GROUP_SIZE as JOIN_MAX, TOO_MANY as JOIN_TOO_MANY, checkCreateCandidates, groupSizeAfterCreate, planCreateAssignment, carryGroupFields, isStamped as joinIsStamped } from "/js/quote-group-join-rules.js"; // まとめ見積もりに入れる・外す（2026-12-13 U9a・本物は functions/index.js の staffJoinQuoteGroup / staffLeaveQuoteGroup）
 import { checkSendRequest as sendCheckRequest, groupMailSubject as sendGroupSubject, isResendMail as sendIsResend } from "/js/quote-group-send-rules.js"; // まとめて事業所へ送付の判定（2026-12-13 U9c・本物は functions/index.js の staffSendQuoteGroupMail）
+import { replyMarkForSend } from "/js/reply-wait.js";
+import { addActivityWithMark } from "/js/reply-wait-ui.js"; // 見積メールの対応記録に付ける「返事待ち」の印（2026-12-13 U10・本物は functions/index.js の replyMarkFor）
 import { TRAINER_PRACTICE_STUBS } from "/js/practice-stubs-trainer.js"; // トレーナー認定の代役（2026-11-12・別ファイル）
 // 承諾書のサイン＝発注（2026-11-12）。判定は本番（functions/accept-rules.js）の写し、条文は現行の版（functions/consent-document.js と同じ）
 import { orderByConsentOn, checkOrderConsent, checkOrderReconsent, buildOrderConsentRecord, orderConsentStaleAfterRevise, reviseConsentStale,
@@ -75,13 +77,19 @@ async function logSent(kind, detail) {
   } catch (e) { console.warn("[practice] log", e.message); }
 }
 
-async function activity(caseId, type, subject, body, attachmentUrls) {
+async function activity(caseId, type, subject, body, attachmentUrls, extra) {
   if (!caseId) return;
   const u = me();
-  await addDoc(collection(db(), "activities"), {
+  await addActivityWithMark(db(), { // 印が付くときは、同じ案件の古い返事待ちを閉じる（本物の addActivityMarked と同じ）
     caseId, type, occurredAt: serverTimestamp(), userId: u.uid, userName: u.email,
-    subject, body, attachmentUrls: attachmentUrls || [],
+    subject, body, attachmentUrls: attachmentUrls || [], ...(extra || {}),
   });
+}
+// 見積メールの記録に付ける「返事待ち」の印（本物の replyMarkFor と同じ項目。kind は reply-wait.js の SEND_KINDS）。案件のいまの状態を読む
+async function quoteMark(kind, caseId) {
+  let st = null, gid = null;
+  try { const cs = await getDoc(doc(db(), "cases", caseId)); if (cs.exists()) { st = cs.data().status; gid = cs.data().quoteGroupId || null; } } catch (_) { /* 状態なしの印にする */ }
+  return replyMarkForSend(kind, st, gid);
 }
 
 function fail(msg) { const e = new Error(msg); e.code = "failed-precondition"; return e; }
@@ -753,7 +761,7 @@ export const PRACTICE_STUBS = {
     if (!isMail(to)) throw fail("宛先メールアドレスが不正です");
     const now = serverTimestamp();
     await updateDoc(ref, { mailedAt: now, mailedTo: to, mailError: null });
-    await activity(q.caseId, "gmail_sent", `メール送信: 【再送】お見積書（${q.estNo}）`, `${PRACTICE_NOTE}\n宛先: ${to}（見積書PDF添付）`);
+    await activity(q.caseId, "gmail_sent", `メール送信: 【再送】お見積書（${q.estNo}）`, `${PRACTICE_NOTE}\n宛先: ${to}（見積書PDF添付）`, [], await quoteMark("quote_staff_resend", q.caseId));
     await updateDoc(doc(db(), "cases", q.caseId), { updatedAt: now });
     await logSent("quoteResend", { to, quoteId, estNo: q.estNo || "" });
     showPracticeNotice(`見積書のメールは送っていません（宛先 ${to}）。送ったことにして記録しました`);
@@ -775,7 +783,7 @@ export const PRACTICE_STUBS = {
     if (wantsMail && isMail(q.contactEmail)) {
       const now = serverTimestamp();
       await updateDoc(ref, { pdfPath: path, pdfUrl: null, mailedAt: now, mailedTo: q.contactEmail, mailError: null });
-      await activity(q.caseId, "gmail_sent", `メール送信: お見積書（${q.estNo}）`, `${PRACTICE_NOTE}\n宛先: ${q.contactEmail}（見積書PDF添付・スタッフ送付）`);
+      await activity(q.caseId, "gmail_sent", `メール送信: お見積書（${q.estNo}）`, `${PRACTICE_NOTE}\n宛先: ${q.contactEmail}（見積書PDF添付・スタッフ送付）`, [], await quoteMark("quote_staff_pdf", q.caseId));
       await logSent("quotePdf", { to: q.contactEmail, quoteId, estNo: q.estNo || "" });
       showPracticeNotice(`見積書のPDFは保存せず、メールも送っていません（宛先 ${q.contactEmail}）`);
       return { ok: true, status: "ok", pdfUrl: null, mailed: true };
@@ -848,7 +856,7 @@ export const PRACTICE_STUBS = {
     let mailed = false;
     if (sendMail && isMail(contactEmail)) {
       await updateDoc(quoteRef, { noticeMailedAt: serverTimestamp(), noticeMailedTo: contactEmail });
-      await activity(kase.id, "gmail_sent", `メール送信: お見積り内容のご案内（${estNo} v${version}）`, `${PRACTICE_NOTE}\n宛先: ${contactEmail}`);
+      await activity(kase.id, "gmail_sent", `メール送信: お見積り内容のご案内（${estNo} v${version}）`, `${PRACTICE_NOTE}\n宛先: ${contactEmail}`, [], await quoteMark("quote_staff_notice", kase.id));
       await logSent("quoteNotice", { to: contactEmail, estNo, version });
       mailed = true;
     }
@@ -1013,7 +1021,7 @@ export const PRACTICE_STUBS = {
     const now = serverTimestamp();
     for (const q of included) {
       await updateDoc(doc(db(), "quotes", q.id), { pdfPath: "(practice)", pdfUrl: null, mailedAt: now, mailedTo: chk.to, mailError: null });
-      await activity(q.caseId, "gmail_sent", `メール送信: ${subject}`, `${PRACTICE_NOTE}\n宛先: ${chk.to}（見積書PDF・合計見積書PDF添付・スタッフ送付・まとめて${included.length}事業所分${pts > 1 ? `・${pt}/${pts}通目` : ""}）`);
+      await activity(q.caseId, "gmail_sent", `メール送信: ${subject}`, `${PRACTICE_NOTE}\n宛先: ${chk.to}（見積書PDF・合計見積書PDF添付・スタッフ送付・まとめて${included.length}事業所分${pts > 1 ? `・${pt}/${pts}通目` : ""}）`, [], await quoteMark("quote_staff_group", q.caseId));
       await updateDoc(doc(db(), "cases", q.caseId), { updatedAt: now });
     }
     await logSent("quoteGroupSend", { to: chk.to, groupId, estNos: included.map((q) => q.estNo || ""), part: pt, parts: pts });
@@ -1175,7 +1183,7 @@ export const PRACTICE_STUBS = {
     await b.commit();
     let mailed = false;
     if (sendMail !== false && isMail(base.contactEmail)) {
-      await activity(base.caseId, "gmail_sent", `メール送信: 【変更後】お見積もり（${estNo} v${version}）`, `${PRACTICE_NOTE}\n宛先: ${base.contactEmail}`);
+      await activity(base.caseId, "gmail_sent", `メール送信: 【変更後】お見積もり（${estNo} v${version}）`, `${PRACTICE_NOTE}\n宛先: ${base.contactEmail}`, [], await quoteMark("quote_revised", base.caseId));
       await logSent("quoteRevise", { to: base.contactEmail, estNo, version });
       mailed = true;
     }
