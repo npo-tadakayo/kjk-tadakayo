@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { SERVICE_TYPES, SERVICE_TYPE_NAMES, planOfServiceType } from "../admin/js/service-types.js";
+import { SERVICE_TYPES, SERVICE_TYPE_NAMES, planOfServiceType, needsServiceTypeBeforeQuote, officeInfoMissing } from "../admin/js/service-types.js";
 
 const require = createRequire(import.meta.url);
 const STP = require("../functions/service-type-plan.js");
@@ -119,8 +119,15 @@ eq((idx.match(/serviceCode: (o|body)\.serviceCode, serviceType: (o|body)\.servic
 
 // ===== スタッフの見積もり（quote-admin.js）: 案件の事業種別からプランの既定値 =====
 const qa = rd("admin/js/quote-admin.js");
-ok(/import \{ planOfServiceType, PLAN_LABELS \} from "\/js\/service-types\.js";/.test(qa), "CRM の対応表を使う");
+ok(/import \{ planOfServiceType, PLAN_LABELS, serviceTypeOptionsHtml, needsServiceTypeBeforeQuote, officeInfoMissing \} from "\/js\/service-types\.js";/.test(qa), "CRM の対応表を使う");
 ok(/export function createPlanDefault\(serviceType\)/.test(qa) && /const defPlan = createPlanDefault\(svcType\);/.test(qa), "見積もりを作るときに既定値を出す");
+// U6（2026-12-13）: 事業種別が空なら先に選ばせる。「その他」「一覧外」は止めない。事業所番号・都道府県は止めない（案内だけ）
+ok(needsServiceTypeBeforeQuote("") && needsServiceTypeBeforeQuote("  ") && needsServiceTypeBeforeQuote(null) && needsServiceTypeBeforeQuote(undefined), "空・空白・null は先に選ばせる");
+ok(!needsServiceTypeBeforeQuote("その他") && !needsServiceTypeBeforeQuote("訪問介護") && !needsServiceTypeBeforeQuote("一覧にない値"), "その他・一覧外・通常の種別は止めない");
+ok(officeInfoMissing({ officeCode: "", prefecture: "東京都" }) && officeInfoMissing({ officeCode: "1310000000" }) && !officeInfoMissing({ officeCode: "1310000000", prefecture: "東京都" }) && !officeInfoMissing(null), "事業所番号・都道府県が空なら案内（読めないときは出さない）");
+ok(/needsServiceTypeBeforeQuote\(svcType\)/.test(qa) && /id="createSubmit"[^>]*\$\{needSvc \? " disabled" : ""\}/.test(qa), "事業種別が空なら作成ボタンを止める");
+ok(/await ctx\.saveServiceType\(v\)/.test(qa) && /saveServiceType: async \(v\) => \{ await saveServiceType\(v\); renderServiceTypeSelect\(\); \},/.test(rd("admin/js/case-detail.js")), "保存は案件詳細の事業種別と同じ関数");
+ok(/https:\/\/www\.kaigokensaku\.mhlw\.go\.jp\//.test(qa), "介護サービス情報公表システムへのリンク");
 ok(/<option value="kyojyu"\$\{sel\("kyojyu"\)\}>/.test(qa), "既定値を選んでおく（手で変えられる select のまま）");
 
 // ===== 独立レビューの指摘（2026-12-04）の結線 =====

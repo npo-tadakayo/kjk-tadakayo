@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
@@ -577,6 +577,32 @@ async function runRole(browser, roleKey) {
       await check(role, "案件詳細", "見回り: 読むための欄以外の欄はぜんぶ止まっている", () => sweepViewer(page));
     } else {
       await check(role, "案件詳細", "見回り: 閲覧のみの止めは1つも付いていない", () => sweepNotLocked(page));
+    }
+  }
+  // ===== 見積もりを作る前に事業種別を聞く（2026-12-13 U6）: 事業種別が空の案件だけ。確かめたら案件を消す（一覧の件数を変えない） =====
+  if (role === "staff") {
+    try {
+      await putNoServiceCase();
+      await page.goto(`${BASE}/case-detail.html?id=${NOSVC_CASE.id}&emu=1`);
+      await check(role, "案件詳細", "事業種別が空の案件: 「見積もりを作る」を開くと、作成ボタンが止まり、事業種別の選択欄が出る（事業所番号・都道府県の案内も出る）", async () => {
+        await page.locator("#createQuoteBtn").waitFor({ state: "visible", timeout: WAIT });
+        await page.waitForFunction(() => document.getElementById("createQuoteBtn")?.disabled === false, null, { timeout: WAIT });
+        await page.locator("#createQuoteBtn").click({ timeout: WAIT });
+        await page.locator("#cqSvcType").waitFor({ state: "visible", timeout: WAIT });
+        assert(await page.locator("#createSubmit").isDisabled(), "作成ボタンが止まっていない");
+        await waitText(page, "#createModal", ["事業種別を選んでください（プランの区分が決まります）"]);
+        await page.locator("#cqOfficeNote").waitFor({ state: "visible", timeout: WAIT });
+        assert((await textOf(page, "#cqOfficeNote")).includes("金額には関係しません"), "事業所番号・都道府県の案内の文");
+      });
+      await check(role, "案件詳細", "事業種別を選ぶと案件に保存され、プランが自動で選ばれ、作成ボタンが押せるようになる", async () => {
+        await page.selectOption("#cqSvcType", "訪問介護", { timeout: WAIT });
+        await page.waitForFunction(() => document.getElementById("createSubmit")?.disabled === false, null, { timeout: WAIT });
+        assert((await page.locator("#cqPlan").inputValue()) === "houmon", "プランが自動で選ばれていない");
+        assert((await readCaseServiceType()) === "訪問介護", `案件に保存されていない: ${await readCaseServiceType()}`);
+        assert((await page.locator("#serviceTypeSelect").inputValue()) === "訪問介護", "案件詳細の事業種別の欄が更新されていない");
+      });
+    } finally {
+      await deleteNoServiceCase();
     }
   }
   await noErrors("detail");
