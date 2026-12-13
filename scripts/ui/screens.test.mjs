@@ -1152,17 +1152,23 @@ async function runRole(browser, roleKey) {
       // 行の文字が先に出て、ボタンが描き直しで後から出ることがある（CI で 12/13 に3回）。
       // 名前を含む行がほかのテストの登録で2行になると locator が1つに決まらず待ちが失敗していた（12/14）。名前が完全に一致する行を DOM で待つ
       const guideShown = await page.waitForFunction((name) => [...document.querySelectorAll("#partnersBody tr")]
-        .some((tr) => tr.querySelector("strong")?.textContent.trim() === name && tr.querySelector(".guide-partner")),
+        .some((tr) => tr.querySelector("strong")?.textContent.trim() === name && tr.querySelector(".guide-partner")
+          && [...tr.querySelectorAll("a")].some((a) => a.textContent.includes("宛名"))),
       PARTNER.partnerName, { timeout: WAIT }).then(() => true, () => false);
       assert(guideShown, "「発注案内」が出ていない");
-      const row = page.locator("#partnersBody tr").filter({ has: page.locator("strong", { hasText: new RegExp(`^${PARTNER.partnerName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) }) }).first();
-      assert(await row.locator("a", { hasText: "宛名" }).isVisible(), "「宛名」が出ていない");
-      const shown = {
-        編集: await row.locator(".edit-partner").isVisible(),
-        停止: await row.locator(".toggle-partner").isVisible(),
-        削除: await row.locator(".del-partner").isVisible(),
-        認定パートナーを追加: await page.locator("#newPartnerBtn").isVisible(),
-      };
+      // 見えているかは、名前が完全に一致する行の中を DOM で直接見る（locator の行の特定で揺れないように）
+      const st = await page.evaluate((name) => {
+        const tr = [...document.querySelectorAll("#partnersBody tr")].find((x) => x.querySelector("strong")?.textContent.trim() === name);
+        const vis = (el) => !!el && el.offsetParent !== null && getComputedStyle(el).visibility !== "hidden";
+        const btn = document.getElementById("newPartnerBtn");
+        return {
+          宛名: !!tr && [...tr.querySelectorAll("a")].some((a) => a.textContent.includes("宛名") && vis(a)),
+          編集: vis(tr?.querySelector(".edit-partner")), 停止: vis(tr?.querySelector(".toggle-partner")),
+          削除: vis(tr?.querySelector(".del-partner")), 認定パートナーを追加: vis(btn),
+        };
+      }, PARTNER.partnerName);
+      assert(st.宛名, "「宛名」が出ていない");
+      const { 宛名: _a, ...shown } = st;
       const want = role === "admin";
       const wrong = Object.entries(shown).filter(([, v]) => v !== want).map(([k]) => k);
       assert(wrong.length === 0, `${want ? "出ていない" : "出ている"}: ${wrong.join("・")}`);
