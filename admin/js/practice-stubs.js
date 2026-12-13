@@ -482,7 +482,7 @@ async function whMarkShipped(shipmentId, expectMode, extra) {
       if (have < need[sku]) throw fail(`在庫が足りません: ${prods[sku].name || sku}（いま ${have} / 必要 ${need[sku]}）`);
     }
     const locName = (locs.find((l) => l.id === locId) || {}).name || "";
-    // 受注（認定事業者から）にひも付く出荷なら、受注も「出荷済」にする（本物の warehouseComplete と同じ・2026-11-10 点検7）。
+    // 受注（認定パートナーから）にひも付く出荷なら、受注も「出荷済」にする（本物の warehouseComplete と同じ・2026-11-10 点検7）。
     // 読み取りは書き込みより前に済ませる（Firestore トランザクションの決まり）
     const po = cur.partnerOrderId ? await tx.get(doc(db(), "partnerOrders", String(cur.partnerOrderId))) : null;
     // 受付済・受注確定のときだけ（キャンセル済みは書き換えず、出荷に partnerOrderNote を残す・本物と同じ 2026-11-15）
@@ -649,7 +649,7 @@ export const PRACTICE_STUBS = {
     return { ok: true, id: "practice" };
   },
 
-  // 認定事業者・請求先へのメール（請求書・領収証・督促・発注案内）
+  // 認定パートナー・請求先へのメール（請求書・領収証・督促・発注案内）
   async sendPartnerMail({ to, subject, shipmentId, kind }) {
     if (shipmentId) {
       const day = todayJst();
@@ -1063,7 +1063,7 @@ export const PRACTICE_STUBS = {
       const s = snap.data();
       const st = s.status || "shipped";
       if (["invoiced", "paid", "canceled"].includes(st)) throw fail(`この出荷（${s.soNumber || ""}）は「${st}」のため、値引きを入れられません（請求書を出す前まで）`);
-      if (!PM.pmApplicableShipment(s)) throw fail("値引きは事業所向け（税込）の出荷だけに入れられます（認定事業者向けの卸には入れません）");
+      if (!PM.pmApplicableShipment(s)) throw fail("値引きは事業所向け（税込）の出荷だけに入れられます（認定パートナー向けの卸には入れません）");
       if (PM.shipmentPmBlockedByQuote(s)) throw fail(PM.MSG_USE_QUOTE); // 本番と同じ（レビュー中-1）
       const caseRef = s.caseId ? doc(db(), "cases", String(s.caseId)) : null; // 承諾書の取り直しの印（レビュー中-3）
       const kase = caseRef ? ((await tx.get(caseRef)).data() || null) : null;

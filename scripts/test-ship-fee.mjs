@@ -3,13 +3,13 @@
 // ここで確かめること
 //   ① 判定（billsOffice）は請求書の税基準（priceIsTaxIncluded）・一覧のバッジ（billsPartner の逆）と同じ
 //   ② 事業所向け: 配送方法を選んでも送料は 0 円・名目に配送方法と「当法人負担」が入る
-//   ③ 認定事業者向け: 今までどおり（料金表の税込実費を税抜に直して入れる・名目も従来の文）
-//   ④ 持ち出し → 発送: 事業所向けは 0 円のまま／認定事業者向けはレターパックの送料
+//   ③ 認定パートナー向け: 今までどおり（料金表の税込実費を税抜に直して入れる・名目も従来の文）
+//   ④ 持ち出し → 発送: 事業所向けは 0 円のまま／認定パートナー向けはレターパックの送料
 //   ⑤ 手入力の確認が出る条件（事業所向け × 送料>0 × 金額を保存するとき だけ）
 //   ⑥ 0 円の送料は請求書・領収証に行が出ない
 //   ⑦ supply.js / supply.html の配線（自動入力・保存前の確認・持ち出し→発送・説明の一言）
 //   ⑧ 送料>0 で保存するときの名目（「当法人負担」を外す・レビュー中-2）
-//   ⑨ 出荷種別を変えるときの案内（事業所向けへ＝送料あり／認定事業者向けへ＝送料0円・レビュー中-4）
+//   ⑨ 出荷種別を変えるときの案内（事業所向けへ＝送料あり／認定パートナー向けへ＝送料0円・レビュー中-4）
 //   ⑩ 請求済にする・請求書を出すときの確認（レビュー中-1）
 //   ⑪ 確認の配線を、判定の関数を通して動かして確かめる（レビュー低-1）
 //   ⑫ 出荷の修正で台数を変えて送料が 0 円になるときは確かめる（2026-11-13）
@@ -27,7 +27,7 @@ const t = (name, fn) => { try { fn(); n++; } catch (e) { console.error(`NG: ${na
 const OFFICE = { shipType: "direct", partnerEmail: "" };
 const OFFICE_OLD = {};                                               // shipType なし（Web申込の古い出荷など）
 const DROP = { shipType: "dropship", partnerEmail: "p@example.jp" };
-const STOCK_OLD = { shipType: "stock", partnerEmail: "p@example.jp" }; // 旧 shipType:"stock"（請求先は認定事業者）
+const STOCK_OLD = { shipType: "stock", partnerEmail: "p@example.jp" }; // 旧 shipType:"stock"（請求先は認定パートナー）
 const LP = 600, YU = 1100;
 
 t("① 判定は請求書・一覧のバッジと同じ", () => {
@@ -40,7 +40,7 @@ t("① 判定は請求書・一覧のバッジと同じ", () => {
   assert.equal(billsOffice(OFFICE_OLD), true);
   assert.equal(billsOffice(DROP), false);
   assert.equal(billsOffice(STOCK_OLD), false);
-  assert.equal(billsOffice({ shipType: "dropship" }), false); // 直送は partnerEmail が空でも認定事業者向け
+  assert.equal(billsOffice({ shipType: "dropship" }), false); // 直送は partnerEmail が空でも認定パートナー向け
 });
 
 t("② 事業所向け: レターパック・ゆうパックを選んでも送料は 0 円（名目に配送方法と当法人負担）", () => {
@@ -54,7 +54,7 @@ t("② 事業所向け: レターパック・ゆうパックを選んでも送�
   assert.equal(autoShipFee({ office: true, method: "" }), null); // 指定しない＝手入力のまま
 });
 
-t("③ 認定事業者向け: 今までどおり（料金表の税込を税抜にして入れる）", () => {
+t("③ 認定パートナー向け: 今までどおり（料金表の税込を税抜にして入れる）", () => {
   assert.equal(taxExclOf(600), 546); // 消費税は切り捨て（2026-12-12 2-2a・決定18。以前の四捨五入では545円で、請求が599円になっていた）
   assert.equal(taxExclOf(1100), 1000);
   assert.deepEqual(autoShipFee({ office: false, method: "letterpack", packs: 1, letterpackFee: LP }),
@@ -67,14 +67,14 @@ t("③ 認定事業者向け: 今までどおり（料金表の税込を税抜�
   assert.equal(autoShipFee({ office: false, method: "" }), null);
 });
 
-t("④ 持ち出し → 発送: 事業所向けは 0 円のまま・認定事業者向けはレターパックの送料", () => {
+t("④ 持ち出し → 発送: 事業所向けは 0 円のまま・認定パートナー向けはレターパックの送料", () => {
   const o = returnToShipFee({ office: true, packs: 2, letterpackFee: LP });
   assert.deepEqual(o.patch, { shippingMethod: "letterpack", shippingFee: 0, shippingLabel: "レターパック 2通（送料は当法人負担）" });
   assert.match(o.confirmText, /送料は請求しません（0円のまま/);
   assert.match(o.doneText, /送料は当法人負担・0円/);
   const p = returnToShipFee({ office: false, packs: 2, letterpackFee: LP });
   assert.deepEqual(p.patch, { shippingMethod: "letterpack", shippingFee: taxExclOf(1200), shippingLabel: "送料（レターパック 2通）" });
-  assert.equal(p.confirmText, null); // 認定事業者向けの確認の文は supply.js の従来の文
+  assert.equal(p.confirmText, null); // 認定パートナー向けの確認の文は supply.js の従来の文
   assert.match(p.doneText, /送料を「送料（レターパック 2通）」にしました/);
 });
 
@@ -83,7 +83,7 @@ t("⑤ 手入力の確認が出る条件", () => {
   assert.equal(needsOfficeFeeConfirm({ office: true, fee: "1" }), true);
   assert.equal(needsOfficeFeeConfirm({ office: true, fee: 0 }), false);
   assert.equal(needsOfficeFeeConfirm({ office: true, fee: "" }), false);
-  assert.equal(needsOfficeFeeConfirm({ office: false, fee: 545 }), false);         // 認定事業者向けは出さない
+  assert.equal(needsOfficeFeeConfirm({ office: false, fee: 545 }), false);         // 認定パートナー向けは出さない
   assert.equal(needsOfficeFeeConfirm({ office: true, fee: 545, savesMoney: false }), false); // 請求書の後（金額を保存しない）
   assert.equal(OFFICE_FEE_CONFIRM, "事業所向けの出荷では送料を請求しない決まりです。請求しますか？");
 });
@@ -96,7 +96,7 @@ t("⑥ 0 円の送料は請求書・領収証に行が出ない（送料>0 の�
   const html = renderInvoiceHtml(s0, {});
   assert.ok(!html.includes("当法人負担"), "請求書に 0 円の送料の行が出ている");
   assert.ok(!receiptRowsFromShipment(s0).some(r => r.kind === "X"), "領収証に 0 円の送料の行が出ている");
-  // 認定事業者向けは今までどおり行が出る
+  // 認定パートナー向けは今までどおり行が出る
   const p = autoShipFee({ office: false, method: "letterpack", packs: 1, letterpackFee: LP });
   const s1 = { soNumber: "SH-2026-0998", ...DROP, items, shippingFee: p.fee, shippingLabel: p.label };
   assert.ok(renderInvoiceHtml(s1, {}).includes("送料（レターパック 1通）"));
@@ -121,7 +121,7 @@ t("⑦ supply.js / supply.html の配線", () => {
   const rq = sup.slice(sup.indexOf("async function requestDraftShipment"), sup.indexOf("// 依頼済(requested) → 発送済"));
   assert.match(rq, /const lpOffice = billsOffice\(s\);/);
   assert.match(rq, /\(feeRestored \? `。\$\{lpBack\.doneText\}` : ""\)/);
-  // 認定事業者の受注から作る直送の出荷は今までどおりレターパックの送料
+  // 認定パートナーの受注から作る直送の出荷は今までどおりレターパックの送料
   assert.match(sup, /shipType:"dropship", partnerEmail:o\.partnerEmail\|\|""[\s\S]{0,300}shippingFee:exclOfIncl\(packs\*letterpackFee\(\)\)/); // 2-2a で money-rules.js の exclOfIncl に
   const html = readFileSync(new URL("../admin/supply.html", import.meta.url), "utf8");
   assert.match(html, /<strong>事業所向けの出荷は送料を請求しません<\/strong>（タダカヨの負担）/);
@@ -146,7 +146,7 @@ t("⑨ 出荷種別を変えるときの案内", () => {
   const off6 = { ...OFFICE, shippingFee: 600, shippingMethod: "letterpack" };
   const drop0 = { ...DROP, shippingFee: 0, shippingMethod: "letterpack" };
   const drop5 = { ...DROP, shippingFee: 545, shippingMethod: "letterpack" };
-  assert.match(shipTypeChangeFeeNote({ from: off0, to: DROP }), /^送料が0円です。認定事業者向けは送料を請求する運用です。/);
+  assert.match(shipTypeChangeFeeNote({ from: off0, to: DROP }), /^送料が0円です。認定パートナー向けは送料を請求する運用です。/);
   assert.equal(shipTypeChangeFeeNote({ from: off6, to: DROP }), "");                     // 送料が入っていれば何も言わない
   assert.equal(shipTypeChangeFeeNote({ from: { ...off0, shippingMethod: "none" }, to: DROP }), ""); // 郵送しない出荷は0円で正しい
   assert.match(shipTypeChangeFeeNote({ from: drop5, to: OFFICE }), /送料 ¥545（税抜）が残っています。事業所向けの出荷では送料を請求しない決まりです/);
@@ -186,7 +186,7 @@ t("⑪ 確認の配線を判定の関数で動かす（新規・修正・請求�
       invoiceFeeConfirmText, shipTypeChangeFeeNote, OFFICE_FEE_CONFIRM, yen);
     return { ret, asked };
   };
-  // 新規: 名目を直してから確認。確認の文に直したあとの名目が出る。キャンセルで止まる・事業所向け0円と認定事業者向けは聞かない
+  // 新規: 名目を直してから確認。確認の文に直したあとの名目が出る。キャンセルで止まる・事業所向け0円と認定パートナー向けは聞かない
   const nsLabel = extract(sup, "const shippingLabel=noGoods ?", "const letterPackType=");
   const nsAsk = extract(sup, "  // 事業所向けの出荷に送料を入れて保存するときは確かめる", "  if(!confirm(msg)) return;");
   const fakeDoc = (label) => ({ getElementById: () => ({ value: label }) });
@@ -232,8 +232,8 @@ t("⑪ 確認の配線を判定の関数で動かす（新規・修正・請求�
   const stc = extract(sup, "  const stcFeeNote = shipTypeChangeFeeNote(", "  if(!confirm(msg)) return;\n  const btn=document.getElementById(\"doStcBtn\")");
   const change = (s, newType, partnerId) => run(`${stc}\nreturn msg;`,
     { s, newType, partnerId, items: s.items || [], before: 0, after: 0, partner: {},
-      SHIP_TYPE_LABEL: { direct: "事業所へ", dropship: "認定事業者へ" } }, true).ret;
-  assert.match(change({ ...OFFICE, shippingFee: 0, shippingMethod: "letterpack" }, "dropship", "p@example.jp"), /送料が0円です。認定事業者向けは送料を請求する運用です/);
+      SHIP_TYPE_LABEL: { direct: "事業所へ", dropship: "認定パートナーへ" } }, true).ret;
+  assert.match(change({ ...OFFICE, shippingFee: 0, shippingMethod: "letterpack" }, "dropship", "p@example.jp"), /送料が0円です。認定パートナー向けは送料を請求する運用です/);
   assert.match(change({ ...DROP, shippingFee: 545, shippingMethod: "letterpack" }, "direct", ""), /事業所向けの出荷では送料を請求しない決まりです/);
   assert.doesNotMatch(change({ ...DROP, shippingFee: 545, shippingMethod: "letterpack" }, "dropship", "p@example.jp"), /送料/);
 });
@@ -243,7 +243,7 @@ t("⑫ 台数を変えて送料が0円になるときの確認（判定）", () 
   const a = qtyChangeFeeConfirmText({ editing: true, currentFee: 745, nextFee: 0 });
   assert.ok(a && a.includes("¥745") && a.includes("0 円にしますか"));
   assert.equal(qtyChangeFeeConfirmText({ editing: true, currentFee: "745", nextFee: 0 }) !== null, true); // 入力欄の文字列でも
-  // 新規登録・送料0円・入れ直しても送料が残る（認定事業者の通数の増減）→ 聞かない
+  // 新規登録・送料0円・入れ直しても送料が残る（認定パートナーの通数の増減）→ 聞かない
   assert.equal(qtyChangeFeeConfirmText({ editing: false, currentFee: 745, nextFee: 0 }), null);
   assert.equal(qtyChangeFeeConfirmText({ editing: true, currentFee: 0, nextFee: 0 }), null);
   assert.equal(qtyChangeFeeConfirmText({ editing: true, currentFee: "", nextFee: 0 }), null);

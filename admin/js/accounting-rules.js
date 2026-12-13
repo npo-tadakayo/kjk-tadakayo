@@ -60,9 +60,9 @@ export function isPracticeDoc(d) {
   return !!(d && (d._practiceBy || d.practice === true || d.isPractice === true));
 }
 const shipStatus = (s) => (s && s.status) || "shipped"; // ship-flow.js の shipStatusOf と同じ（未設定＝発送済の古い出荷）
-/** 請求先が認定事業者（卸・直送）か。請求書の税基準（priceIsTaxIncluded）の逆＝supply.js の billsPartner と同じ */
+/** 請求先が認定パートナー（卸・直送）か。請求書の税基準（priceIsTaxIncluded）の逆＝supply.js の billsPartner と同じ */
 export function billsPartner(s) { return !priceIsTaxIncluded(s); }
-export function billKindLabel(s) { return billsPartner(s) ? "直送（認定事業者）" : "直接（事業所）"; }
+export function billKindLabel(s) { return billsPartner(s) ? "直送（認定パートナー）" : "直接（事業所）"; }
 export const BILLED_STATUSES = ["invoiced", "paid"];
 export const SHIPPED_STATUSES = ["shipped", "invoiced", "paid"];
 

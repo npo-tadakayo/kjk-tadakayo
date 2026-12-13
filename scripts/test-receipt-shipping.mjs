@@ -4,10 +4,10 @@
 //   その税抜の額をそのまま「税込」の列に入れていた。例: 送料 税抜745円 → 領収証の税込の列に ¥745（正しくは ¥820）。
 //   領収金額（実入金から自動）は正しいが、明細合計が請求額より少なくなり、書面に
 //   「領収金額が明細合計を上回っています（差 ¥75）。明細をご確認ください。」と印字されていた。
-// 是正後: 事業所向けは請求書（invoiceTotals の shipIncl）と同じ丸めで税込に直す。認定事業者向け（税抜の列）は税抜のまま。
+// 是正後: 事業所向けは請求書（invoiceTotals の shipIncl）と同じ丸めで税込に直す。認定パートナー向け（税抜の列）は税抜のまま。
 //
 // ここで確かめること
-//   ① 送料あり・なし × 請求先（事業所／認定事業者）で、領収証の明細合計（区分ごとの税込小計の和）が請求書の合計と一致する
+//   ① 送料あり・なし × 請求先（事業所／認定パートナー）で、領収証の明細合計（区分ごとの税込小計の和）が請求書の合計と一致する
 //   ② 過入金の充当ありでも、明細合計−領収金額（自動）＝充当額（書面の注記は「充当」になり「上回っています」にならない）
 //   ③ A・B（助成金の申請額）は送料で変わらない
 //   ④ 是正前に記録した領収証（送料が税抜のまま）を開いたときだけ注意を出す
@@ -26,7 +26,7 @@ const BT = { sku: "cir415a-01", name: "CIR415A", qty: 1, unitPrice: 14500 };
 const FEE = { sku: "support-fee", name: "伴走支援費", qty: 1, unitPrice: 60000 };
 const DISC = { sku: "discount", name: "値引き", qty: 1, unitPrice: -10500 };
 const office = (extra = {}) => ({ soNumber: "SH-2026-0900", items: [BT, FEE, DISC], ...extra });                 // 事業所向け（税込）
-const dealer = (extra = {}) => ({ soNumber: "SH-2026-0901", shipType: "dropship", partnerEmail: "p@example.jp",   // 認定事業者向け（税抜）
+const dealer = (extra = {}) => ({ soNumber: "SH-2026-0901", shipType: "dropship", partnerEmail: "p@example.jp",   // 認定パートナー向け（税抜）
   items: [{ sku: "cir415a-01", name: "CIR415A", qty: 3, unitPrice: 11000 }], ...extra });
 
 // 領収証の画面と同じ計算（wireReceiptEditor の recompute → itemsTotal、renderReceipt の autoAmount）
@@ -67,7 +67,7 @@ t("事業所向け・送料なし", () => {
   assert.equal(r.itemsTotal, 64000);
   assert.equal(r.itemsTotal, invoiceTotals(s).total);
 });
-t("認定事業者向け・送料あり（税抜の列なので税抜のまま）", () => {
+t("認定パートナー向け・送料あり（税抜の列なので税抜のまま）", () => {
   const s = dealer({ shippingFee: 1100 });
   const r = receiptOf(s, 37510);
   const x = r.rows.find((row) => row.kind === "X");
@@ -76,7 +76,7 @@ t("認定事業者向け・送料あり（税抜の列なので税抜のまま�
   assert.equal(r.itemsTotal, invoiceTotals(s).total); // 33,000＋1,100＝34,100 ×1.1＝37,510
   assert.equal(r.itemsTotal, 37510);
 });
-t("認定事業者向け・送料なし", () => {
+t("認定パートナー向け・送料なし", () => {
   const s = dealer({ shippingFee: 0 });
   const r = receiptOf(s, 36300);
   assert.equal(r.itemsTotal, invoiceTotals(s).total);
@@ -107,7 +107,7 @@ t("事業所向け・送料あり・過入金の充当 3,000円", () => {
   // 明細合計−領収金額＝充当額ちょうど → 書面の注記は「過入金のお預かり分を充当」だけ（「上回っています」は出ない）
   assert.equal(r.itemsTotal - r.autoAmount, 3000);
 });
-t("認定事業者向け・送料あり・過入金の充当 2,000円", () => {
+t("認定パートナー向け・送料あり・過入金の充当 2,000円", () => {
   const s = dealer({ shippingFee: 1100, creditApplied: 2000 });
   const r = receiptOf(s, 40000);                  // 多めに入金（過入金ぶんは領収金額に入れない）
   assert.equal(r.billable, 35510);
@@ -133,7 +133,7 @@ t("是正前に記録した領収証（送料の税抜 ¥746 が税込の列）�
   // 直した明細・新しい初期明細では出さない
   assert.equal(receiptShippingWarning(receiptRowsFromShipment(s), s), null);
   assert.equal(receiptShippingWarning([...oldRows.slice(0, 2), { kind: "X", qty: 1, price: 820 }], s), null);
-  // 送料の行が無い・送料が0・認定事業者向けでは出さない
+  // 送料の行が無い・送料が0・認定パートナー向けでは出さない
   assert.equal(receiptShippingWarning(oldRows.slice(0, 2), s), null);
   assert.equal(receiptShippingWarning(oldRows, office({ shippingFee: 0 })), null);
   assert.equal(receiptShippingWarning([{ kind: "X", qty: 1, price: 1100 }], dealer({ shippingFee: 1100 })), null);

@@ -248,7 +248,7 @@ t("持ち出し → 発送で依頼し直すと送料をレターパックに戻
   const sup = readFileSync(new URL("../admin/js/supply.js", import.meta.url), "utf8");
   const rq = sup.slice(sup.indexOf("async function requestDraftShipment"), sup.indexOf("// 依頼済(requested) → 発送済"));
   assert.match(rq, /const backToShip = ans\.deliveryMode==="ship" && isPickup\(s\) && !isLocked\(s\)/);
-  // 送料は ship-fee-rules.js の returnToShipFee で決める（事業所向け＝0円のまま・認定事業者向け＝レターパックの送料・2026-11-12）
+  // 送料は ship-fee-rules.js の returnToShipFee で決める（事業所向け＝0円のまま・認定パートナー向け＝レターパックの送料・2026-11-12）
   assert.match(rq, /const lpBack = returnToShipFee\(\{ office: lpOffice, packs: lpPacks, letterpackFee: letterpackFee\(\) \}\);/);
   assert.match(rq, /const lpPatch = lpBack\.patch;/);
   assert.match(rq, /if\(backToShip && !confirm\(lpOffice \? lpBack\.confirmText\s*: `持ち出しから発送に変えました。送料を確認してください。/);

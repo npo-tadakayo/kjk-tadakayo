@@ -36,7 +36,7 @@ const loadWarehouseRules = () => (_wr ||= import("./warehouse-rules.mjs"));
 // shipmentItemsFromQuote（同期）でも使うので、読み込んだものを _pmMod に控える（使う道の入口で await loadPm() しておく）
 let _pm, _pmMod = null;
 const loadPm = async () => (_pmMod ||= await (_pm ||= import("./pm-discount.mjs")));
-// 認定事業者の受注と出荷のつなぎの判定（純粋 ESM・正本 admin/js/order-ship-rules.js のコピー・2026-11-15）。倉庫の発送完了で使う
+// 認定パートナーの受注と出荷のつなぎの判定（純粋 ESM・正本 admin/js/order-ship-rules.js のコピー・2026-11-15）。倉庫の発送完了で使う
 let _os;
 const loadOrderShip = () => (_os ||= import("./order-ship-rules.mjs"));
 
@@ -148,7 +148,7 @@ const STATUS = {
   CONFIRMING: 2,   // 確認中
   ORDERED: 3,      // 受注確定
   LOST: 4,         // 失注
-  ASSIGNED: 5,     // 担当者決定
+  ASSIGNED: 5,     // 担当営業決定
   PREPARING: 6,    // 事前準備中
   WAITING: 7,      // 伴走支援待ち
   SUPPORTED: 8,    // 伴走支援実施済
@@ -2633,7 +2633,7 @@ exports.setShipmentDiscount = onCall(
       if (["invoiced", "paid", "canceled"].includes(st)) {
         throw new HttpsError("failed-precondition", `この出荷（${s.soNumber || ""}）は「${st}」のため、値引きを入れられません（請求書を出す前まで）`);
       }
-      if (!PM.pmApplicableShipment(s)) throw new HttpsError("failed-precondition", "値引きは事業所向け（税込）の出荷だけに入れられます（認定事業者向けの卸には入れません）");
+      if (!PM.pmApplicableShipment(s)) throw new HttpsError("failed-precondition", "値引きは事業所向け（税込）の出荷だけに入れられます（認定パートナー向けの卸には入れません）");
       if (PM.shipmentPmBlockedByQuote(s)) throw new HttpsError("failed-precondition", PM.MSG_USE_QUOTE, { code: "use_quote_discount" });
       // 承諾書の取り直しの印（2026-11-13 レビュー中-3）。読み取りは書き込みより前
       const caseRef = s.caseId ? db.collection("cases").doc(String(s.caseId)) : null;
@@ -3479,7 +3479,7 @@ exports.sendSupplierOrder = onCall(
   }
 );
 
-// 認定事業者・事業所へのメール送付（未集金の催促など）。送信成功で出荷に送信履歴を記録
+// 認定パートナー・事業所へのメール送付（未集金の催促など）。送信成功で出荷に送信履歴を記録
 exports.sendPartnerMail = onCall(
   { region: "asia-northeast1", timeoutSeconds: 60, serviceAccount: SA_MAIL },
   async (request) => {
@@ -4543,7 +4543,7 @@ exports.dailyAuthDomainCheck = onSchedule(
 // 在庫の引き落としは supply.js の「発送済にする」（shipWithStock）と同じ結果にする:
 //   1つのトランザクションで「依頼済のままか」「出荷元の在庫が足りるか」を確かめ、出荷を shipped に・
 //   products の stock と stockByLocation.{場所} を同時に減らし・inventoryMovements に理由 "shipment"・参照番号（出荷番号）・場所を記録・
-//   shippedBy*・dueRule:"net14"・認定事業者の受注（partnerOrderId）も「出荷済」に。
+//   shippedBy*・dueRule:"net14"・認定パートナーの受注（partnerOrderId）も「出荷済」に。
 // 練習モードの代役（practice-stubs.js）は第2段階（倉庫の人は練習モードを使わない）。
 const WAREHOUSE_DONE_DAYS = 30;          // 「発送済」タブ・追跡番号の訂正ができる期間（発送日から）
 const WAREHOUSE_DONE_STATUSES = ["shipped", "invoiced", "paid"];

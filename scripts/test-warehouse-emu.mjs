@@ -173,7 +173,7 @@ check("shippedBy*・dueRule net14・confirmedAt・出荷元", s.shippedByEmail =
 check("在庫: 合計 20→18・L1 10→8・L2 は 10 のまま", p.stock === 18 && p.stockByLocation.L1 === 8 && p.stockByLocation.L2 === 10, JSON.stringify(p));
 let mv = await movesOf("SH-1");
 check("inventoryMovements: 1件・-2・shipment・L1", mv.length === 1 && mv[0].delta === -2 && mv[0].reason === "shipment" && mv[0].sku === "BT" && mv[0].locationId === "L1" && mv[0].locationName === "東京倉庫" && mv[0].userName === "倉庫1", JSON.stringify(mv));
-check("認定事業者の受注も出荷済", (await get(db.collection("partnerOrders").doc("po1"))).status === "shipped");
+check("認定パートナーの受注も出荷済", (await get(db.collection("partnerOrders").doc("po1"))).status === "shipped");
 r = await call("warehouseShip", WH1, { shipmentId: "s1", shipDate: TODAY });
 check("もう一度押すと failed-precondition・在庫は動かない", !r.ok && r.code === "failed-precondition" && (await prod("BT")).stockByLocation.L1 === 8);
 r = await call("warehouseShip", WH1, { shipmentId: "s4", shipDate: TODAY });

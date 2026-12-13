@@ -16,7 +16,7 @@
       ["/supply.html?tab=shipments", "ti-truck-delivery", "出荷・請求・入金"],
       ["/supply.html?tab=inventory", "ti-building-warehouse", "在庫・発注"],
       ["/warehouse.html", "ti-package", "倉庫"],
-      ["/partner-admin.html", "ti-certificate", "認定事業者"],
+      ["/partner-admin.html", "ti-certificate", "認定パートナー"],
       ["/pricing.html", "ti-coin", "料金・送料"],
       ["/simulator.html", "ti-calculator", "売上シミュレーター"],
       // 4番目の "adminOnly" は管理者（role admin）にだけ出す（2026-11-24 経理への期末報告）。画面側も gateRole の adminOnly で止める

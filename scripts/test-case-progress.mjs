@@ -157,6 +157,11 @@ t("何日いるかの起点", () => {
   assert.equal(stageSince({ status: 6, statusChangedAt: T("2026-09-01"), statusChangedTo: 2 }, { activities: acts }).source, "activity");
   // 書き込み中（occurredAt がまだ無い）行は飛ばす
   assert.equal(stageSince({ status: 6 }, { activities: [...acts, { subject: "ステータス変更 → 担当者決定", occurredAt: null }] }).source, "activity");
+  // 2026-12-13 CRM改良 2-6b: 状態5 の名前を「担当者決定」→「担当営業決定」に変えた。前の名前で残った対応記録も同じ状態として読む
+  const T5 = T("2026-10-02");
+  assert.deepEqual(stageSince({ status: 5 }, { activities: [{ subject: "ステータス変更 → 担当者決定", occurredAt: T5 }] }), { at: T5, source: "activity" });
+  assert.deepEqual(stageSince({ status: 5 }, { activities: [{ subject: "ステータス変更 確認中 → 担当営業決定", occurredAt: T5 }] }), { at: T5, source: "activity" });
+  assert.deepEqual(stageSince({ status: 6 }, { activities: [{ subject: "ステータス変更 → 担当者決定", occurredAt: T5 }] }), { at: null, source: null });
   // 3) 新規受信のまま、ステータス変更が1行も無い → 受信日
   assert.deepEqual(stageSince({ status: 1, receivedAt: T("2026-11-02") }, { activities: [] }), { at: T("2026-11-02"), source: "received" });
   // 新規受信でも、過去にステータス変更がある（戻した）なら受信日は使わない

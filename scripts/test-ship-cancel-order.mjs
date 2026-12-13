@@ -1,4 +1,4 @@
-// 点検9の続き（2026-11-13「その都度、人が選ぶ」）: 認定事業者の受注から作った出荷をキャンセルしたときの受注の戻し先
+// 点検9の続き（2026-11-13「その都度、人が選ぶ」）: 認定パートナーの受注から作った出荷をキャンセルしたときの受注の戻し先
 // （admin/js/ship-cancel-order.js）と、画面へのつなぎのテスト。
 // node scripts/test-ship-cancel-order.mjs
 import assert from "node:assert/strict";
@@ -82,7 +82,7 @@ t("受注確定に戻す: 受注の状態・最後のキャンセル・記録の
     from: "shipped", to: "confirmed", choiceLabel: "受注確定に戻す", cancelReason: "事業所の都合・電話で" });
   assert.deepEqual(w.shipPatch, { partnerOrderReturn: { orderId: "po1", orderSoNumber: "SO-2026-0001", from: "shipped", to: "confirmed",
     choiceLabel: "受注確定に戻す", by: "職員 太郎" } });
-  assert.match(w.text, /出荷 SH-a のキャンセルで、認定事業者の受注 SO-2026-0001: 出荷済 → 受注確定（受注確定に戻す・職員 太郎 が選択）/);
+  assert.match(w.text, /出荷 SH-a のキャンセルで、認定パートナーの受注 SO-2026-0001: 出荷済 → 受注確定（受注確定に戻す・職員 太郎 が選択）/);
 });
 t("受付済に戻す・受注もキャンセル", () => {
   for (const [choice, label] of [["received", "受付済"], ["canceled", "キャンセル"]]) {

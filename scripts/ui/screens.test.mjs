@@ -594,8 +594,8 @@ async function runRole(browser, roleKey) {
   // パートナー管理タブ（2026-12-12 2-1a・決定15）: 登録・編集・停止/有効化・削除は管理者だけ。スタッフには「発注案内」「宛名」だけ
   if (role === "admin" || role === "staff") {
     await check(role, "出荷・請求", role === "admin"
-      ? "パートナー管理タブに「編集」「停止」「削除」「認定事業者を追加」が出る（管理者）"
-      : "パートナー管理タブに「編集」「停止」「削除」「認定事業者を追加」が出ない（「発注案内」「宛名」は出る）", async () => {
+      ? "パートナー管理タブに「編集」「停止」「削除」「認定パートナーを追加」が出る（管理者）"
+      : "パートナー管理タブに「編集」「停止」「削除」「認定パートナーを追加」が出ない（「発注案内」「宛名」は出る）", async () => {
       await page.click('button.tab[data-tab="partners"]');
       await waitText(page, "#partnersBody", [PARTNER.partnerName]);
       const row = page.locator("#partnersBody tr", { hasText: PARTNER.partnerName });
@@ -605,7 +605,7 @@ async function runRole(browser, roleKey) {
         編集: await row.locator(".edit-partner").isVisible(),
         停止: await row.locator(".toggle-partner").isVisible(),
         削除: await row.locator(".del-partner").isVisible(),
-        認定事業者を追加: await page.locator("#newPartnerBtn").isVisible(),
+        認定パートナーを追加: await page.locator("#newPartnerBtn").isVisible(),
       };
       const want = role === "admin";
       const wrong = Object.entries(shown).filter(([, v]) => v !== want).map(([k]) => k);
@@ -826,7 +826,7 @@ async function runPartnerBrief(browser) {
   };
   const briefBtn = () => page.locator(`button.doc-b[data-email="${PARTNER.email}"]`);
   let opened = false;
-  await check(role, S, "管理者がログインして認定事業者の画面を開ける", async () => {
+  await check(role, S, "管理者がログインして認定パートナーの画面を開ける", async () => {
     await login(ctx, page, USERS.admin);
     await open();
     opened = true;

@@ -11,7 +11,7 @@
 //   ・明細の行は既存の sku "discount" を使い直す（請求書・領収証・申請の手順書で B に入り、倉庫・在庫・台数から外れる扱いが
 //     そのまま効く）。自動の「金額調整」の行とは pm:true で区別する。値引きの行は1出荷・1見積もりに1行まで
 //   ・見積もりの computeAmounts（estimate-pricing.js）は変えない。値引きは amounts.pmDiscount に持ち、合計などを値引き後にする
-//   ・値引きは税込（事業所向け）の出荷だけ（認定事業者向け＝税抜の卸には入れない）
+//   ・値引きは税込（事業所向け）の出荷だけ（認定パートナー向け＝税抜の卸には入れない）
 
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）。Functions の写し .mjs では functions/money-format.js を読む
 export const PM_DISCOUNT_SKU = "discount";

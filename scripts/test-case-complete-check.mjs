@@ -55,7 +55,7 @@ t("4. 入金未了（部分入金・返金・過入金の充当）", () => {
   assert.equal(payRemainOf(old), 0);
   // 過入金でも残額はマイナスにしない
   assert.equal(payRemainOf(ship({ status: "paid", payments: [{ amount: 30000 }] })), 0);
-  // 認定事業者向け（税抜）: 10,000×2 + 送料 1,000 → 21,000 + 税 2,100 = 23,100
+  // 認定パートナー向け（税抜）: 10,000×2 + 送料 1,000 → 21,000 + 税 2,100 = 23,100
   const dp = ship({ status: "invoiced", shipType: "dropship", partnerEmail: "p@example.jp", items: [{ sku: "bt", qty: 2, unitPrice: 10000 }], shippingFee: 1000 });
   assert.equal(payRemainOf(dp), 23100);
   // 2件なら合計も出す

@@ -683,7 +683,7 @@ t("ORDER_CONFIRMED_STATUS は constants.js の「受注確定」", () => {
 t("受注確定〜伴走支援待ちでは聞く", () => {
   for (const s of [3, 5, 6, 7]) assert.equal(shouldAskSupportDone({ status: s }), true, `status ${s}`);
   assert.equal(shouldAskSupportDone({ status: "7" }), true);       // セレクトの文字列でもよい
-  assert.deepEqual([3, 5, 6, 7].map((s) => STATUS_LABELS[s]), ["受注確定", "担当者決定", "事前準備中", "伴走支援待ち"]);
+  assert.deepEqual([3, 5, 6, 7].map((s) => STATUS_LABELS[s]), ["受注確定", "担当営業決定", "事前準備中", "伴走支援待ち"]);
   // パイプライン順で 受注確定 から 8 の手前までと一致（失注は末尾なので入らない）
   assert.deepEqual(STATUS_ORDER.slice(STATUS_ORDER.indexOf(3), STATUS_ORDER.indexOf(8)), [3, 5, 6, 7]);
 });

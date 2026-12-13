@@ -33,7 +33,7 @@ t("点検3: 案件にひも付く出荷は gmail_sent の記録を作る", () =>
   assert.match(a.body, /添付: INV-2026-0001\.pdf・お振込方法のご案内\n\n本文$/); // 空の添付名は落とす
   assert.deepEqual(a.attachmentUrls, []);
 });
-t("点検3: 案件にひも付かない出荷（認定事業者の受注など）は記録しない", () => {
+t("点検3: 案件にひも付かない出荷（認定パートナーの受注など）は記録しない", () => {
   assert.equal(billingMailActivityOf({ kind: "receipt", ship: { soNumber: "SH-1" }, to: "a@b.c", subject: "x" }), null);
   assert.equal(billingMailActivityOf({ kind: "receipt", ship: null, to: "a@b.c", subject: "x" }), null);
   assert.equal(billingMailActivityOf(), null);

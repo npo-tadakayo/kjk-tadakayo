@@ -108,7 +108,7 @@ const shipStatusOf = (s) => (s && s.status) || "shipped"; // 未設定は発送�
 function planWebShipment(shipments, preferredId = null) {
   const live = (shipments || []).filter((s) => s && shipStatusOf(s) !== "canceled");
   const pre = live.filter((s) => PRE_SHIP.includes(shipStatusOf(s)));
-  // 請求先を認定事業者（dropship）に変えた出荷は使い直さない。見積の単価は税込、認定事業者向けの明細は税抜として
+  // 請求先を認定パートナー（dropship）に変えた出荷は使い直さない。見積の単価は税込、認定パートナー向けの明細は税抜として
   // 扱われるため、上書きすると請求額が過大になる（2026-10-21 Codex 指摘）。新しい下書きを作り、重複の印を付ける
   const reusable = pre.filter((s) => (s.shipType || "direct") !== "dropship");
   if (reusable.length) {

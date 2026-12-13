@@ -25,7 +25,7 @@ const FS_ALLOWED = new Set([
   "js/role.js",        // ロールは本番の users で決まる
   "js/auth.js",        // ログイン時の users 確認
   "js/consent-sign.js",// 事業所が開く署名ページ（ログインなし・本番の依頼を読む）
-  "js/partner.js",     // 認定事業者ポータル（職員の練習モードと無関係）
+  "js/partner.js",     // 認定パートナーポータル（職員の練習モードと無関係）
 ]);
 for (const [f, s] of Object.entries(src)) {
   if (s.includes(CDN("firestore"))) ok(FS_ALLOWED.has(f), `${f} が Firestore を CDN から直接 import している（/js/fs.js を使う）`);

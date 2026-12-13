@@ -35,7 +35,7 @@ import { SHIP_STATUS_LABEL, SHIP_STATUS_BADGE, shipStatusOf, usesWarehouse, stoc
 // 「記録のずれ」の判定（設計書 CRM改善_設計書_20261110 §3・2026-11-10）
 import { billingMailActivityOf, mailRecordFailedText, mailSentNotesOf, prepaidNoteOf, ymdJstOf } from "/js/record-gaps.js";
 import { planShipCancelRevert, revertWrites, holdActivity, holdMessage, cancelPreviewText } from "/js/ship-cancel-case.js"; // 点検9（出荷キャンセル後の案件・2026-11-12）
-// 点検9の続き（2026-11-13 次田さん「その都度、人が選ぶ」）: 認定事業者の受注から作った出荷をキャンセルしたときの受注の戻し先
+// 点検9の続き（2026-11-13 次田さん「その都度、人が選ぶ」）: 認定パートナーの受注から作った出荷をキャンセルしたときの受注の戻し先
 import { canShipFromOrder, orderOnShipDone, canceledOrderShipWarn, canceledOrderInvoiceConfirmText } from "/js/order-ship-rules.js"; // 受注と出荷のつなぎの判定（2026-11-13）
 import { ORDER_STATUS_LABEL, ORDER_RETURN_CHOICES, ORDER_RETURN_STALE_MSG, isPartnerOrderShipment, validateOrderReturn,
   planOrderOnShipCancel, orderReturnWrites, lastShipCancelNote, shipOrderReturnNote } from "/js/ship-cancel-order.js";
@@ -467,7 +467,7 @@ function refreshOrderShipFee(fromQty){
 }
 function applyShipRegion(){ refreshOrderShipFee(false); }
 function onOrderQtyInput(){ updateOrderTotal(); refreshOrderShipFee(true); }
-// 認定事業者への卸単価（料金・送料設定 appConfig.partnerPricing が正＝AB Circle仕入とは別管理）。
+// 認定パートナーへの卸単価（料金・送料設定 appConfig.partnerPricing が正＝AB Circle仕入とは別管理）。
 // 未設定時は商品マスタの数量帯別卸（unitPriceFor）にフォールバック＝従来挙動を維持。
 function partnerPriceFor(p, qty){
   if(!p) return 0;
@@ -495,7 +495,7 @@ function fillOrderShipTo(){
   const sel=document.getElementById("orderPartnerSelect");
   const p=activePartners.find(x=>x._id===sel.value);
   if(!p) return; // 「手入力」選択時は既存の入力を保持
-  // 認定事業者の住所を入れる＝保管場所への納品ではない（2026-09-30）
+  // 認定パートナーの住所を入れる＝保管場所への納品ではない（2026-09-30）
   const dl=document.getElementById("orderDeliverLoc"); if(dl) dl.value="";
   const name=p.corpName ? `${p.corpName}　${p.partnerName||""}`.trim() : (p.partnerName||"");
   const lines=[ p.postal?`〒${p.postal}`:"", `${p.address||""}　${name}`.trim() ].filter(Boolean);
@@ -527,7 +527,7 @@ function openOrder(o){
   const dlList=[...activeLocations()];
   const savedLoc=o&&o.deliverLocationId ? locations.find(l=>l._id===o.deliverLocationId) : null;
   if(savedLoc && !dlList.some(l=>l._id===savedLoc._id)) dlList.push(savedLoc);
-  dlSel.innerHTML='<option value="">保管場所以外（認定事業者への直送・手入力）</option>'+
+  dlSel.innerHTML='<option value="">保管場所以外（認定パートナーへの直送・手入力）</option>'+
     dlList.map(l=>`<option value="${esc(l._id)}">${esc(l.name)}${l.pref?`（${esc(l.pref)}）`:""}${l.active===false?"［使っていない］":""}</option>`).join("");
   if(o && o.deliverLocationId && !savedLoc){
     // 保管場所そのものが消えている: 名前だけの選択肢で保持する
@@ -547,7 +547,7 @@ function openOrder(o){
     // 直送は在庫を経由しない＝保管場所への納品ではない
     if(dlWrap) dlWrap.style.display = dchk.checked?"none":"";
     if(dchk.checked) document.getElementById("orderDeliverLoc").value=""; };
-  // 認定事業者セレクト（直送時は請求先。選ぶと届け先住所を自動入力・手入力修正も可）
+  // 認定パートナーセレクト（直送時は請求先。選ぶと届け先住所を自動入力・手入力修正も可）
   const sel=document.getElementById("orderPartnerSelect");
   sel.innerHTML = '<option value="">（手入力 / 自社で受け取り）</option>'+
     partnerOptionsHtml();
@@ -577,7 +577,7 @@ async function saveOrder(){
   const items=collectItems("orderItems");
   if(!items.length){ alert("数量を入力してください"); return; }
   if(document.getElementById("orderDropship").checked && !document.getElementById("orderPartnerSelect").value){
-    alert("直送する場合は請求先の認定事業者を選択してください"); return; }
+    alert("直送する場合は請求先の認定パートナーを選択してください"); return; }
   const btn=document.getElementById("saveOrderBtn"); btn.disabled=true;
   try{
     const total=items.reduce((s,i)=>s+i.qty*i.unitPrice,0);
@@ -996,7 +996,7 @@ async function deleteOrder(o){
   catch(e){ alert(`削除失敗: ${e.message}`); }
 }
 
-// 直送発注 → 出荷の下書き(draft)を自動生成（在庫は経由しない＝増減なし）。請求先=認定事業者・単価=認定事業者卸
+// 直送発注 → 出荷の下書き(draft)を自動生成（在庫は経由しない＝増減なし）。請求先=認定パートナー・単価=認定パートナー卸
 async function createShipmentDraftFromPO(o){
   const partner = activePartners.find(p=>p._id===o.dropshipPartnerEmail) || {};
   const items=(o.items||[]).map(it=>{ const p=products.find(x=>x.id===it.sku)||{};
@@ -1021,7 +1021,7 @@ async function createShipmentDraftFromPO(o){
 //      押した人（shippedBy）と、支払期限の新ルールの印（dueRule:'net14'＝請求書の発行日＋14日）を書く
 //   ・「すでに発送済（記録のみ）」: 下書きから依頼を経ずに shipped へ。在庫は引く・出荷指示は送らない（skipped）
 //   ・「依頼を取り消す」: requested → draft。出荷指示の投稿の印を消す（消さないと再依頼で投稿されない）
-// 経路は3つ（下書きから・出荷の直接登録・認定事業者の受注から）で、どれも依頼の段階を通る（直送も通す・§9 決定6）。
+// 経路は3つ（下書きから・出荷の直接登録・認定パートナーの受注から）で、どれも依頼の段階を通る（直送も通す・§9 決定6）。
 // 状態ごとに押せるボタン・在庫の扱いは ship-flow.js が正本。
 const LETTERPACK_TYPE_LABEL = { light:"レターパックライト（青）", plus:"レターパックプラス（赤）" };
 function shippedStampPatch(){
@@ -1298,7 +1298,7 @@ async function requestDraftShipment(s){
   const its = usesStock ? stockItems(s.items) : [];
   // 持ち出し（送料0円・郵送なし）を取り消して発送で依頼し直すときは、配送方法をレターパック（6台で1通・2026-11-12）に戻す。必ず確認を出す（Codex 指摘2回目）。
   //   ・事業所へ請求する出荷＝ 送料は請求しない決まり（2026-11-12）。0円のまま、名目だけレターパックにする（ship-fee-rules.js）
-  //   ・認定事業者へ請求する出荷＝ 今までどおりレターパックの送料（受注から出荷を作るときと同じ計算）に戻す
+  //   ・認定パートナーへ請求する出荷＝ 今までどおりレターパックの送料（受注から出荷を作るときと同じ計算）に戻す
   // ゆうパックなど別の送り方なら、依頼のあと「送付先・数量を直す」で直してもらう
   const backToShip = ans.deliveryMode==="ship" && isPickup(s) && !isLocked(s);
   const lpPacks = letterpackCount(stockItems(s.items).reduce((a,i)=>a+(Number(i.qty)||0),0)); // 1通に6台（2026-11-12 送4）
@@ -1351,7 +1351,7 @@ async function requestDraftShipment(s){
 // 依頼済(requested) → 発送済(shipped)：markShipped ／ 下書き(draft) → 発送済（記録のみ）：recordShippedDirect。
 // 1つのトランザクションで「状態がまだ依頼済（記録のみは下書き）か」「出荷元の在庫が足りるか」を確かめてから、
 // 出荷を発送済にして在庫を引き落とす。2人が同時に押しても2回目は状態の確認で止まる（既存バグ3の修正）。
-// 認定事業者の受注から作った出荷は、受注の状態も「出荷済」にする（§9 決定5）。出荷指示は投稿しない。
+// 認定パートナーの受注から作った出荷は、受注の状態も「出荷済」にする（§9 決定5）。出荷指示は投稿しない。
 async function shipWithStock(s, action){
   const pickup = isPickup(s);
   // 発送の5段（2026-11-12）: 発送済・受け渡し済は倉庫の「発送準備」の段で押すもの。まだのときは確かめる（管理者の後片付け用に止めはしない）
@@ -1555,7 +1555,7 @@ function recalcShipFee(fromQty){
   const method=document.getElementById('shipMethod').value;
   const feeEl=document.getElementById('shipFee'), labelEl=document.getElementById('shipFeeLabel');
   document.getElementById('yupackWrap').style.display = method==='yupack' ? '' : 'none';
-  // 料金表（レターパック・ゆうパック）は税込の実費 → 送料欄は税抜なので換算して入れる（認定事業者向けだけ）。
+  // 料金表（レターパック・ゆうパック）は税込の実費 → 送料欄は税抜なので換算して入れる（認定パートナー向けだけ）。
   // 事業所向けは送料を請求しない決まり（2026-11-12）＝ 0円のまま、名目に配送方法と「当法人負担」を入れる（ship-fee-rules.js）。
   // 郵送しない（手渡し・持参・現地設置）は送料 0 円で、出庫の記録だけ残す
   const d=yupackData(); const size=document.getElementById('shipYuSize').value;
@@ -1647,7 +1647,7 @@ function shipIsLocked(s){ return !!s && isLocked(s); }
 // Webからのお申し込みは Cloud Functions（shipmentItemsFromQuote）が「カードリーダー」に加えて
 // 「伴走支援費」「金額調整」の明細を自動で入れるので、請求書が助成金の上限額（見積もりと同額）になる。
 // CRMで手作りする出荷（電話・紙で受けた案件）には同じ仕組みが無かったので、ここで同じ形の明細を作れるようにする。
-// 事業所へ直接請求する出荷（direct）だけが対象。認定事業者への直送（dropship）は卸なので対象外。
+// 事業所へ直接請求する出荷（direct）だけが対象。認定パートナーへの直送（dropship）は卸なので対象外。
 function subsidyApplicableFor(s){
   return s ? !(s.shipType==="dropship" || s.partnerEmail)
            : document.getElementById("shipType").value!=="dropship";
@@ -1991,8 +1991,8 @@ async function savePmDiscount(remove){
 function resolveShipItems(){
   // 修正時に「新しく足した品番」へ入れる単価の基準。
   // 古い出荷には shipType:"stock" という今の選択肢に無い値が入っている（SH-2026-0001）。
-  // それらも請求先は認定事業者なので、shipType の文字だけで見ずに
-  // 「認定事業者に請求する出荷か（partnerEmail があるか）」で卸価格を選ぶ。
+  // それらも請求先は認定パートナーなので、shipType の文字だけで見ずに
+  // 「認定パートナーに請求する出荷か（partnerEmail があるか）」で卸価格を選ぶ。
   const shipType = editingShip
     ? ((editingShip.shipType==="dropship" || editingShip.partnerEmail) ? "dropship" : "direct")
     : document.getElementById("shipType").value;
@@ -2100,7 +2100,7 @@ function openShip(existing){
   const locked = shipIsLocked(s);
 
   if(!s){
-    title.textContent="新規出荷（→認定事業者・事業所）";
+    title.textContent="新規出荷（→認定パートナー・事業所）";
     label.textContent="登録して出荷を依頼する";
     note.style.display="none";
     // 既定は「登録して出荷を依頼する」（requested）。すでに届いている出荷だけチェックで発送済として登録（2026-10-21）
@@ -2160,12 +2160,12 @@ function openShip(existing){
         + `請求先（出荷種別）を付け替えるときは、このモーダルではなく一覧の行の「その他」にある<strong>「請求先を変える」</strong>から行ってください。`
         // 在庫を動かすかどうかは「すでに引き落としてあるか」（stockDeducted）で決まる。下書き・依頼済はまだ引いていない
         + (stockDeducted(s) ? `<br>数量を変えると、増減したぶんだけ自社在庫を動かします。`
-          : !shipUsedStock(s) ? `<br>この出荷は直送（AB Circleから認定事業者へ直接）のため、数量を変えても自社在庫は動きません。`
+          : !shipUsedStock(s) ? `<br>この出荷は直送（AB Circleから認定パートナーへ直接）のため、数量を変えても自社在庫は動きません。`
           : `<br>この出荷はまだ発送済にしていないため、在庫は引き落としていません。数量を変えても在庫は動きません（発送済にしたときに引き落とします）。`)
         + (shipStatusOf(s)==="requested" ? `<br><strong>出荷を依頼済みです。</strong>数量・送付先を直したら、保存のあとで出荷指示を再送するか聞きます。` : "");
   }
 
-  // 伴走支援費ブロックは事業所へ直接請求する出荷（direct）だけ表示。認定事業者への直送（卸）は対象外
+  // 伴走支援費ブロックは事業所へ直接請求する出荷（direct）だけ表示。認定パートナーへの直送（卸）は対象外
   document.getElementById("shipSubsidyWrap").style.display = subsidyApplicableFor(s) ? "" : "none";
   updatePmBox();
 
@@ -2257,7 +2257,7 @@ async function saveShip(){
   if(!office){ alert("事業所名を入力してください"); return; }
   const shipType=document.getElementById("shipType").value;
   const partnerEmail = shipType==="dropship" ? document.getElementById("shipPartner").value : "";
-  if(shipType==="dropship" && !partnerEmail){ alert("直送の場合は請求先（認定事業者）を選択してください"); return; }
+  if(shipType==="dropship" && !partnerEmail){ alert("直送の場合は請求先（認定パートナー）を選択してください"); return; }
   const partnerName = (activePartners.find(p=>p._id===partnerEmail)||{}).partnerName||"";
   if(subsidyPlanMissing()){ alert("伴走支援費を含める場合はプランを選んでください"); return; }
   const items=resolveShipItems();
@@ -2706,7 +2706,7 @@ function openCancelShipModal(s, opts){
   if(isPartnerOrderShipment(s)) previewOrderReturn(s);
   document.getElementById("cancelShipModal").classList.add("open");
 }
-// ===== 認定事業者の受注の戻し先（点検9の続き・2026-11-13「その都度、人が選ぶ」）=====
+// ===== 認定パートナーの受注の戻し先（点検9の続き・2026-11-13「その都度、人が選ぶ」）=====
 // 画面を開いたときの判定（"ask" のときだけ選択肢を出す）。キャンセルのトランザクションの中で最新の値でやり直し、食い違えば止める
 let cancelOrderPlanKind = "none";
 function resetOrderReturnChoice(){
@@ -2728,14 +2728,14 @@ async function previewOrderReturn(s){
   }catch(e){
     if(cancelTargetShip!==s) return;
     cancelOrderPlanKind = "error";
-    appendCancelNote(`認定事業者の受注を読めませんでした（${esc(e.message||String(e))}）。画面を更新してください`);
+    appendCancelNote(`認定パートナーの受注を読めませんでした（${esc(e.message||String(e))}）。画面を更新してください`);
     return;
   }
   if(cancelTargetShip!==s) return;
   const plan = planOrderOnShipCancel({ ship:s, order, shipments: shipments.filter(x=>x.partnerOrderId===s.partnerOrderId) });
   cancelOrderPlanKind = plan.kind;
   if(plan.kind==="missing"){
-    appendCancelNote("もとの認定事業者の受注が見つかりません（受注は変えません）");
+    appendCancelNote("もとの認定パートナーの受注が見つかりません（受注は変えません）");
     return;
   }
   if(plan.kind==="others"){
@@ -2799,11 +2799,11 @@ async function doCancelShipment(){
   const reason = document.getElementById("cancelReason").value;
   const note = document.getElementById("cancelNote").value.trim();
   let usesStock = cancelShipUsesStock(s);
-  // 認定事業者の受注から作った出荷: 戻し先を選んでいなければ止める（受注を読んでいる途中・読めなかったときも止める）
+  // 認定パートナーの受注から作った出荷: 戻し先を選んでいなければ止める（受注を読んでいる途中・読めなかったときも止める）
   const orderChoice = cancelOrderPlanKind==="ask" ? selectedOrderReturn() : "";
   if(isPartnerOrderShipment(s)){
-    if(cancelOrderPlanKind==="loading"){ err.textContent = "認定事業者の受注を確かめています。少し待ってからもう一度押してください"; err.style.display = "block"; return; }
-    if(cancelOrderPlanKind==="error"){ err.textContent = "認定事業者の受注を読めませんでした。画面を更新してください"; err.style.display = "block"; return; }
+    if(cancelOrderPlanKind==="loading"){ err.textContent = "認定パートナーの受注を確かめています。少し待ってからもう一度押してください"; err.style.display = "block"; return; }
+    if(cancelOrderPlanKind==="error"){ err.textContent = "認定パートナーの受注を読めませんでした。画面を更新してください"; err.style.display = "block"; return; }
     if(cancelOrderPlanKind==="ask"){ const bad = validateOrderReturn(orderChoice); if(bad){ err.textContent = bad; err.style.display = "block"; return; } }
   }
   const btn = document.getElementById("doCancelShipBtn"); btn.disabled = true;
@@ -2851,7 +2851,7 @@ async function doCancelShipment(){
         for(const id of quoteIds){ const d = await tx.get(doc(db,"quotes",id)); if(d.exists()) quotes.push({ id:d.id, ...d.data() }); }
         casePlan = planShipCancelRevert({ kase, shipments:[{ _id:s._id, ...cur }, ...sibs], canceledId:s._id });
       }
-      // 認定事業者の受注（点検9の続き）: 最新の受注と同じ受注の出荷で判定し直す。画面を開いたときと違えば止める
+      // 認定パートナーの受注（点検9の続き）: 最新の受注と同じ受注の出荷で判定し直す。画面を開いたときと違えば止める
       let poRef = null, order = null, orderPlan = { kind:"none" };
       if(isPartnerOrderShipment(cur)){
         poRef = doc(db,"partnerOrders",cur.partnerOrderId);
@@ -2912,7 +2912,7 @@ async function doCancelShipment(){
   finally{ btn.disabled = false; }
 }
 // 出荷の金額。**計算は invoice-doc.js の invoiceTotals に一本化した**（2026-09-13）。
-// 事業所向けは明細が税込・認定事業者向けは税抜と基準が違うので、ここで自前に計算しない。
+// 事業所向けは明細が税込・認定パートナー向けは税抜と基準が違うので、ここで自前に計算しない。
 function shipFeeExcl(s){ return Number(s.shippingFee)||0; }   // 送料は常に税抜で保存（2026-07-28 統一）
 function shipGoodsExcl(s){ return invoiceTotals(s).goodsExcl; }
 function shipSubExcl(s){ return invoiceTotals(s).sub; }
@@ -2940,7 +2940,7 @@ function payRemain(s){ return Math.max(0, billableIncl(s)-netPaid(s)); }
 // 過入金＝請求額（充当後）より多く入った分（返金済みの分は除く）。うち未充当の残りが次回に回せる金額
 function overpayOf(s){ return Math.max(0, netPaid(s)-billableIncl(s)); }
 function creditBalanceOf(s){ return Math.max(0, overpayOf(s)-(Number(s.overpayUsed)||0)); }
-// 請求先の同一判定キー（直送＝認定事業者のメール／直接＝事業所名）
+// 請求先の同一判定キー（直送＝認定パートナーのメール／直接＝事業所名）
 function billToKey(s){
   return s.shipType==="dropship" ? (s.partnerEmail||s.partnerName||"") : (s.company||s.officeName||"");
 }
@@ -2977,8 +2977,8 @@ function overdueDays(s){
 }
 // 未集金＝請求済（invoiced）で残額があるもの。発送済で未請求のものは「未請求」として別に数える
 function isUnpaid(s){ return s.status==="invoiced" && payRemain(s)>0; }
-// バッジ表示用。認定事業者に請求する出荷かどうか。
-// 古い出荷には今の選択肢に無い shipType:"stock" が入っていて、それも請求先は認定事業者なので
+// バッジ表示用。認定パートナーに請求する出荷かどうか。
+// 古い出荷には今の選択肢に無い shipType:"stock" が入っていて、それも請求先は認定パートナーなので
 // partnerEmail の有無まで見る。※ 請求先名そのもの（billToOf）の解釈は従来のまま変えない。
 function billsPartner(s){ return s.shipType==="dropship" || !!s.partnerEmail; }
 // 請求先名（経理報告の差し込みと共通のため invoice-doc.js の billToForReportOf が正本・2026-11-10）
@@ -3218,7 +3218,7 @@ function renderShipments(ships, dv){
     //   請求先: shipType（ただし古い "stock" は partnerEmail の有無で判断する）
     //   発送元: fulfillment（自社在庫を通ったか＝在庫を戻すかどうかの根拠でもある）
     const typeBadge = (billsPartner(s)
-        ? `<span class="badge badge-6">認定事業者へ請求</span>`
+        ? `<span class="badge badge-6">認定パートナーへ請求</span>`
         : `<span class="badge badge-2">事業所へ請求</span>`)
       + (shipUsedStock(s)
         ? ` <span class="badge badge-2">自社在庫から発送</span>`
@@ -3484,7 +3484,7 @@ function renderShipments(ships, dv){
 //   ・直送発注から自動生成（createShipmentDraftFromPO / fulfillment:"direct"）＝ 在庫を経由しない
 //   したがって種別を切り替えても在庫の実態は変わらない＝在庫は動かさない（画面にもその旨を明示する）。
 // 変わるのは「請求先」と「単価の基準」だけなので、そこだけをプレビュー付きで変更する。
-const SHIP_TYPE_LABEL = { direct:"事業所へ（タダカヨの在庫から発送・その事業所に請求）", dropship:"認定事業者へ（AB Circleから直送・認定事業者に請求）" };
+const SHIP_TYPE_LABEL = { direct:"事業所へ（タダカヨの在庫から発送・その事業所に請求）", dropship:"認定パートナーへ（AB Circleから直送・認定パートナーに請求）" };
 let typeChangingShip = null;
 // 変更後の種別に合わせて単価を入れ直した明細を返す（reprice=false なら今の単価のまま）
 function repricedShipItems(s, newType, reprice){
@@ -3551,7 +3551,7 @@ async function doChangeShipType(){
   const newType=stcSelectedType();
   const partnerId = newType==="dropship" ? document.getElementById("stcPartner").value : "";
   if(newType==="dropship" && !partnerId){
-    err.textContent="直送の場合は請求先（認定事業者）を選択してください"; err.style.display="block"; return; }
+    err.textContent="直送の場合は請求先（認定パートナー）を選択してください"; err.style.display="block"; return; }
   const partner=activePartners.find(p=>p._id===partnerId)||{};
   const items=repricedShipItems(s,newType,document.getElementById("stcReprice").checked);
   const before=shipTotalIncl(s), after=shipTotalIncl({...s, items});
@@ -3559,7 +3559,7 @@ async function doChangeShipType(){
   const msg=`出荷 ${s.soNumber} の種別を\n  ${SHIP_TYPE_LABEL[s.shipType==="dropship"?"dropship":"direct"]}\n→ ${SHIP_TYPE_LABEL[newType]}\n`
     + `に変更します。請求先は「${newType==="dropship"?(partner.partnerName||partnerId):(s.company||s.officeName||"")}」になります。\n`
     + `請求額（税込）: ${yen(before)} → ${yen(after)}\n在庫は変動しません。`
-    // 請求先が変わると送料の扱いも変わる（事業所向け＝請求しない／認定事業者向け＝請求する・2026-11-12）。金額はここでは変えず、案内だけ添える
+    // 請求先が変わると送料の扱いも変わる（事業所向け＝請求しない／認定パートナー向け＝請求する・2026-11-12）。金額はここでは変えず、案内だけ添える
     + (stcFeeNote ? `\n\n${stcFeeNote}` : "")
     + `\nよろしいですか？`;
   if(!confirm(msg)) return;
@@ -3581,7 +3581,7 @@ async function doChangeShipType(){
   finally{ btn.disabled=false; }
 }
 
-// ===== 未集金一覧（認定事業者・事業所ごとの残額と最長超過日数）=====
+// ===== 未集金一覧（認定パートナー・事業所ごとの残額と最長超過日数）=====
 function renderReceivables(unpaid, active){
   const box=document.getElementById("arSummary");
   if(!box) return;
@@ -4196,7 +4196,7 @@ async function doInvoiceReport(){
   }finally{ btn.disabled=false; btn.innerHTML=orig; }
 }
 
-// ===== 受注（認定事業者から）=====
+// ===== 受注（認定パートナーから）=====
 const PO_STATUS = { received:"受付済", confirmed:"受注確定", shipped:"出荷済", canceled:"キャンセル" };
 function fmtDT(ts){ if(!ts) return "—"; const d=ts.toDate?ts.toDate():new Date(ts); return d.toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});}
 function renderPartnerOrders(orders){
@@ -4247,7 +4247,7 @@ function renderPartnerOrders(orders){
 }
 
 /* ===== 発注ファイル（CSV/JSON）の取込 — 仕様書§3 =====
-   認定事業者ポータルを使わず、メールでファイルを送ってくる相手の受け口。
+   認定パートナーポータルを使わず、メールでファイルを送ってくる相手の受け口。
    パースと検証は partner-order-import.js（副作用なし・単体テスト済み）に分離している。 */
 let importCandidates = [];
 
@@ -4309,7 +4309,7 @@ async function runImport(){
   btn.disabled = true;
   try{
     for(const o of importCandidates){
-      // 認定事業者名は partners マスタから解決（メール一致・無ければファイルの値のまま）
+      // 認定パートナー名は partners マスタから解決（メール一致・無ければファイルの値のまま）
       const partner = activePartners.find(p=>p._id===o.partnerEmail) || {};
       const soNumber = seqFmt("SO", await nextSeq("partnerOrders"));
       await addDoc(collection(db,"partnerOrders"),{
@@ -4331,7 +4331,7 @@ async function runImport(){
   }finally{ btn.disabled = false; }
 }
 
-// 受注（認定事業者）→ 出荷へ変換。ほかの経路と同じく「出荷を依頼する」として登録する（2026-10-21・§9 決定5・6）。
+// 受注（認定パートナー）→ 出荷へ変換。ほかの経路と同じく「出荷を依頼する」として登録する（2026-10-21・§9 決定5・6）。
 //   ・出荷は依頼済(requested)で作り、出荷指示を投稿する。在庫は動かさない（発送済にしたときに引く）
 //   ・受注の状態は、依頼の時点で「受注確定」(confirmed)、出荷を「発送済にする」で「出荷済」(shipped)（markShipped が書く）
 //   ・同じ受注にひも付く生きた出荷（キャンセル以外）があれば、新しく作らない
@@ -4393,7 +4393,7 @@ async function shipFromOrder(o){
 
 // ===== パートナー管理 =====
 // 2026-12-12 2-1a（決定15）: 登録・編集・停止/有効化・削除は管理者だけ（firestore.rules と合わせる）。
-// 管理者以外には「編集」「停止/有効化」「削除」と「認定事業者を追加」を出さない。「発注案内」「宛名」は残す
+// 管理者以外には「編集」「停止/有効化」「削除」と「認定パートナーを追加」を出さない。「発注案内」「宛名」は残す
 let partnersCache = [];
 function renderPartners(partners){
   partnersCache = partners;
@@ -4450,7 +4450,7 @@ let editingPartnerId=null;
 function openPartnerModal(p){
   p=p||{};
   editingPartnerId = p._id || null;
-  document.getElementById("partnerModalTitle").textContent = editingPartnerId?"認定事業者を編集":"認定事業者を追加";
+  document.getElementById("partnerModalTitle").textContent = editingPartnerId?"認定パートナーを編集":"認定パートナーを追加";
   document.getElementById("prEmail").value = p._id||"";
   document.getElementById("prEmail").disabled = !!editingPartnerId; // メール=IDは編集不可
   document.getElementById("prName").value = p.partnerName||"";
@@ -4469,10 +4469,10 @@ async function savePartner(){
   const name=document.getElementById("prName").value.trim();
   const err=document.getElementById("prError"); err.style.display="none";
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ err.textContent="正しいログインメールを入力してください"; err.style.display="block"; return; }
-  if(!name){ err.textContent="認定事業者名を入力してください"; err.style.display="block"; return; }
+  if(!name){ err.textContent="認定パートナー名を入力してください"; err.style.display="block"; return; }
   if(!editingPartnerId && partnersCache.some(p=>p._id===email)){ err.textContent="このメールは既に登録されています"; err.style.display="block"; return; }
   if(!editingPartnerId && email.endsWith("@tadakayo.jp") &&
-     !confirm("@tadakayo.jp は職員アカウントです。認定事業者として登録しますか？")) return;
+     !confirm("@tadakayo.jp は職員アカウントです。認定パートナーとして登録しますか？")) return;
   const contacts=Array.from(document.querySelectorAll("#prContacts .contact-row")).map(r=>({
     name:r.querySelector(".c-name").value.trim(), phone:r.querySelector(".c-phone").value.trim(), email:r.querySelector(".c-email").value.trim(),
   })).filter(c=>c.name||c.phone||c.email);
@@ -4492,7 +4492,7 @@ async function savePartner(){
   toast(`${name} を保存しました`);
 }
 
-// ===== 発注方法のご案内メール（認定事業者へ・催促メールと同じGmail基盤）=====
+// ===== 発注方法のご案内メール（認定パートナーへ・催促メールと同じGmail基盤）=====
 const PORTAL_URL = "https://kjk-tadakayo-admin.web.app/partner";
 const ORDER_TEMPLATE_URL = "https://kjk.tadakayo.jp/発注テンプレート.csv";
 const DEFAULT_GUIDE_SUBJECT = "【タダカヨ】カードリーダーのご発注方法のご案内（{{事業所名}}）";
@@ -4736,7 +4736,7 @@ onAuthStateChanged(auth, async (user)=>{
       renderShipmentsView();
     }, (e)=>{ console.warn("cases (担当の絞り込み):", e.message); ownersState="error"; renderShipmentsView(); });
   }
-  // 受注（認定事業者から）
+  // 受注（認定パートナーから）
   onSnapshot(query(collection(db,"partnerOrders"),orderBy("createdAt","desc")),(snap)=>{
     partnerOrdersCache=snap.docs.map(d=>({_id:d.id,...d.data()}));
     renderPartnerOrders(partnerOrdersCache);
