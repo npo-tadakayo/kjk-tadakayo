@@ -1099,6 +1099,12 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 - 残したもの: 解説動画 U5 の中身（ナレーション・字幕）は旧称のまま。題名を「認定パートナー（旧称：認定事業者）とのやりとり」にした。作り直しは改修のあとのマニュアル・動画の直しで
 - 出すもの: Hosting admin・Hosting lp（index.html）・Functions（notify-text.mjs と、文面に呼び名がある関数）
 
+**2026-12-13 書類の人名を設定へ（CRM改良 2-6c・決め事台帳 D-ORDER-12）／HTML のエスケープを1つに（CRM改良 2-7・D-UX-10）**
+- 書類の人名は `appConfig/settings` から読む（`admin/js/doc-people.js`）: 発注書 `poIssuerRep`・`poOrderers`・`poSealText`／見積書の担当（担当営業が未割当のとき）`quoteDefaultStaff`／説明資料の連絡先 `partnerContactName`・`partnerContactEmail`・`partnerContactPhone`。空なら書類を作らず知らせる。練習DBは `functions/practice.js` が架空の名前を入れる。見張り doc-people-from-settings
+- エスケープは `admin/js/html-escape.js` の `esc` 1つ（`& < > " '`・null と undefined だけ空）。公開の承諾書ページ `js/order-consent-page.js` だけ写しを持つ。見張り escape-fn-count
+- **本番反映（12/13 11:53〜11:57 JST・2-5a〜2-7 まとめて）**: 設定の4項目 → Functions 7本（状態名を使う `dailyFollowup`・`previewDailyFollowup`・`onCaseAssigned`・`onConsentSigned`／エラー文の `setShipmentDiscount`／練習DBの `resetPractice`・`nightlyPracticeReset`）→ 練習DBの設定6項目 → Hosting admin → Hosting lp。ルールは不変。詳細と戻し先は HANDOFF.md の 12/13 の節
+- lp の JS は `Cache-Control: immutable`（1年）なので、中身を変えたら読み込み側の `?v=` を上げる（2-7 で `order-consent-page.js?v=20261213a`・テスト2本が版を確かめる）
+
 ## §C16 マニュアルに「よくある質問（伴走支援）」の節（2026-11-15・ブランチ `feat/support-faq`）
 
 - `admin/manual.html` に章 `ch-sfaq`（目次・検索・開閉・印刷は既存の仕組みのまま）。**正本は `02_ケアプー事業/_共通/伴走支援FAQ/` の Markdown**（更新はそこ・CRM は写し）。載せるのは「回答あり／一部回答あり」の14件と「最近の注意」（証明書）だけ。要確認の10件は載せない。個人名・事業所名・地名は一般化。テスト `scripts/test-manual-support-faq.mjs`（6）。ケアプー記録・社内ポータルはリンクだけ（写しを持たない）

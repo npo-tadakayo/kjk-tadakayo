@@ -3,6 +3,17 @@
 > 📁 **2026-09-13 に、9/11 までの完了済みの作業記録を `HANDOFF_ARCHIVE.md` へ移した**（承諾書・㉔セッション・メール送信元・Formspree・見積もり改修の一次/二次・申込モーダルの不具合）。
 > 経緯を追うときはそちらを見る。
 
+## 📝 2026-12-13 CRM改良 第2段 2-5a〜2-7 を本番反映（PR #147〜#152・#154・main `8215818`）
+
+- **本番反映（12/13 11:53〜11:57 JST・次田さんの指示「本番に出して」）**: ①本番 `appConfig/settings` に4項目（`quoteDefaultStaff`「次田芳尚」・`partnerContactName`「次田 芳尚」・`partnerContactEmail`「kjk-staff@tadakayo.jp」・`partnerContactPhone`「050-8894-9502」・updateMask で4項目だけ）→ ②Functions 7本を名指し（`dailyFollowup`・`previewDailyFollowup`・`onCaseAssigned`・`onConsentSigned`・`setShipmentDiscount`・`resetPractice`・`nightlyPracticeReset`）→ ③練習DB `practice` の `appConfig/settings` に架空の人名6項目（`functions/practice.js` と同じ値。次田さん「翌朝まで待たずに進めたい」→ 初期化ボタンは押さず直接書いた）→ ④管理画面 live version `fa9adacd21a3602f` → ⑤公開ページ live version `e147e370bf72d875`。ルールは変更なし
+- **出す前**: プレビュー `crm2-1213b`（admin `8cbc9702c3332a0a`・lp `e860614dea8cecdd`）。機械検査7ファイル全 PASS・テスト 普通82/82・エミュレータ19/19・画面189/189・見張り赤0・公開の見積もりページのコントラスト AA 未達0。プレビューのドメインを承認済みドメインに一時的に足し（次田さんの決定）、本番のあとに外した
+- **確かめたこと**: 設定・練習DBとも読み直して一致／Functions 7本 ACTIVE／管理画面は変えた84ファイル・公開ページ3ファイルのハッシュが本番と一致・セキュリティヘッダー PASS／11:50 以降の ERROR ログ0件
+- **未検証**: ログイン後の画面（経理への期末報告の画面が開くか・担当営業なしの見積書の担当・文字の色と外部通信の走査）。12/14（月）の朝に前回分とあわせて見る
+- **戻し先**: 管理画面 version `16a114974f8cf20d`／公開ページ version `04fcd839853652d4`／Functions の直前リビジョン `dailyfollowup-00013-zif`・`previewdailyfollowup-00006-kec`・`oncaseassigned-00006-cef`・`onconsentsigned-00007-xal`・`setshipmentdiscount-00003-bot`・`resetpractice-00007-fah`・`nightlypracticereset-00007-xaw`（`gcloud run services update-traffic <小文字の関数名> --to-revisions=<旧>=100 --region asia-northeast1`）。設定の4項目は古い画面・関数が読まないので戻さない
+- **独立レビュー（別エージェント）で直した計画**: Functions に `onCaseAssigned` が抜けていた（`officeLine` が状態名を使う）／公開ページの JS は1年キャッシュ（immutable）なので `order-consent-page.js` の `?v=` を上げる PR #154 を足した
+- **ハマり**: ①cleanUrls のため `verify-release.sh` には拡張子なしの URL を渡す（`.html` は 301 で打ち切り）②公開ページ（lp）は x-robots-tag を付けない設定（検索に載せる）なので、その FAIL は想定どおり ③zsh の `set -- $x` は分割しないので、ループは `bash -c` で回す
+- **次にやること**: 12/14 朝の見守り／マニュアル・教育動画・解説動画（U5 は旧称のまま）の洗い出し → TM へ投稿（次田さんの指示で最後）／第3段の候補（getFullYear の日付5か所・電話の直書き約20か所・承諾書の「理事長 佐藤 拡史」直書き）
+
 ## 📝 2026-12-13 CRM改良 第2段 2-1a〜2-4b を本番反映（PR #134〜#145・main `d098e73`）
 
 - **本番反映（12/13 8:33〜8:35 JST・次田さんの指示）**: ①Functions 20本を名指し（新規 `onShipmentBelowStandard`・`onSupportBadgeCreated`／更新 `webhookMitsumori`・`sendQuotePdf`・`resendQuoteMail`・`saveQuotePdf`・`staffCreateQuote`・`acceptQuote`・`staffAcceptQuote`・`reviseQuote`・`setQuoteDiscount`・`setShipmentDiscount`・`notifyShipment`・`updateOffice`・`trainerRecordTalk`・`trainerCourseSubmit`・`trainerCertify`・`trainerRevoke`・`trainerAssign`・`trainerMyAssignment`）→ ②`firestore.rules`（ruleset `c165c807-2cd5-43d3-a8a3-8e3e1b545ac0`）→ ③管理画面（プレビュー `crm2-1213` で照合 → live version `16a114974f8cf20d`）。lp・practice・storage のルールは変更なしで出していない
