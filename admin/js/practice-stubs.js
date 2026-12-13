@@ -17,7 +17,7 @@ import { deliveryModeOf, canPickup, shipStatusOf, senderForLabel, warehouseActio
 import { stepOf, finalConfirmOn, requestMissing, requestMissingText, validateAccept, acceptPatchOf, canAccept, canComplete,
   completeBlockedText, sortByDesired, PACK_TYPES, packTypeOf, readerQty, ACCEPT_DECISIONS, isNewFlow } from "/js/ship-steps-rules.js";
 import { validatePatch, resolveKeep, buildAliases, checkMerge, pickRestorable, canRestoreTo, shipmentSyncPlan, shipmentSyncActivity, shipmentSyncActivityId } from "/js/office-merge.js";
-import { groupOf as joinGroupOf, pickLatest as joinPickLatest, checkJoinCandidates, planGroupAssignment, planLeave, canLeaveState, MAX_GROUP_SIZE as JOIN_MAX, TOO_MANY as JOIN_TOO_MANY } from "/js/quote-group-join-rules.js"; // まとめ見積もりに入れる・外す（2026-12-13 U9a・本物は functions/index.js の staffJoinQuoteGroup / staffLeaveQuoteGroup）
+import { groupOf as joinGroupOf, pickLatest as joinPickLatest, checkJoinCandidates, planGroupAssignment, planLeave, canLeaveState, MAX_GROUP_SIZE as JOIN_MAX, TOO_MANY as JOIN_TOO_MANY, checkCreateCandidates, groupSizeAfterCreate, planCreateAssignment, carryGroupFields } from "/js/quote-group-join-rules.js"; // まとめ見積もりに入れる・外す（2026-12-13 U9a・本物は functions/index.js の staffJoinQuoteGroup / staffLeaveQuoteGroup）
 import { TRAINER_PRACTICE_STUBS } from "/js/practice-stubs-trainer.js"; // トレーナー認定の代役（2026-11-12・別ファイル）
 // 承諾書のサイン＝発注（2026-11-12）。判定は本番（functions/accept-rules.js）の写し、条文は現行の版（functions/consent-document.js と同じ）
 import { orderByConsentOn, checkOrderConsent, checkOrderReconsent, buildOrderConsentRecord, orderConsentStaleAfterRevise, reviseConsentStale,
@@ -810,6 +810,7 @@ export const PRACTICE_STUBS = {
     const now = serverTimestamp();
     const estNo = latest?.estNo || await nextQuoteNumber();
     const version = (latest?.version || 0) + 1;
+    const gf = carryGroupFields(kase.quoteGroupId, latest);
     const quoteRef = doc(collection(db(), "quotes"));
     const b = writeBatch(db());
     for (const s of siblings) if (s.status === "issued") b.update(doc(db(), "quotes", s.id), { status: "superseded", supersededAt: now });
@@ -822,6 +823,7 @@ export const PRACTICE_STUBS = {
       accessToken: newToken(), pdfPath: null, pdfUrl: null, mailedAt: null, mailedTo: null,
       note: String(note || "").slice(0, 1000),
       ...(basis ? { ownReaderBasis: basis } : {}),
+      ...(gf || {}), // まとめ見積もりの一員なら新しい版もそのまとめに残す（本番の staffCreateQuote と同じ・U9b）
     });
     const caseUpdate = {
       latestQuoteId: quoteRef.id, quoteIssuedAt: now, updatedAt: now,
@@ -829,6 +831,7 @@ export const PRACTICE_STUBS = {
       expectedSubsidyAmount: calc.grantAmt, totalAmount: calc.totalIncl,
       specialDiscount: calc.discount, selfPay: calc.selfPay,
       ownReaderBasis: basis ? basis : deleteField(),
+      ...(gf && gf.groupId !== kase.quoteGroupId ? { quoteGroupId: gf.groupId } : {}),
     };
     if (Number(kase.status) === 1) { caseUpdate.status = 2; Object.assign(caseUpdate, statusChangePatch(2, now)); } // 新規受信 → 確認中（本番と同じ・進み具合の帯の2項目も）
     b.update(doc(db(), "cases", kase.id), caseUpdate);
@@ -893,6 +896,92 @@ export const PRACTICE_STUBS = {
     await b.commit();
     showPracticeNotice("まとめ見積もりに入れました（練習用のデータです。メールは送っていません）");
     return { ok: true, groupId, size: plan.length, joined: newlyJoined, skipped: chk.results.filter((r) => !r.ok).map((r) => ({ caseId: r.caseId, reason: r.reason })) };
+  },
+
+  // 同じ法人の事業所の見積もりをまとめて作る（functions/index.js の staffCreateQuoteGroup と同じ記録。メールは送らない）
+  // 本番は1つのトランザクション。練習DBは、先に全部確かめてから1つの batch で書く（途中で失敗したら何も書かない）
+  async staffCreateQuoteGroup({ baseCaseId, entries }) {
+    if (!baseCaseId || typeof baseCaseId !== "string") throw fail("baseCaseId は必須です");
+    if (!Array.isArray(entries) || entries.length < 2) throw fail("まとめて作る事業所を2つ以上選んでください");
+    if (entries.length > JOIN_MAX) throw fail(JOIN_TOO_MANY);
+    const ids = entries.map((e) => e && e.caseId);
+    if (ids.some((x) => !x || typeof x !== "string") || new Set(ids).size !== ids.length) throw fail("entries の caseId が不正です");
+    if (!ids.includes(baseCaseId)) throw fail("いま開いている案件も、まとめて作る事業所に含めてください");
+    if (entries.some((e) => e.ownReader || e.noAccompany)) throw fail("まとめて作る画面では、事業所が購入（0台）・伴走支援費なしの見積もりは作れません");
+    const bundles = new Map();
+    for (const id of ids) {
+      const en = await practiceJoinEntry(id);
+      if (!en) throw fail(`案件が見つかりません（${id}）`);
+      const ks = await getDoc(doc(db(), "cases", id));
+      const sib = en.quotes.map((q) => ({ id: q._id, ...q })).sort((a, b) => (b.version || 0) - (a.version || 0));
+      bundles.set(id, { en: { ...en, archived: !!ks.data().archived, quotes: sib }, kase: { id, ...ks.data() }, siblings: sib });
+    }
+    const base = bundles.get(baseCaseId).en;
+    const baseG = joinGroupOf(base);
+    const mates = baseG.id ? await practiceJoinMembers(baseG.id, baseCaseId) : [];
+    const labelOf = (id) => (bundles.get(id) ? bundles.get(id).en.officeName : (mates.find((m) => m.caseId === id) || {}).officeName) || id;
+    const chk = checkCreateCandidates({ base, candidates: ids.map((id) => bundles.get(id).en), members: mates });
+    if (!chk.baseOk) throw fail(`この案件ではまとめて作れません（${chk.baseReason}）`);
+    const bad = chk.results.filter((r) => !r.ok);
+    if (bad.length) throw fail(`まとめて作れない事業所があります（${bad.map((r) => `${labelOf(r.caseId)}: ${r.reason}`).join("／")}）`);
+    if (groupSizeAfterCreate({ base, members: mates, entryIds: ids }) > JOIN_MAX) throw fail(JOIN_TOO_MANY);
+    const calcs = new Map();
+    for (const e of entries) {
+      try { calcs.set(e.caseId, await quoteCalc(["houmon", "kyojyu", "other"].includes(e.plan) ? e.plan : "", e)); }
+      catch (err) { throw fail(`${labelOf(e.caseId)}: ${err.message}`); }
+    }
+    const groupId = baseG.id || newToken();
+    const row = (en) => { const l = joinPickLatest(en); return l ? { caseId: en.caseId, quoteId: l._id || l.id, groupIndex: l.groupIndex } : null; };
+    const plan = planCreateAssignment(baseG.id ? [base, ...mates].map(row).filter(Boolean) : [], ids);
+    const planOf = new Map(plan.map((p) => [p.caseId, p]));
+    const u = me();
+    const now = serverTimestamp();
+    const b = writeBatch(db());
+    const quotes = [];
+    for (const e of entries) {
+      const { kase, siblings } = bundles.get(e.caseId);
+      const { calc, connector, items, amounts, cardReaders } = calcs.get(e.caseId);
+      const latest = siblings[0] || null;
+      const estNo = latest?.estNo || await nextQuoteNumber();
+      const version = (latest?.version || 0) + 1;
+      const p = planOf.get(e.caseId);
+      const quoteRef = doc(collection(db(), "quotes"));
+      for (const s of siblings) if (s.status === "issued") b.update(doc(db(), "quotes", s.id), { status: "superseded", supersededAt: now });
+      b.set(quoteRef, {
+        caseId: kase.id, officeId: kase.officeId || null, caseNumber: kase.caseNumber || null,
+        estNo, version, plan: e.plan, planLabel: calc.plan.label, items, amounts, status: "issued", supersedes: latest ? latest.id : null,
+        validUntil: daysFromNow(30), createdVia: "staff", createdBy: u.email, createdAt: now,
+        contactEmail: kase.contactEmail || "", contactName: kase.contactName || "", officeName: kase.officeName || "", corpName: kase.corpName || "",
+        accessToken: newToken(), pdfPath: null, pdfUrl: null, mailedAt: null, mailedTo: null, note: String(e.note || "").slice(0, 1000),
+        groupId, groupIndex: p.groupIndex, groupSize: p.groupSize,
+      });
+      const caseUpdate = {
+        latestQuoteId: quoteRef.id, quoteIssuedAt: now, updatedAt: now, subsidyPlan: calc.plan.label, cardReaders, subsidyCategory: e.plan,
+        expectedSubsidyAmount: calc.grantAmt, totalAmount: calc.totalIncl, specialDiscount: calc.discount, selfPay: calc.selfPay,
+        ownReaderBasis: deleteField(), ...(kase.quoteGroupId !== groupId ? { quoteGroupId: groupId } : {}),
+      };
+      if (Number(kase.status) === 1) { caseUpdate.status = 2; Object.assign(caseUpdate, statusChangePatch(2, now)); }
+      b.update(doc(db(), "cases", kase.id), caseUpdate);
+      b.set(doc(collection(db(), "activities")), {
+        caseId: kase.id, type: "memo", occurredAt: now, userId: u.uid, userName: u.email,
+        subject: `見積もりを作成（${estNo}・v${version}・スタッフ）`,
+        body: `プラン: ${calc.plan.label}\n構成: ${cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ")}${connector ? `（USB ${connector === "C" ? "Type-C" : "Type-A"}）` : ""}\n合計（税込）: ${yen(calc.totalIncl)}／自己負担: ${yen(calc.selfPay)}`
+          + (e.note ? `\nメモ: ${String(e.note).trim()}` : "")
+          + `\nまとめ見積もり（同じ法人の ${plan.length} 事業所）の1件として作成しました（ほかの事業所: ${plan.filter((x) => x.caseId !== e.caseId).map((x) => labelOf(x.caseId)).join("、")}）。メールは送っていません。`,
+        attachmentUrls: [],
+      });
+      quotes.push({ caseId: e.caseId, quoteId: quoteRef.id, estNo, version, totalIncl: calc.totalIncl });
+    }
+    for (const m of [base, ...mates]) {
+      if (ids.includes(m.caseId)) continue;
+      const l = joinPickLatest(m), p = planOf.get(m.caseId);
+      if (!l || !p) continue;
+      b.update(doc(db(), "quotes", l._id || l.id), { groupId, groupIndex: p.groupIndex, groupSize: p.groupSize });
+      if (m.quoteGroupId !== groupId) b.update(doc(db(), "cases", m.caseId), { quoteGroupId: groupId });
+    }
+    await b.commit();
+    showPracticeNotice("まとめ見積もりを作りました（練習用のデータです。メールは送っていません）");
+    return { ok: true, groupId, size: plan.length, quotes };
   },
 
   // まとめ見積もりから外す（functions/index.js の staffLeaveQuoteGroup と同じ記録）
@@ -978,6 +1067,7 @@ export const PRACTICE_STUBS = {
     }
     // 伴走支援費の PM 値引きは、台数・区分を変えた版には引き継がない（本番と同じ・2026-11-13）
     // 下書きの出荷の値引きからも取る（本番と同じ・2026-11-13 レビュー低-5）
+    const gf = carryGroupFields(kaseR && kaseR.quoteGroupId, base);
     const prevPm = Math.max(Number(base.amounts?.pmDiscount) || 0, shipmentId && shipStatus === "draft" ? shipPm : 0);
     const pmNote = prevPm > 0 ? `\n${PM.pmRemovedByReviseText(prevPm)}` : "";
     const u = me();
@@ -1004,9 +1094,11 @@ export const PRACTICE_STUBS = {
       payMethod: base.payMethod || null, delivery: base.delivery || null,
       acceptedAt: base.acceptedAt || null, acceptedBy: base.acceptedBy || null,
       ...(basis ? { ownReaderBasis: basis } : {}),
+      ...(gf || {}), // まとめ見積もりの一員なら新しい版もそのまとめに残す（本番の writeQuoteVersion と同じ・U9b）
     });
     b.update(doc(db(), "cases", base.caseId), {
       ownReaderBasis: basis ? basis : deleteField(),
+      ...(gf && gf.groupId !== (kaseR && kaseR.quoteGroupId) ? { quoteGroupId: gf.groupId } : {}),
       latestQuoteId: quoteRef.id, quoteIssuedAt: now, updatedAt: now,
       subsidyPlan: calc.plan.label, cardReaders, subsidyCategory: planKey,
       expectedSubsidyAmount: calc.grantAmt, totalAmount: calc.totalIncl,

@@ -288,7 +288,7 @@ t("進み具合の2項目: Functions の statusChangePatch は画面（case-prog
   assert.match(src, /if \(cd\.exists && cd\.data\(\)\.status === STATUS\.NEW\) \{\n\s+caseUpdate\.status = STATUS\.CONFIRMING;\n\s+Object\.assign\(caseUpdate, Flow\.statusChangePatch\(STATUS\.CONFIRMING, now\)\);/);
   const ps = read("admin/js/practice-stubs.js");
   assert.match(ps, /import \{ statusChangePatch \} from "\/js\/case-progress\.js";/);
-  assert.equal(ps.split("statusChangePatch(").length - 1, 2);
+  assert.equal(ps.split("statusChangePatch(").length - 1, 3); // 受注の代役・staffCreateQuote の代役・staffCreateQuoteGroup の代役（2026-12-13 U9b）
 });
 t("公開ページ: 受け付けたあとの「承諾書への同意」の文言は、サーバーが承諾書のアドレスを返したときだけ", () => {
   const h = read("mitsumori.html");

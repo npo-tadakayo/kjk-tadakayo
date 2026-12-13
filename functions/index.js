@@ -183,8 +183,10 @@ async function getNextCaseNumber() {
 }
 
 // 見積番号の採番（年ごとに 0001 から）: EST-2026-0001
+const quoteYearJst = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" }).slice(0, 4);
+const formatQuoteNumber = (year, n) => `EST-${year}-${String(n).padStart(4, "0")}`;
 async function getNextQuoteNumber() {
-  const year = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" }).slice(0, 4);
+  const year = quoteYearJst();
   const counterRef = db.collection("_counters").doc(`quotes_${year}`);
   const next = await db.runTransaction(async (tx) => {
     const d = await tx.get(counterRef);
@@ -192,7 +194,7 @@ async function getNextQuoteNumber() {
     tx.set(counterRef, { value: n });
     return n;
   });
-  return `EST-${year}-${String(next).padStart(4, "0")}`;
+  return formatQuoteNumber(year, next);
 }
 
 // 問い合わせの「ご希望」（2026-09-05 MTG §6・決定事項10）。不正・欠落は consult 扱い。
@@ -2475,7 +2477,8 @@ async function quoteVersionContext(base, { items, amounts }, { shipLockedMsg = n
     const rs = reviseConsentStale(kaseR, orderConsentStaleAfterRevise(entry, { items, amounts }));
     consentStale = rs.stale; consentClearReason = rs.clearReason;
   }
-  return { shipmentId, shipStatus, shipPm, consentStale, consentClearReason };
+  // まとめ見積もりの所属は案件の quoteGroupId が正。新しい版へ引き継ぐ（writeQuoteVersion・2026-12-13 U9b）
+  return { shipmentId, shipStatus, shipPm, consentStale, consentClearReason, quoteGroupId: (kaseR && kaseR.quoteGroupId) || "" };
 }
 // 新しい版を書く（前の版は superseded・案件の金額・下書きの出荷の作り直し・対応記録）。1つの batch で書く。
 // quoteExtra … 新しい版に足す項目（値引きの記録など）。activity(version) … 対応記録の {subject, body}
@@ -2490,6 +2493,8 @@ async function writeQuoteVersion({ base, planKey, calc, items, amounts, cardRead
   // 同じ案件の生きている版はすべて superseded に（読み取りは書き込みより前）
   const sibQuery = db.collection("quotes").where("caseId", "==", base.caseId);
   const sibSnap = tx ? await tx.get(sibQuery) : await sibQuery.get();
+  // まとめ見積もりの一員なら、新しい版もそのまとめに残す（承諾書の「同じまとめか」の判定は見積もりの groupId を見る・2026-12-13 U9b）
+  const gf = (await loadQuoteGroupJoin()).carryGroupFields(vc.quoteGroupId, base);
   const batch = tx || db.batch();
   for (const d of sibSnap.docs) {
     const st = d.data().status;
@@ -2508,10 +2513,12 @@ async function writeQuoteVersion({ base, planKey, calc, items, amounts, cardRead
     shipmentId: shipmentId || null, shipmentNo: base.shipmentNo || null,
     payMethod: base.payMethod || null, delivery: base.delivery || null,
     acceptedAt: base.acceptedAt || null, acceptedBy: base.acceptedBy || null,
+    ...(gf || {}),
     ...quoteExtra,
   });
   batch.update(db.collection("cases").doc(base.caseId), {
     latestQuoteId: quoteRef.id, quoteIssuedAt: now, updatedAt: now,
+    ...(gf && gf.groupId !== vc.quoteGroupId ? { quoteGroupId: gf.groupId } : {}), // 案件側だけ欠けていた分を補う
     subsidyPlan: calc.plan.label, ...(cardReaders ? { cardReaders } : {}), subsidyCategory: planKey,
     expectedSubsidyAmount: amounts.grantAmt, totalAmount: amounts.totalIncl,
     specialDiscount: calc.discount, selfPay: amounts.selfPay,
@@ -2760,6 +2767,88 @@ exports.resendQuoteMail = onCall(
   }
 );
 
+// ===== スタッフが作る見積もりの共通部分（staffCreateQuote・staffCreateQuoteGroup・2026-12-13 U9b で切り出し）=====
+// 1件ぶんの「入力の検証→金額→明細」と「版・案件・対応記録の中身」をここ1か所で作る。
+// 1件ずつ作る道とまとめて作る道で、金額・項目がずれないようにするため。どちらも書く処理（batch / transaction）は呼び出し側が持つ。
+// input … { plan, btQty, usbQty, btExtra, usbExtra, usbConnector, ownReader, ownReaderIncl, ownReaderBasis, noAccompany }
+function buildStaffQuoteInput(input, { isAdmin }) {
+  const { plan, btQty, usbQty, btExtra, usbExtra, usbConnector, ownReader, ownReaderIncl, ownReaderBasis, noAccompany } = input || {};
+  const planKey = ["houmon", "kyojyu", "other"].includes(plan) ? plan : null;
+  if (!planKey) throw new HttpsError("invalid-argument", "プランの指定が不正です");
+  // 金額はサーバーで出す（料金の正本 estimate-pricing.js の calcFromInput。0台＋事業所が購入した金額の見積もりもここ・2026-11-28）
+  const ci = Pricing.calcFromInput(planKey, { btQty, usbQty, btExtra, usbExtra, ownReader, ownReaderIncl, noAccompany: noAccompany === true });
+  if (!ci.ok) throw new HttpsError("invalid-argument", ci.error);
+  const calc = ci.calc;
+  // 0台で伴走支援費が ¥15,000 を下回るときは管理者だけ・購入額の根拠が必須（2026-11-28 次田さん決定）
+  const pol = Pricing.checkOwnReaderPolicy({ calc, isAdmin: !!isAdmin, basis: ownReaderBasis });
+  if (!pol.ok) throw new HttpsError(pol.belowFloor && !isAdmin ? "permission-denied" : "invalid-argument", pol.error);
+  const basis = ci.ownReader ? pol.basis : "";
+  const connector = ["A", "C"].includes(usbConnector) && !ci.ownReader ? usbConnector : null;
+  // 事業所が購入（0台）のときは台数を0に固定して渡す（入力の台数は使わない・2026-11-28 レビュー中3）
+  const items = ci.ownReader ? [] : Pricing.buildItems({ btQty, usbQty, btExtra, usbExtra, usbConnector: connector });
+  const amounts = quoteAmountsOf(calc);
+  const cardReaders = [];
+  const bt = Number(btQty) || 0, usb = Number(usbQty) || 0, btx = Number(btExtra) || 0, usbx = Number(usbExtra) || 0;
+  if (bt > 0 || btx > 0) cardReaders.push({ type: "BT", subsidyQty: bt, extraQty: btx });
+  if (usb > 0 || usbx > 0) cardReaders.push({ type: "USB", subsidyQty: usb, extraQty: usbx, connector });
+  return { planKey, ci, calc, pol, basis, connector, items, amounts, cardReaders };
+}
+// 案件の見積もり全版を version 降順に（docs は QuerySnapshot.docs）
+const sortQuoteSiblings = (docs) => docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.version || 0) - (a.version || 0));
+// 案件の事業所（案件に無い法人名・事業所名を補うため）。read は ref → Promise<DocumentSnapshot>（トランザクションの中なら tx.get）
+async function readOfficeOf(kase, read) {
+  if (!kase.officeId) return null;
+  const od = await read(db.collection("offices").doc(kase.officeId));
+  return od.exists ? od.data() : null;
+}
+// 版・案件の更新・対応記録の中身を作る（書かない）。siblings は version 降順・estNo は呼び出し側が決める（引き継ぎか新規採番）
+// group … carryGroupFields の結果か、まとめて作るときの { groupId, groupIndex, groupSize }（無ければ null）。extraActivity … 対応記録の末尾に足す文
+function composeStaffQuote({ kase, office, siblings, built, note, email, uid, estNo, now, group = null, extraActivity = "" }) {
+  const { planKey, ci, calc, pol, basis, connector, items, amounts, cardReaders } = built;
+  const latest = siblings[0] || null;
+  const corpName = kase.corpName || (office && office.corpName) || "";
+  const officeName = kase.officeName || (office && office.officeName) || "";
+  const contactEmail = normalizeEmail(kase.contactEmail);
+  const contactName = kase.contactName || "";
+  const version = (latest?.version || 0) + 1;
+  const quoteRef = db.collection("quotes").doc();
+  const quoteData = {
+    caseId: kase.id, officeId: kase.officeId || null, caseNumber: kase.caseNumber || null,
+    estNo, version, plan: planKey, planLabel: calc.plan.label, items, amounts,
+    status: "issued", supersedes: latest ? latest.id : null,
+    validUntil: daysFromNow(30), createdVia: "staff", createdBy: email, createdAt: now,
+    contactEmail, contactName, officeName, corpName,
+    accessToken: newToken(), pdfPath: null, pdfUrl: null, mailedAt: null, mailedTo: null,
+    note: String(note || "").slice(0, 1000),
+    ...(basis ? { ownReaderBasis: basis } : {}),
+    ...(group ? group : {}),
+  };
+  const caseUpdate = {
+    latestQuoteId: quoteRef.id, quoteIssuedAt: now, updatedAt: now,
+    subsidyPlan: calc.plan.label, cardReaders, subsidyCategory: planKey,
+    expectedSubsidyAmount: calc.grantAmt, totalAmount: calc.totalIncl,
+    specialDiscount: calc.discount, selfPay: calc.selfPay,
+    ownReaderBasis: basis ? basis : admin.firestore.FieldValue.delete(), // 購入額の根拠（0台のときだけ・2026-11-28）
+    ...(group && group.groupId && group.groupId !== kase.quoteGroupId ? { quoteGroupId: group.groupId } : {}),
+  };
+  if (kase.status === STATUS.NEW) {
+    caseUpdate.status = STATUS.CONFIRMING;
+    Object.assign(caseUpdate, Flow.statusChangePatch(STATUS.CONFIRMING, now)); // 進み具合の帯（§C13）
+  }
+  const activity = {
+    caseId: kase.id, type: "memo", occurredAt: now, userId: uid, userName: email,
+    subject: `見積もりを作成（${estNo}・v${version}・スタッフ）`,
+    body: `プラン: ${calc.plan.label}\n構成: ${ci.ownReader ? `カードリーダーは事業所が自分で購入（${yen(calc.ownReaderIncl)}・税込）・伴走支援費のみ ${yen(calc.accFeeIncl)}` : cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ") + (ci.noAccompany ? "（伴走支援費なし・カードリーダーのみ）" : "")}${connector ? `（USB ${connector === "C" ? "Type-C" : "Type-A"}）` : ""}\n合計（税込）: ${yen(calc.totalIncl)}／自己負担: ${yen(calc.selfPay)}`
+      + (basis ? `\n購入額の根拠: ${basis}` : "")
+      + (pol.belowFloor ? `\n⚠ 伴走支援費 ${yen(calc.accFeeIncl)} は ${yen(Pricing.OWN_READER_FLOOR)} を下回ります（管理者が作成）` : "")
+      + (note ? `\nメモ: ${String(note).trim()}` : "")
+      + extraActivity,
+    attachmentUrls: [],
+  };
+  return { quoteRef, quoteData, caseUpdate, activity, version, corpName, officeName, contactEmail, contactName,
+    supersedeIds: siblings.filter((x) => x.status === "issued").map((x) => x.id) };
+}
+
 // ===== スタッフが電話等で受けた相談から、最初の見積もりを作る（2026-09-14）=====
 // admin/js/quote-admin.js の「見積もりを作る」から呼ぶ。reviseQuote と同じ版管理（estNo引き継ぎ・supersede）を使うが、
 // 変更理由の入力は求めない（最初の1件を作るだけのため）。PDFはこの時点では作らず、金額と内容だけをメールで知らせる。
@@ -2769,93 +2858,39 @@ exports.staffCreateQuote = onCall(
     const me = await requireStaff(request, { allow: "editor" }); // 登録・有効・ロール（設計 §4）＋練習生（trainee）の拒否（2026-10-20 テストモード）を1か所で
     const email = request.auth?.token?.email || "";
     if (!email.endsWith("@tadakayo.jp")) throw new HttpsError("permission-denied", "このアプリの利用権限がありません");
-    const { caseId, plan, btQty, usbQty, btExtra, usbExtra, usbConnector, note, sendMail, ownReader, ownReaderIncl, ownReaderBasis, noAccompany } = request.data || {};
+    const { caseId, note, sendMail } = request.data || {};
     if (!caseId) throw new HttpsError("invalid-argument", "caseId は必須です");
 
     const caseSnap = await db.collection("cases").doc(String(caseId)).get();
     if (!caseSnap.exists) throw new HttpsError("not-found", "案件が見つかりません");
     const kase = { id: caseSnap.id, ...caseSnap.data() };
 
-    const planKey = ["houmon", "kyojyu", "other"].includes(plan) ? plan : null;
-    if (!planKey) throw new HttpsError("invalid-argument", "プランの指定が不正です");
-    // 金額はサーバーで出す（料金の正本 estimate-pricing.js の calcFromInput。0台＋事業所が購入した金額の見積もりもここ・2026-11-28）
-    const ci = Pricing.calcFromInput(planKey, { btQty, usbQty, btExtra, usbExtra, ownReader, ownReaderIncl, noAccompany: noAccompany === true });
-    if (!ci.ok) throw new HttpsError("invalid-argument", ci.error);
-    const calc = ci.calc;
-    // 0台で伴走支援費が ¥15,000 を下回るときは管理者だけ・購入額の根拠が必須（2026-11-28 次田さん決定）
-    const pol = Pricing.checkOwnReaderPolicy({ calc, isAdmin: !!(me.user && me.user.role === "admin"), basis: ownReaderBasis });
-    if (!pol.ok) throw new HttpsError(pol.belowFloor && !(me.user && me.user.role === "admin") ? "permission-denied" : "invalid-argument", pol.error);
-    const basis = ci.ownReader ? pol.basis : "";
-    const connector = ["A", "C"].includes(usbConnector) && !ci.ownReader ? usbConnector : null;
-    // 事業所が購入（0台）のときは台数を0に固定して渡す（入力の台数は使わない・2026-11-28 レビュー中3）
-    const items = ci.ownReader ? [] : Pricing.buildItems({ btQty, usbQty, btExtra, usbExtra, usbConnector: connector });
-    const amounts = quoteAmountsOf(calc);
-    const cardReaders = [];
-    const bt = Number(btQty) || 0, usb = Number(usbQty) || 0, btx = Number(btExtra) || 0, usbx = Number(usbExtra) || 0;
-    if (bt > 0 || btx > 0) cardReaders.push({ type: "BT", subsidyQty: bt, extraQty: btx });
-    if (usb > 0 || usbx > 0) cardReaders.push({ type: "USB", subsidyQty: usb, extraQty: usbx, connector });
+    // プラン・金額・明細はサーバーで出す（共通・buildStaffQuoteInput。まとめて作る staffCreateQuoteGroup と同じ計算）
+    const built = buildStaffQuoteInput(request.data || {}, { isAdmin: !!(me.user && me.user.role === "admin") });
+    const { ci, calc, cardReaders } = built;
 
     // 案件の既存 quotes を version 降順で見る。あれば estNo・番号を引き継いで版を上げ、生きている前版は supersede
     const sibSnap = await db.collection("quotes").where("caseId", "==", kase.id).get();
-    const siblings = sibSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.version || 0) - (a.version || 0));
+    const siblings = sortQuoteSiblings(sibSnap.docs);
     const latest = siblings[0] || null;
     // 申し込み済み（accepted）の版がある案件は、出荷下書きとの同期が要るので「内容を変更する」（reviseQuote）側で扱う
     if (siblings.some((s) => s.status === "accepted")) {
       throw new HttpsError("failed-precondition", "この案件は申し込み済みの見積もりがあります。見積もりカードの「内容を変更する」から改版してください。");
     }
 
-    // 事業所（案件に無ければ offices から補う）
-    let office = null;
-    if (kase.officeId) {
-      const od = await db.collection("offices").doc(kase.officeId).get();
-      if (od.exists) office = od.data();
-    }
-    const corpName = kase.corpName || (office && office.corpName) || "";
-    const officeName = kase.officeName || (office && office.officeName) || "";
-    const contactEmail = normalizeEmail(kase.contactEmail);
-    const contactName = kase.contactName || "";
-
-    const now = admin.firestore.FieldValue.serverTimestamp();
+    const office = await readOfficeOf(kase, (ref) => ref.get());
     const estNo = latest?.estNo || await getNextQuoteNumber();
-    const version = (latest?.version || 0) + 1;
-    const accessToken = newToken();
-    const quoteRef = db.collection("quotes").doc();
+    // まとめ見積もりの一員なら、新しい版もそのまとめに残す（承諾書の判定は見積もりの groupId を見る・2026-12-13 U9b）
+    const group = (await loadQuoteGroupJoin()).carryGroupFields(kase.quoteGroupId, latest);
+    const now = admin.firestore.FieldValue.serverTimestamp();
+    const sq = composeStaffQuote({ kase, office, siblings, built, note, email, uid: request.auth.uid, estNo, now, group });
+    const { quoteRef, version, corpName, officeName, contactEmail, contactName } = sq;
 
     const batch = db.batch();
-    for (const s of siblings) {
-      if (s.status === "issued") batch.update(db.collection("quotes").doc(s.id), { status: "superseded", supersededAt: now });
-    }
-    batch.set(quoteRef, {
-      caseId: kase.id, officeId: kase.officeId || null, caseNumber: kase.caseNumber || null,
-      estNo, version, plan: planKey, planLabel: calc.plan.label, items, amounts,
-      status: "issued", supersedes: latest ? latest.id : null,
-      validUntil: daysFromNow(30), createdVia: "staff", createdBy: email, createdAt: now,
-      contactEmail, contactName, officeName, corpName,
-      accessToken, pdfPath: null, pdfUrl: null, mailedAt: null, mailedTo: null,
-      note: String(note || "").slice(0, 1000),
-      ...(basis ? { ownReaderBasis: basis } : {}),
-    });
-    const caseUpdate = {
-      latestQuoteId: quoteRef.id, quoteIssuedAt: now, updatedAt: now,
-      subsidyPlan: calc.plan.label, cardReaders, subsidyCategory: planKey,
-      expectedSubsidyAmount: calc.grantAmt, totalAmount: calc.totalIncl,
-      specialDiscount: calc.discount, selfPay: calc.selfPay,
-      ownReaderBasis: basis ? basis : admin.firestore.FieldValue.delete(), // 購入額の根拠（0台のときだけ・2026-11-28）
-    };
-    if (kase.status === STATUS.NEW) {
-      caseUpdate.status = STATUS.CONFIRMING;
-      Object.assign(caseUpdate, Flow.statusChangePatch(STATUS.CONFIRMING, now)); // 進み具合の帯（§C13）
-    }
-    batch.update(db.collection("cases").doc(kase.id), caseUpdate);
-    batch.set(db.collection("activities").doc(), {
-      caseId: kase.id, type: "memo", occurredAt: now, userId: request.auth.uid, userName: email,
-      subject: `見積もりを作成（${estNo}・v${version}・スタッフ）`,
-      body: `プラン: ${calc.plan.label}\n構成: ${ci.ownReader ? `カードリーダーは事業所が自分で購入（${yen(calc.ownReaderIncl)}・税込）・伴走支援費のみ ${yen(calc.accFeeIncl)}` : cardReaders.map((cr) => `${cr.type}×${cr.subsidyQty + cr.extraQty}台`).join(", ") + (ci.noAccompany ? "（伴走支援費なし・カードリーダーのみ）" : "")}${connector ? `（USB ${connector === "C" ? "Type-C" : "Type-A"}）` : ""}\n合計（税込）: ${yen(calc.totalIncl)}／自己負担: ${yen(calc.selfPay)}`
-        + (basis ? `\n購入額の根拠: ${basis}` : "")
-        + (pol.belowFloor ? `\n⚠ 伴走支援費 ${yen(calc.accFeeIncl)} は ${yen(Pricing.OWN_READER_FLOOR)} を下回ります（管理者が作成）` : "")
-        + (note ? `\nメモ: ${String(note).trim()}` : ""),
-      attachmentUrls: [],
-    });
+    for (const id of sq.supersedeIds) batch.update(db.collection("quotes").doc(id), { status: "superseded", supersededAt: now });
+    batch.set(quoteRef, sq.quoteData);
+    batch.update(db.collection("cases").doc(kase.id), sq.caseUpdate);
+    batch.set(db.collection("activities").doc(), sq.activity);
     await batch.commit();
 
     // メールでの案内（PDFはまだ無いので、内容と有効期限をテキストで知らせる。追ってPDFを送る旨を添える）
@@ -2908,16 +2943,25 @@ exports.staffCreateQuote = onCall(
 // 外す（staffLeaveQuoteGroup）: 間違えて入れたときの取り消し。1事業所だけ残ったらまとめそのものをなくす。
 
 // 案件1件ぶんの材料（案件＋その案件の見積もり全版）をトランザクションの中で読む。案件が無ければ null
-async function loadGroupJoinEntry(tx, caseId) {
+// bundle … { kase（id つきの案件）, siblings（見積もり全版・version 降順）, entry（判定の材料）}。まとめて作る（U9b）は kase・siblings も使う
+async function loadGroupCaseBundle(tx, caseId) {
   const cs = await tx.get(db.collection("cases").doc(String(caseId)));
   if (!cs.exists) return null;
   const k = cs.data();
   const qs = await tx.get(db.collection("quotes").where("caseId", "==", cs.id));
+  const siblings = sortQuoteSiblings(qs.docs);
   return {
-    caseId: cs.id, corpName: k.corpName || "", officeName: k.officeName || "", caseNumber: k.caseNumber || null,
-    quoteGroupId: k.quoteGroupId || "", latestQuoteId: k.latestQuoteId || "",
-    quotes: qs.docs.map((d) => ({ id: d.id, ...d.data() })),
+    kase: { id: cs.id, ...k }, siblings,
+    entry: {
+      caseId: cs.id, corpName: k.corpName || "", officeName: k.officeName || "", caseNumber: k.caseNumber || null,
+      quoteGroupId: k.quoteGroupId || "", latestQuoteId: k.latestQuoteId || "", archived: !!k.archived,
+      quotes: siblings,
+    },
   };
+}
+async function loadGroupJoinEntry(tx, caseId) {
+  const b = await loadGroupCaseBundle(tx, caseId);
+  return b ? b.entry : null;
 }
 // いまそのまとめに入っている事業所（案件の quoteGroupId か、最新の見積もりの groupId がそのIDのもの）。excludeCaseId は除く
 async function loadGroupMembers(tx, R, groupId, excludeCaseId) {
@@ -3060,6 +3104,113 @@ exports.staffLeaveQuoteGroup = onCall(
         for (const r of plan.remaining) tx.update(db.collection("quotes").doc(r.quoteId), { groupIndex: r.groupIndex, groupSize: r.groupSize });
       }
       out = { ok: true, dissolved: plan.dissolve, remaining: plan.remaining.map((r) => r.caseId) };
+    });
+    return out;
+  }
+);
+
+// ===== 同じ法人の事業所の見積もりを、まとめて1つのまとめ見積もりとして作る（2026-12-13 画面の改良 第4弾 U9b）=====
+// data: { baseCaseId, entries: [{ caseId, plan, btQty, usbQty, btExtra, usbExtra, usbConnector, note }] }（entries に baseCaseId を含める・2〜20件）
+// 1件ぶんの金額・明細・版・案件・対応記録は staffCreateQuote と同じ部品（buildStaffQuoteInput・composeStaffQuote）で作る。メールは送らない（sendMail は見ない）。
+// 「全部できるか、1件も作らないか」: 入力の形・案件の状態・金額の計算をすべて確かめてから、1つのトランザクションで全部書く。
+//   途中で1件でも失敗したら何も書かれない（版も・案件の更新も・見積番号の連番も進まない）。
+//   見積番号: 版が無い案件の番号は、同じトランザクションの中で年ごとの連番（_counters/quotes_YYYY）を読み、必要な数だけまとめて進める。
+//   トランザクションが失敗・やり直しになれば連番も戻るので、失敗しても欠番は出ない（1件ずつ作る getNextQuoteNumber は別トランザクションで採番するため、失敗すると欠番になりうる）。
+// 0台（事業所が購入）・伴走支援費なしの見積もりは、この道では作らない（1件ずつ作る画面から）。
+// すでにまとめに入っている案件が基準なら、そのまとめに足す（まとめのIDは同じ・並びは今の順のあとへ。今回作らない既存の事業所は、版はそのままで groupSize だけ更新）。
+exports.staffCreateQuoteGroup = onCall(
+  { region: "asia-northeast1", timeoutSeconds: 120, memory: "512MiB", serviceAccount: SA_MAIL },
+  async (request) => {
+    const me = await requireStaff(request, { allow: "editor" }); // 登録・有効・ロール＋練習生の拒否を1か所で
+    const email = request.auth?.token?.email || "";
+    if (!email.endsWith("@tadakayo.jp")) throw new HttpsError("permission-denied", "このアプリの利用権限がありません");
+    const { baseCaseId, entries } = request.data || {};
+    if (!baseCaseId || typeof baseCaseId !== "string") throw new HttpsError("invalid-argument", "baseCaseId は必須です");
+    if (!Array.isArray(entries) || entries.length < 2) throw new HttpsError("invalid-argument", "まとめて作る事業所を2つ以上選んでください");
+    const R = await loadQuoteGroupJoin();
+    if (entries.length > R.MAX_GROUP_SIZE) throw new HttpsError("invalid-argument", R.TOO_MANY);
+    if (entries.some((e) => !e || typeof e !== "object" || !e.caseId || typeof e.caseId !== "string")) throw new HttpsError("invalid-argument", "entries の caseId が不正です");
+    const ids = entries.map((e) => e.caseId);
+    if (new Set(ids).size !== ids.length) throw new HttpsError("invalid-argument", "同じ事業所が2回入っています");
+    if (!ids.includes(baseCaseId)) throw new HttpsError("invalid-argument", "いま開いている案件も、まとめて作る事業所に含めてください");
+    if (entries.some((e) => e.ownReader || e.noAccompany)) throw new HttpsError("invalid-argument", "まとめて作る画面では、事業所が購入（0台）・伴走支援費なしの見積もりは作れません。1件ずつ「見積もりを作る」から作ってください");
+    const isAdmin = !!(me.user && me.user.role === "admin");
+
+    let out = null;
+    await db.runTransaction(async (tx) => {
+      // --- 読む（書く前にすべて）---
+      const bundles = new Map();
+      for (const id of new Set([baseCaseId, ...ids])) {
+        const b = await loadGroupCaseBundle(tx, id);
+        if (!b) throw new HttpsError("not-found", id === baseCaseId ? "案件が見つかりません" : `案件が見つかりません（${id}）`);
+        bundles.set(id, b);
+      }
+      const base = bundles.get(baseCaseId).entry;
+      const baseG = R.groupOf(base);
+      const mates = baseG.id ? await loadGroupMembers(tx, R, baseG.id, baseCaseId) : [];
+      const offices = new Map();
+      for (const [id, b] of bundles) offices.set(id, await readOfficeOf(b.kase, (ref) => tx.get(ref)));
+      const year = quoteYearJst();
+      const counterRef = db.collection("_counters").doc(`quotes_${year}`);
+      const counterSnap = await tx.get(counterRef);
+      const labelOf = (id) => { const e = bundles.has(id) ? bundles.get(id).entry : (mates.find((m) => m.caseId === id) || { caseNumber: id }); return e.officeName || `案件${e.caseNumber || id}`; };
+
+      // --- 確かめる（1件でもだめなら、ここで止まる＝何も書かない）---
+      const chk = R.checkCreateCandidates({ base, candidates: ids.map((id) => bundles.get(id).entry), members: mates });
+      if (!chk.baseOk) throw new HttpsError("failed-precondition", `この案件ではまとめて作れません（${chk.baseReason}）`);
+      const bad = chk.results.filter((r) => !r.ok);
+      if (bad.length) throw new HttpsError("failed-precondition", `まとめて作れない事業所があります（${bad.map((r) => `${labelOf(r.caseId)}: ${r.reason}`).join("／")}）`);
+      const size = R.groupSizeAfterCreate({ base, members: mates, entryIds: ids });
+      if (size > R.MAX_GROUP_SIZE) throw new HttpsError("failed-precondition", R.TOO_MANY);
+      const built = new Map();
+      for (const e of entries) {
+        try { built.set(e.caseId, buildStaffQuoteInput(e, { isAdmin })); }
+        catch (err) { throw err instanceof HttpsError ? new HttpsError(err.code, `${labelOf(e.caseId)}: ${err.message}`) : err; }
+      }
+
+      // --- 計画（まとめのID・並び・見積番号）---
+      const groupId = baseG.id || newToken();
+      const rowOf = (e) => { const l = R.pickLatest(e); return l ? { caseId: e.caseId, quoteId: l.id, groupIndex: l.groupIndex } : null; };
+      const existing = baseG.id ? [base, ...mates].map(rowOf).filter(Boolean) : [];
+      const plan = R.planCreateAssignment(existing, ids);
+      const planOf = new Map(plan.map((p) => [p.caseId, p]));
+      let counter = counterSnap.exists ? Number(counterSnap.data().value) || 0 : 0;
+      const estNos = new Map();
+      for (const e of entries) {
+        const latest = bundles.get(e.caseId).siblings[0] || null;
+        estNos.set(e.caseId, latest?.estNo || formatQuoteNumber(year, ++counter));
+      }
+
+      // --- 書く（ここから先は読まない）---
+      const now = admin.firestore.FieldValue.serverTimestamp();
+      const quotes = [];
+      for (const e of entries) {
+        const b = bundles.get(e.caseId);
+        const p = planOf.get(e.caseId);
+        const others = plan.filter((x) => x.caseId !== e.caseId).map((x) => labelOf(x.caseId));
+        const sq = composeStaffQuote({
+          kase: b.kase, office: offices.get(e.caseId), siblings: b.siblings, built: built.get(e.caseId), note: e.note, email,
+          uid: request.auth.uid, estNo: estNos.get(e.caseId), now,
+          group: { groupId, groupIndex: p.groupIndex, groupSize: p.groupSize },
+          extraActivity: `\nまとめ見積もり（同じ法人の ${plan.length} 事業所）の1件として作成しました（ほかの事業所: ${others.join("、")}）。メールは送っていません。`,
+        });
+        for (const id of sq.supersedeIds) tx.update(db.collection("quotes").doc(id), { status: "superseded", supersededAt: now });
+        tx.set(sq.quoteRef, sq.quoteData);
+        tx.update(db.collection("cases").doc(e.caseId), sq.caseUpdate);
+        tx.set(db.collection("activities").doc(), sq.activity);
+        quotes.push({ caseId: e.caseId, quoteId: sq.quoteRef.id, estNo: estNos.get(e.caseId), version: sq.version, totalIncl: built.get(e.caseId).calc.totalIncl });
+      }
+      // 今回は作らない、いまのまとめの事業所: 版・金額はそのまま、groupIndex・groupSize だけ合わせる
+      for (const m of [base, ...mates]) {
+        if (ids.includes(m.caseId)) continue;
+        const l = R.pickLatest(m), p = planOf.get(m.caseId);
+        if (!l || !p) continue;
+        tx.update(db.collection("quotes").doc(l.id), { groupId, groupIndex: p.groupIndex, groupSize: p.groupSize });
+        if (m.quoteGroupId !== groupId) tx.update(db.collection("cases").doc(m.caseId), { quoteGroupId: groupId });
+      }
+      const newNumbers = counter - (counterSnap.exists ? Number(counterSnap.data().value) || 0 : 0);
+      if (newNumbers > 0) tx.set(counterRef, { value: counter });
+      out = { ok: true, groupId, size: plan.length, quotes };
     });
     return out;
   }
