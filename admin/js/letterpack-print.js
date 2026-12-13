@@ -7,6 +7,7 @@
 //   ・@tadakayo.jp でログインした職員だけ（supply-print.js と同じ認証ガード）
 //   ・出荷データには利用者・被保険者の情報は無い。載せるのは事業所側の宛名だけ
 import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
+import { ORG_PHONE } from "./org-contact.js"; // 代表電話番号の正本（2026-12-13 CRM改良 3-2）
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { gateRole, isViewer } from "/js/role.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -27,7 +28,7 @@ const SENDER_DEFAULT = {
   name: "NPO法人タダカヨ　介護情報基盤伴走支援事業",
   postal: "",
   address: "東京都大田区大森中二丁目1番20-1001号",
-  phone: "050-8894-9502",
+  phone: ORG_PHONE,
 };
 
 function sendersOf(st){

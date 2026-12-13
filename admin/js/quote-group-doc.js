@@ -19,6 +19,7 @@
 //   el.innerHTML = renderQuoteGroupDocHtml(data);
 
 import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
+import { ORG_PHONE } from "./org-contact.js"; // 代表電話番号の正本（2026-12-13 CRM改良 3-2）
 import { doc, getDoc, collection, getDocs, query, where } from "/js/fs.js";
 import { quoteIssuerStaff, quoteStaffBlockedHtml } from "./doc-people.js"; // 担当営業が未割当のときの担当は設定から（2026-12-13 CRM改良 2-6c・M8）
 import { readSettings } from "./settings-load.js";
@@ -230,7 +231,7 @@ export function renderQuoteGroupDocHtml(data) {
           <div class="qdoc-issuer-name">NPO法人タダカヨ</div>
           <div style="font-size:9pt;color:var(--color-ink-muted);line-height:1.9">
             〒143-0014　東京都大田区大森中2-1-20-1001<br>
-            TEL: 050-8894-9502　／　担当: ${esc(issuerStaff)}
+            TEL: ${ORG_PHONE}　／　担当: ${esc(issuerStaff)}
           </div>
         </div>
         <img src="/images/seal-tadakayo.png" alt="タダカヨの角印" class="qdoc-hanko"
