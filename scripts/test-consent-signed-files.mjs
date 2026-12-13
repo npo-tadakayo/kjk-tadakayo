@@ -212,7 +212,7 @@ t("firestore.rules: consentSignedFiles は追加だけ・その他すべての�
   assert.match(m, /uploadedBy == request\.auth\.token\.email/);
   assert.match(m, /contentType\.lower\(\)\.matches\('image\/svg\.\*'\)/);
   assert.match(m, /consentRequests\/\$\(request\.resource\.data\.consentToken\)\)\.data\.get\('kind', ''\) == 'order'/);
-  assert.match(fr, /"learningProgress", "consentSignedFiles"\]\);/);
+  assert.match(fr, /"learningProgress", "consentSignedFiles"(, "rewardClosings")?\]\);/); // rewardClosings は 2026-12-14 第4段で足した
 });
 t("storage.rules: consents/{token}/signed は職員だけ読める・担当と管理者だけ置ける・上書き・削除なし", () => {
   const m = sr.slice(sr.indexOf("match /consents/{token}/signed/{fileName}"), sr.indexOf("match /quotes/{caseId}/{fileName}"));

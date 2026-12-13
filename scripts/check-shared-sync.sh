@@ -20,6 +20,8 @@
 #     （2026-12-14 第1段: 設定・ホーム・案件一覧の画面と、受付通知の Functions が同じ読み方をする）
 #   ・functions/area.mjs … 案件の県の決め方（areaOf: 事業所の県→事業所の住所→案件の住所）。正本は admin/js/area.js
 #     （2026-12-14 レビュー指摘: 画面の「振り分け待ち」と受付通知の 🧭📍 が同じ県を出す）
+#   ・functions/reward-core.mjs … 伴走実績と報酬の数え方（完了の判定・報酬の行・月次の報告）。正本は admin/js/reward-core.js
+#     （2026-12-14 第2段: 第3段の Callable と画面が同じ数え方を使う）
 # 違っていたら正本（admin 側）からコピーし直して揃える。
 cd "$(dirname "$0")/.."
 ok=1
@@ -99,6 +101,12 @@ if cmp -s admin/js/area.js functions/area.mjs; then
   echo "OK: admin/js/area.js と functions/area.mjs は一致"
 else
   echo "NG: admin/js/area.js と functions/area.mjs が違う。cp admin/js/area.js functions/area.mjs"
+  ok=0
+fi
+if cmp -s admin/js/reward-core.js functions/reward-core.mjs; then
+  echo "OK: admin/js/reward-core.js と functions/reward-core.mjs は一致"
+else
+  echo "NG: admin/js/reward-core.js と functions/reward-core.mjs が違う。cp admin/js/reward-core.js functions/reward-core.mjs"
   ok=0
 fi
 [ "$ok" = "1" ] && exit 0 || exit 1

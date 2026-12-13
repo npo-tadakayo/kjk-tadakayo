@@ -31,6 +31,7 @@
     { title: "調べる", items: [
       ["/cases.html", "ti-list-search", "案件一覧（すべて）"],
       ["/exchanges.html", "ti-messages", "やりとり（返事待ち）"], // 2026-12-13 U10: メール・電話・訪問の記録を案件をまたいで見る・返事待ち
+      ["/rewards.html", "ti-report-money", "伴走実績・報酬"], // 2026-12-14 第3段: 伴走支援の記録と請求書がそろった件の月ごとの数と報酬・月の締め（管理者は全員分・ほかは自分の分）
       ["/kanban.html", "ti-layout-kanban", "カンバン"],
       ["/offices.html", "ti-building", "事業所"],
       ["/partner-admin.html", "ti-certificate", "認定パートナー"],

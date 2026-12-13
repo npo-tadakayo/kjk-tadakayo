@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, PREFO, putPrefOffices, deletePrefOffices, readActivities, putMissingCaseReply, MISSING_CASE_ACT, putGroupReplyMarks, deleteReplyWaitData, readReplyWaitDays, TRIAGE, putTriageData, deleteTriageData, readTriageSettings } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, PREFO, putPrefOffices, deletePrefOffices, readActivities, putMissingCaseReply, MISSING_CASE_ACT, putGroupReplyMarks, deleteReplyWaitData, readReplyWaitDays, TRIAGE, putTriageData, deleteTriageData, readTriageSettings, readRewardRates, deleteRewardRates } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
 import { TRIAGE_DEFAULT_EMAIL } from "../../admin/js/triage-rules.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
@@ -1967,6 +1967,254 @@ async function runReplyWaitRole(browser, role) {
   await ctx.close();
 }
 
+
+// 「伴走実績・報酬」（2026-12-14 第3段・第4段）: Callable（getRewardReport・closeRewardMonth・reopenRewardMonth）は Functions のエミュレータを動かさず、
+// 画面の読み方・書き方の確認のために差し替える（本物の数え方・権限は scripts/test-reward-emu.mjs が確かめる）。
+// 管理者は表・CSV・締める・単価、スタッフ・閲覧のみは自分の分だけで締めるボタンも単価も無いことを確かめる。練習モードでは代役が動き、画面が壊れない
+const RW = {
+  month: "2026-11", next: "2026-12",
+  L: (id, no, user, role, amount) => ({ caseId: id, caseNumber: no, officeName: `事業所${no}`, serviceType: "訪問介護", invoiceNo: `INV-${no}`, userId: user, userName: user, role, amount, month: "2026-11" }),
+};
+function rwFixture(scope, state) {
+  const sa = "uitest-staff@tadakayo.jp", tr = "triage@example.com", ot = "other@example.com";
+  const all = [
+    { userId: sa, userName: "テスト職員", count: 1, total: 15000, lines: [RW.L("rw1", 101, sa, "performer", 15000)] },
+    { userId: tr, userName: "振り分けの人", count: 1, total: 1000, lines: [RW.L("rw1", 101, tr, "triage", 1000)] },
+    { userId: ot, userName: "トレーナーの人", count: 1, total: 15000, lines: [RW.L("rw2", 102, ot, "trainer", 15000)] },
+  ];
+  const people = scope === "all" ? all : all.slice(0, 1);
+  const ojt = scope === "all" ? [{ userId: "t1@example.com", userName: "練習生一", month: { [RW.month]: 1 }, cumulative: 1, over: false }, { userId: "t2@example.com", userName: "練習生二", month: { [RW.month]: 2 }, cumulative: 4, over: true }] : [];
+  const almost = [{ caseId: "rw3", caseNumber: 103, officeName: "事業所103", reason: "no-invoice" }, { caseId: "rw4", caseNumber: 104, officeName: "事業所104", reason: "no-record" }];
+  const totals = { count: people.reduce((a, x) => a + x.count, 0), total: people.reduce((a, x) => a + x.total, 0), people: people.length };
+  return (month) => ({
+    ok: true, month, scope, viewer: sa, rates: scope === "all" ? { performer: 15000, trainee: 5000, triage: 1000 } : null,
+    report: { people, ojt, almost, totals },
+    closing: state.closed && month === RW.month ? { closedAt: "2026-12-02T01:15:00.000Z", closedBy: "uitest-admin@tadakayo.jp", closedByName: "テスト管理者" } : null,
+    diffs: month === RW.next && state.closed ? [{ month: RW.month, lines: [
+      { kind: "added", fromMonth: RW.month, caseId: "rw5", caseNumber: 105, officeName: "事業所105", userId: sa, userName: "テスト職員", role: "performer", amount: 15000, month: RW.month, invoiceNo: "" },
+      { kind: "removed", fromMonth: RW.month, caseId: "rw1", caseNumber: 101, officeName: "事業所101", userId: tr, userName: "振り分けの人", role: "triage", amount: 1000, month: RW.month, invoiceNo: "", movedTo: RW.next }] }] : [],
+    closedMonths: state.closed ? [RW.month] : [], generatedAt: "2026-12-14T00:00:00.000Z",
+  });
+}
+async function rwStub(page, role, state) {
+  const h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
+  const j = (b) => ({ status: 200, headers: { ...h, "content-type": "application/json" }, body: JSON.stringify(b) });
+  const build = rwFixture(role === "admin" ? "all" : "self", state);
+  await page.route(/\/(getRewardReport|closeRewardMonth|reopenRewardMonth)(\?|$)/, async (route) => {
+    const req = route.request();
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: h });
+    const name = /\/(getRewardReport|closeRewardMonth|reopenRewardMonth)/.exec(req.url())[1];
+    const data = JSON.parse(req.postData() || "{}").data || {};
+    state.calls.push({ name, data });
+    if (name === "getRewardReport") return route.fulfill(j({ result: build(data.month) }));
+    if (role !== "admin") return route.fulfill(j({ error: { status: "PERMISSION_DENIED", message: "この操作は管理者だけができます" } }));
+    state.closed = name === "closeRewardMonth";
+    return route.fulfill(j({ result: { ok: true, month: data.month } }));
+  });
+}
+async function runRewards(browser) {
+  for (const role of ["admin", "staff", "viewer"]) await runRewardsRole(browser, role);
+  await runRewardsPractice(browser);
+}
+async function runRewardsRole(browser, role) {
+  const S = "伴走実績・報酬";
+  const ctx = await browser.newContext({ locale: "ja-JP", timezoneId: "Asia/Tokyo", acceptDownloads: true });
+  const page = await ctx.newPage();
+  const errs = [], dialogs = [];
+  page.on("pageerror", (e) => errs.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|ERR_|net::/.test(m.text())) errs.push(`console.error: ${m.text()}`); });
+  page.on("dialog", (d) => { dialogs.push(d.message()); d.accept().catch(() => {}); });
+  const state = { closed: false, calls: [] };
+  await rwStub(page, role, state);
+  const url = (m = RW.month) => `${BASE}/rewards.html?emu=1&month=${m}`;
+  const bodyText = () => textOf(page, "#bodyEl");
+  let opened = false;
+  await check(role, S, "ログインして「伴走実績・報酬」を開ける", async () => {
+    await login(ctx, page, USERS[role]);
+    await page.goto(url());
+    await page.locator("#bodyEl").waitFor({ state: "visible", timeout: WAIT });
+    opened = true;
+  });
+  if (!opened) { await ctx.close(); return; }
+  await check(role, S, "メニュー「調べる」に「伴走実績・報酬」があり、この画面で強調される。画面の一番上に数え方の説明", async () => {
+    const active = (await page.locator("#nav .nav-item.active").allInnerTexts()).map((x) => x.trim());
+    assert(active.length === 1 && active[0].includes("伴走実績・報酬"), `強調: ${active.join("|")}`);
+    assert((await textOf(page, "#rwIntro")).includes("記録と請求書の両方がそろった件を、遅いほうの月で数えます"), "説明が無い");
+    assert((await page.locator("#monthSel").inputValue()) === RW.month, "月の既定");
+  });
+  if (role === "admin") {
+    await check(role, S, "管理者: 人ごとの表（3人・件数・金額は3桁区切り）と合計・全員分の表示", async () => {
+      assert((await page.locator("#rwPeople tr[data-person]").count()) === 3, "人の行が3つでない");
+      const t = await textOf(page, "#rwPeople");
+      assert(t.includes("テスト職員") && t.includes("¥15,000") && t.includes("¥31,000"), `表: ${t.replace(/\s+/g, " ").slice(0, 160)}`);
+      assert((await textOf(page, "#rwScope")).includes("全員分"), "全員分の表示");
+    });
+    await check(role, S, "行の「内訳を見る」で、案件番号・事業所・サービス種別・請求書番号・役・金額が開く／閉じる", async () => {
+      const row = page.locator('tr[data-rw-detail="0"]');
+      assert(await row.isHidden(), "最初から開いている");
+      await page.locator('[data-rw-toggle="0"]').click({ timeout: WAIT });
+      await row.waitFor({ state: "visible", timeout: WAIT });
+      const t = (await row.innerText()).replace(/\s+/g, " ");
+      assert(t.includes("#101 事業所101") && t.includes("訪問介護") && t.includes("INV-101") && t.includes("実施者") && t.includes("¥15,000"), t);
+      assert((await row.locator('a[href="/case-detail.html?id=rw1"]').count()) === 1, "案件へのリンク");
+      await page.locator('[data-rw-toggle="0"]').click();
+      assert(await row.isHidden(), "閉じない");
+    });
+    await check(role, S, "OJT の表: 3回を超えた練習生の行だけ色が付き「3回を超えています」が出る", async () => {
+      assert((await page.locator("#rwOjt tr[data-ojt]").count()) === 2, "OJT の行が2つでない");
+      assert((await page.locator('#rwOjt tr[data-over="1"]').count()) === 1, "色の付く行が1つでない");
+      const over = (await page.locator('#rwOjt tr[data-over="1"]').innerText()).replace(/\s+/g, " ");
+      assert(over.includes("練習生二") && over.includes("4回") && over.includes("3回を超えています"), over);
+      assert((await page.locator('#rwOjt tr[data-ojt="t1@example.com"]').getAttribute("data-over")) === null, "超えていない人に色");
+    });
+    await check(role, S, "あと一歩の一覧: 記録だけ／請求書だけ・案件へのリンク", async () => {
+      assert((await page.locator("#rwAlmost tr[data-almost]").count()) === 2, "行が2つでない");
+      const t = await textOf(page, "#rwAlmost");
+      assert(t.includes("請求書がまだありません") && t.includes("実施の記録がありません") && (await page.locator('#rwAlmost a[href="/case-detail.html?id=rw3"]').count()) === 1, t.slice(0, 160));
+    });
+    await check(role, S, "CSV: 押すとダウンロードされ、先頭に BOM・見出し・内訳の行（氏名・役・案件番号・金額）が入る", async () => {
+      const [dl] = await Promise.all([page.waitForEvent("download", { timeout: WAIT }), page.locator("#csvBtn").click()]);
+      assert(dl.suggestedFilename() === "伴走実績・報酬_2026-11.csv", dl.suggestedFilename());
+      const buf = fs.readFileSync(await dl.path());
+      assert(buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF, "BOM が無い");
+      const txt = buf.toString("utf8").slice(1);
+      assert(txt.startsWith("月,氏名,役,案件番号,事業所,サービス種別,請求書番号,金額\r\n") && txt.includes("2026-11,uitest-staff@tadakayo.jp,実施者,101,事業所101,訪問介護,INV-101,15000"), txt.slice(0, 160));
+      assert(txt.trim().split("\r\n").length === 4, "行数が4（見出し＋3行）でない");
+    });
+    await check(role, S, "単価: 管理者の欄が出て既定の値が入る。正の整数でないと保存しない（トーストで知らせる）・保存すると appConfig/settings.rewardRates に入る", async () => {
+      assert((await page.locator("#ratePerformer").inputValue()) === "15000" && (await page.locator("#rateTrainee").inputValue()) === "5000" && (await page.locator("#rateTriage").inputValue()) === "1000", "既定の値");
+      await page.fill("#rateTrainee", "0");
+      await page.click("#rateSaveBtn");
+      await waitText(page, "#toast", ["練習生"]);
+      assert((await readRewardRates()) === null, "不正な値が保存された");
+      await page.fill("#rateTrainee", "6000");
+      const before = state.calls.length;
+      await page.click("#rateSaveBtn");
+      const t0 = Date.now();
+      while (!(await readRewardRates())) { if (Date.now() - t0 > WAIT) throw new Error("保存されない"); await page.waitForTimeout(200); }
+      const r = await readRewardRates();
+      assert(r.performer === 15000 && r.trainee === 6000 && r.triage === 1000, JSON.stringify(r));
+      const t1 = Date.now();
+      while (state.calls.length === before) { if (Date.now() - t1 > WAIT) throw new Error("保存のあと読み直さない"); await page.waitForTimeout(100); }
+      await deleteRewardRates();
+    });
+    await check(role, S, "月を締める: 「◯月を締める」→ 確認の窓 → closeRewardMonth（月つき）→「締め済み（日時・誰）」が出る・月の選択肢に（締め済み）", async () => {
+      assert((await textOf(page, "#closeBtn")).includes("11月を締める"), "ボタンの文言");
+      const n = dialogs.length;
+      await page.click("#closeBtn");
+      await page.locator("#rwClosed").waitFor({ state: "visible", timeout: WAIT });
+      assert(dialogs.length === n + 1 && /2026年11月を締めます/.test(dialogs[n]), `確認の窓: ${dialogs[n]}`);
+      const c = state.calls.filter((x) => x.name === "closeRewardMonth");
+      assert(c.length === 1 && c[0].data.month === RW.month, JSON.stringify(c));
+      const t = await textOf(page, "#rwClosed");
+      assert(t.includes("締め済み") && t.includes("2026-12-02 10:15") && t.includes("テスト管理者"), t.replace(/\s+/g, " "));
+      assert((await page.locator("#monthSel option:checked").innerText()).includes("締め済み"), "選択肢に（締め済み）");
+    });
+    await check(role, S, "締めを外す: 理由が空だと外さない・理由を入れて確認すると reopenRewardMonth に理由つきで渡り、締めるボタンに戻る", async () => {
+      await page.click("#reopenOpenBtn");
+      await page.locator("#reopenForm").waitFor({ state: "visible", timeout: WAIT });
+      await page.click("#reopenBtn");
+      await waitText(page, "#toast", ["理由"]);
+      assert(state.calls.filter((x) => x.name === "reopenRewardMonth").length === 0, "理由なしで呼んだ");
+      await page.fill("#reopenReason", "請求書の取り消しを反映");
+      await page.click("#reopenBtn");
+      await page.locator("#closeBtn").waitFor({ state: "visible", timeout: WAIT });
+      const c = state.calls.filter((x) => x.name === "reopenRewardMonth");
+      assert(c.length === 1 && c[0].data.month === RW.month && c[0].data.reason === "請求書の取り消しを反映", JSON.stringify(c));
+    });
+    await check(role, S, "締め後の差分: 締めた月の次の月に、追加・取り消しの行（案件・人・役・金額・区分）が出る。締めていない月には出ない", async () => {
+      await page.click("#closeBtn"); // もう一度締める（確認の窓は自動で承諾）
+      await page.locator("#rwClosed").waitFor({ state: "visible", timeout: WAIT });
+      await page.selectOption("#monthSel", RW.next);
+      await page.locator("#rwDiffTotal").waitFor({ state: "visible", timeout: WAIT });
+      assert((await page.locator("#diffEl tr[data-diff]").count()) === 2, "差分が2行でない");
+      const a = (await page.locator('#diffEl tr[data-diff="added"]').innerText()).replace(/\s+/g, " ");
+      const r = (await page.locator('#diffEl tr[data-diff="removed"]').innerText()).replace(/\s+/g, " ");
+      assert((await textOf(page, '#diffEl h3[data-diff-month="2026-11"]')).includes("2026年11月分"), "元の月の見出し");
+      assert(r.includes("2026年12月に移りました"), `移った月の表示: ${r}`);
+      const tot = await textOf(page, "#rwDiffTotal");
+      assert(tot.includes("2件") && tot.includes("¥14,000"), `差分の合計: ${tot}`);
+      assert(a.includes("#105") && a.includes("テスト職員") && a.includes("実施者") && a.includes("¥15,000") && a.includes("締め後に追加"), a);
+      assert(r.includes("#101") && r.includes("振り分けの人") && r.includes("振り分け") && r.includes("¥1,000") && r.includes("締め後に取り消し"), r);
+      assert((await page.evaluate(() => location.search)) === `?month=${RW.next}`, "URL に月が入る");
+      await page.selectOption("#monthSel", RW.month);
+      await page.locator("#rwClosed").waitFor({ state: "visible", timeout: WAIT });
+      assert((await page.locator("#diffEl tr[data-diff]").count()) === 0, "締めた月自身に差分が出ている");
+    });
+    await check(role, S, "締めたあとは「締めを外す…」だけ（二重に締めるボタンは出ない）・金額の書式は3桁区切り", async () => {
+      assert((await page.locator("#closeBtn").count()) === 0 && (await page.locator("#reopenOpenBtn").count()) === 1, "ボタン");
+      assert(!/¥\d{4,}/.test(await bodyText()), "3桁区切りでない金額がある");
+    });
+    await check(role, S, "L5: まだ終わっていない月は締められない（締めるボタンは出ず、理由が出る）", async () => {
+      await page.goto(url("2099-01"));
+      await page.locator("#bodyEl").waitFor({ state: "visible", timeout: WAIT });
+      assert((await page.locator("#closeBtn").count()) === 0, "締めるボタンが出ている");
+      assert((await textOf(page, "#rwNotEnded")).includes("まだ終わっていない"), await textOf(page, "#closeEl"));
+    });
+  } else {
+    await check(role, S, "自分の分だけ: 自分の行（1人・¥15,000）だけで、ほかの人の名前・人ごとの表・締めるボタン・単価・CSV が無い", async () => {
+      const t = await bodyText();
+      assert(t.includes("テスト職員") && t.includes("¥15,000") && t.includes("INV-101"), t.replace(/\s+/g, " ").slice(0, 160));
+      assert(!t.includes("振り分けの人") && !t.includes("トレーナーの人") && !t.includes("練習生"), "ほかの人の名前が出ている");
+      assert((await page.locator("#rwPeople").count()) === 0, "人ごとの表がある");
+      assert((await page.locator("#closeBtn, #reopenOpenBtn, #rateSaveBtn, #ratePerformer").count()) === 0, "管理者の操作が出ている");
+      assert(await page.locator("#csvBtn").isHidden(), "CSV が出ている");
+      assert(await page.locator("#closeEl").isHidden() && await page.locator("#ratesEl").isHidden(), "管理者の欄が見えている");
+      assert((await textOf(page, "#rwScope")).includes("あなたの分だけ"), "表示の範囲");
+    });
+    await check(role, S, "OJT の欄は自分の分が無ければ出ない・あと一歩は出る", async () => {
+      assert(await page.locator("#ojtCard").isHidden(), "OJT の欄が出ている");
+      assert((await page.locator("#rwAlmost tr[data-almost]").count()) === 2, "あと一歩");
+    });
+    await check(role, S, "月を変えられる（月の選択は読むための欄）・変えると Callable に月が渡る", async () => {
+      await expectUsableAll(page, "#monthSel");
+      await page.selectOption("#monthSel", "2026-10");
+      const t0 = Date.now();
+      while (!state.calls.some((c) => c.name === "getRewardReport" && c.data.month === "2026-10")) { if (Date.now() - t0 > WAIT) throw new Error("月が渡らない"); await page.waitForTimeout(100); }
+    });
+    if (role === "viewer") {
+      await check(role, S, "閲覧のみ: 見るだけの画面でも自分の分が読める（ボタンの止め方に引っかからない）", async () => {
+        await page.waitForFunction(() => document.querySelector("#bodyEl")?.style.display !== "none", null, { timeout: WAIT });
+        assert((await page.locator("#errEl").isHidden()), "エラーが出ている");
+      });
+    }
+  }
+  await check(role, S, "知らせの窓（confirm）は管理者の操作のときだけ・ページのエラーが0件", () => {
+    if (role !== "admin") assert(dialogs.length === 0, `想定外の知らせ: ${dialogs.join(" / ").slice(0, 120)}`);
+    assert(errs.length === 0, errs.join(" / ").slice(0, 160));
+  });
+  await ctx.close();
+}
+// 練習モード（管理者が練習中）: Callable が練習用の代役に替わり、練習DBの記録から数える。画面が壊れず、月は締めない・単価は変えられない
+async function runRewardsPractice(browser) {
+  const role = "admin", S = "伴走実績・報酬（練習モード）";
+  const ctx = await browser.newContext({ locale: "ja-JP", timezoneId: "Asia/Tokyo" });
+  const page = await ctx.newPage();
+  const errs = [], real = [];
+  page.on("pageerror", (e) => errs.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|ERR_|net::/.test(m.text())) errs.push(`console.error: ${m.text()}`); });
+  page.on("dialog", (d) => { d.accept().catch(() => {}); });
+  page.on("request", (r) => { if (/\/(getRewardReport|closeRewardMonth|reopenRewardMonth)(\?|$)/.test(r.url())) real.push(r.url()); });
+  await check(role, S, "練習モードで開ける: 本物の Callable は呼ばず、代役が練習DBから数える（空でも壊れない）。単価の欄は止まる", async () => {
+    await login(ctx, page, USERS[role]);
+    await page.evaluate(() => localStorage.setItem("crm.mode", "practice"));
+    await page.goto(`${BASE}/rewards.html?emu=1&month=${RW.month}`);
+    await page.locator("#bodyEl").waitFor({ state: "visible", timeout: WAIT });
+    assert((await textOf(page, "#peopleEl")).includes("数えた報酬はありません"), (await textOf(page, "#peopleEl")).slice(0, 100));
+    assert((await textOf(page, "#rwScope")).includes("全員分"), "全員分");
+    assert(await page.locator("#ratePerformer").isDisabled() && await page.locator("#rateSaveBtn").isDisabled(), "単価の欄が止まっていない");
+    assert(real.length === 0, `本物の Callable を呼んだ: ${real.join(",")}`);
+  });
+  await check(role, S, "月を締めるを押しても締めない（代役が「練習モードのため」と知らせる・本物は呼ばない）", async () => {
+    await page.click("#closeBtn");
+    await page.locator("#practiceNotice").waitFor({ state: "visible", timeout: WAIT });
+    assert((await textOf(page, "#practiceNotice")).includes("月は締めていません"), await textOf(page, "#practiceNotice"));
+    assert((await page.locator("#closeBtn").count()) === 1 && real.length === 0, "締まった・本物を呼んだ");
+  });
+  await check(role, S, "ページのエラーが0件", () => assert(errs.length === 0, errs.join(" / ").slice(0, 160)));
+  await ctx.close();
+}
+
 // 振り分け担当と「振り分け待ち」（2026-12-14 第1段）: 設定の「振り分け担当」（管理者だけ・47県・候補・保存）と、ホームの「振り分け待ち」の行・案件一覧の絞り込み。
 // 閲覧のみ→スタッフ→管理者の順（管理者が設定を書き換えるので最後）。終わったら足した案件・事業所・設定を消す
 async function runTriage(browser) {
@@ -2117,6 +2365,10 @@ try {
     await runReplyWait(browser);
     console.log("== 振り分け担当と振り分け待ち（閲覧のみ・スタッフ・管理者・第1段）"); // 案件・事業所・設定を足して消すので最後に回す
     await runTriage(browser);
+  }
+  if (roles.includes("admin") && roles.includes("staff") && roles.includes("viewer")) {
+    console.log("== 伴走実績・報酬（管理者・スタッフ・閲覧のみ・練習モード・第3・4段）");
+    await runRewards(browser);
   }
 } catch (e) {
   record("-", "準備", "テストの準備", false, e.message);

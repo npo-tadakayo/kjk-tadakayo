@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>伴走実績・報酬 — タダカヨ CRM</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/favicon.png">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.24.0/dist/tabler-icons.min.css">
+  <link rel="stylesheet" href="/css/crm.css">
+</head>
+<body>
+  <div class="layout">
+    <!-- サイドバー -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="app-name">タダカヨ CRM</div>
+        <div class="app-sub">介護情報基盤伴走支援</div>
+      </div>
+      <nav class="sidebar-nav" id="nav"></nav>
+      <div class="sidebar-footer">
+        <div class="user-info" id="userEmail"></div>
+        <button class="btn-logout" id="logoutBtn" type="button">
+          <i class="ti ti-logout" aria-hidden="true"></i>ログアウト
+        </button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <div class="page-header">
+        <h1 class="page-title">伴走実績・報酬</h1>
+      </div>
+      <p class="page-intro" id="rwIntro">伴走支援の記録と請求書の両方がそろった件を、遅いほうの月で数えます（記録の日付と請求書を出した日のうち、あとのほうの月です）。1件の案件を1件と数え、請求書を取り消した案件は数えません。報酬は、実施した人・トレーナー・練習生・振り分けた人にそれぞれ付きます。練習生のトレーニング（OJT）は、記録した月で数えます。</p>
+
+      <!-- 月の選択（読むための欄。閲覧のみでも使える＝data-viewer-ok・role.js） -->
+      <div class="filter-bar" data-viewer-ok>
+        <select id="monthSel" aria-label="月を選ぶ"></select>
+        <span id="rwScope" class="todo-hint" style="margin:0"></span>
+      </div>
+      <p id="rwNote" class="todo-hint" style="margin:8px 0" aria-live="polite"></p>
+
+      <div id="loadingEl" class="loading">
+        <i class="ti ti-loader-2 ti-spin" aria-hidden="true"></i> 読み込み中...
+      </div>
+      <div id="errEl" style="display:none"></div>
+
+      <div id="bodyEl" style="display:none">
+        <!-- 月の締め（管理者だけ・JS が描く） -->
+        <section id="closeEl" class="card" style="display:none;margin-bottom:16px"></section>
+        <!-- 締め後の差分（前の月を締めてあって、違いがあるときだけ） -->
+        <section id="diffEl" class="card" style="display:none;margin-bottom:16px"></section>
+
+        <section class="card" style="margin-bottom:16px">
+          <div class="card-header"><h2 id="peopleTitle" style="font-size:16px;margin:0">人ごとの報酬</h2>
+            <button class="btn btn-secondary" id="csvBtn" type="button" data-viewer-ok style="display:none"><i class="ti ti-download" aria-hidden="true"></i> CSV を書き出す</button>
+          </div>
+          <div class="table-wrap" id="peopleEl"></div>
+        </section>
+
+        <section class="card" id="ojtCard" style="margin-bottom:16px">
+          <div class="card-header"><h2 id="ojtTitle" style="font-size:16px;margin:0">OJT（練習生のトレーニング）</h2></div>
+          <p class="todo-hint" style="margin:0 16px 8px">トレーナーが立ち会ったトレーニングを、練習生ごとに数えます。累積が3回を超えたら色が付きます（この月の終わりまでの回数）。</p>
+          <div class="table-wrap" id="ojtEl"></div>
+        </section>
+
+        <section class="card" style="margin-bottom:16px">
+          <div class="card-header"><h2 style="font-size:16px;margin:0">あと一歩の案件</h2></div>
+          <p class="todo-hint" style="margin:0 16px 8px">この月の終わりの時点で、記録か請求書のどちらかしかない案件です。そろえば、そろった月の報酬に入ります。</p>
+          <div id="almostEl"></div>
+        </section>
+
+        <!-- 単価（管理者だけ・JS が描く） -->
+        <section id="ratesEl" class="card" style="display:none;margin-bottom:16px"></section>
+      </div>
+    </main>
+  </div>
+
+  <!-- トースト -->
+  <div id="toast" role="status" aria-live="polite" aria-atomic="true"
+       style="position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#2C2416;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;display:none;z-index:100;"></div>
+
+  <script src="/js/sidebar.js"></script>
+  <script src="/js/mobilenav.js"></script>
+  <script src="/js/tooltip.js" type="module"></script><!-- ボタンの説明の吹き出し（data-tip） -->
+  <script src="/js/firebase-config.js"></script>
+  <script src="/js/rewards.js" type="module"></script>
+</body>
+</html>

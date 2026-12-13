@@ -511,6 +511,19 @@ export async function readReplyWaitDays() {
   return f.replyWaitDays?.integerValue != null ? Number(f.replyWaitDays.integerValue) : (f.replyWaitDays?.stringValue ?? null);
 }
 
+// 伴走実績・報酬の単価（2026-12-14 第3段）: 画面が appConfig/settings.rewardRates に保存した値を読む・片付ける
+export async function readRewardRates() {
+  assertLocal();
+  const r = await fetch(`${DOCS()}/appConfig/settings`, { headers: { Authorization: "Bearer owner" } });
+  if (!r.ok) return null;
+  const m = (await r.json()).fields?.rewardRates?.mapValue?.fields;
+  if (!m) return null;
+  return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Number(v.integerValue)]));
+}
+export async function deleteRewardRates() {
+  assertLocal();
+  await req("DELETE", `${DOCS()}/appConfig/settings`).catch(() => {});
+}
 // 振り分け担当と「振り分け待ち」（2026-12-14 第1段）の確認用。担当がいない案件を県ごとに足し、設定に振り分け担当（大阪府＝スタッフ）を入れる。
 // 他の確認の件数を変えないよう、seed には入れず、確かめる直前に足して直後に消す（deleteTriageData が設定も消す＝種の最初は設定が無い）
 export const TRIAGE = {
