@@ -22,6 +22,7 @@ export const SCREEN_CHANGE_NOTICE = {
     "見積もりのカードに「同じ法人の事業所とまとめる」「同じ法人の事業所をまとめて見積もる」があります（1件ずつ作った見積もりを作り直さずにまとめ見積もりに入れる／同じ法人の事業所の見積もりを一度にまとめて作る）。合計見積書の画面には「まとめて事業所へ送付」があります（各事業所の見積書と合計見積書を、法人の窓口へ1通で送る）",
     "左メニュー「調べる」に「やりとり（返事待ち）」があります。見積書のメールを送ったあと返事が来ていないものに「返事待ち」の印が付き、ホームの「返事待ち」にも出ます。返事が来たら「返事があった」を押すと、返事の記録が残って外れます（手で残すメール送信・電話発信の記録は「返事を待つ」にチェックしたときだけ）",
     "事業所の画面の一覧の上に「都道府県が未入力 N件」が出ます。「都道府県が未入力だけ」で絞って、「…」→「編集」で都道府県を入れます（住所から分かった県が最初から選んであります）",
+    "新しい問い合わせの最初の担当を決める「振り分け担当」を、県ごとに選べるようになりました（設定・管理者）。受付の通知に「振り分け担当」の名前が出て、ホームに「振り分け待ち」（担当がまだいない案件）の行が出ます",
   ],
 };
 
@@ -29,7 +30,7 @@ export const SCREEN_CHANGE_NOTICE = {
 export function screenChangeNoticeHtml(kind, id, esc) {
   const n = SCREEN_CHANGE_NOTICE;
   if (!n || !(kind === "video" ? n.videos : n.steps)?.includes(id)) return "";
-  const nums = "①②③④⑤⑥";
+  const nums = "①②③④⑤⑥⑦⑧";
   return `<div class="screen-change-notice" role="note"><strong><i class="ti ti-info-circle" aria-hidden="true"></i> ${esc(n.title)}</strong>
     <p>${esc(n.lead)}</p><ul>${n.items.map((t, i) => `<li>${nums[i] || "・"} ${esc(t)}</li>`).join("")}</ul></div>`;
 }
