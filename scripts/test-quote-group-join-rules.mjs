@@ -139,6 +139,50 @@ t("canLeaveState: 発行中で申し込み済みなしなら外せる・申し�
   assert.equal(R.canLeaveState(ent("a", { quotes: [q("q-a", { status: "accepted" })] })).ok, false);
   assert.equal(R.canLeaveState(ent("a", { quotes: [] })).ok, false);
 });
+t("canLeaveState: まとめのどこかに申し込み済みの事業所があれば外せない（group_accepted・文言）", () => {
+  const acc = ent("m", { quotes: [q("q-m", { status: "accepted" })] });
+  const r = R.canLeaveState(ent("a"), [ent("b"), acc]);
+  assert.equal(r.ok, false); assert.equal(r.code, "group_accepted");
+  assert.equal(r.reason, "このまとめには申し込み済みの事業所があるため、外せません。");
+  assert.equal(R.canLeaveState(ent("a"), [ent("b"), ent("c")]).ok, true);
+  assert.equal(R.canLeaveState(ent("a"), [ent("a", { quotes: [q("q-a", { status: "accepted" })] })]).ok, true, "自分自身は members から除く");
+  assert.equal(R.canLeaveState(ent("a", { quotes: [q("q-a", { status: "accepted" })] }), []).code, "accepted");
+});
+t("stampMissing / isStamped: 案件だけ quoteGroupId がある（最新の見積もりに groupId が無い）を見分ける", () => {
+  const stale = ent("a", { quoteGroupId: "G" });
+  assert.equal(R.stampMissing(stale), true);
+  assert.equal(R.isStamped(stale, "G"), false);
+  const ok = ent("a", { quoteGroupId: "G", quotes: [q("q-a", { groupId: "G" })] });
+  assert.equal(R.stampMissing(ok), false);
+  assert.equal(R.isStamped(ok, "G"), true);
+  assert.equal(R.isStamped(ok, "H"), false);
+  assert.equal(R.stampMissing(ent("a")), false);
+});
+t("checkJoinCandidates: 同じまとめで印が欠けた案件は入れ直せる（restamp）。期限切れなどは理由つきで不可。人数に数えない", () => {
+  const base = ent("a", { quoteGroupId: "G", quotes: [q("q-a", { groupId: "G", groupIndex: 0, groupSize: 2 })] });
+  const stale = ent("s", { quoteGroupId: "G" });
+  const stamped = ent("m", { quoteGroupId: "G", quotes: [q("q-m", { groupId: "G", groupIndex: 1, groupSize: 2 })] });
+  const r = R.checkJoinCandidates({ base, candidates: [stale, ent("n")], members: [stamped, stale], nowMs: NOW });
+  const rs = r.results.find((x) => x.caseId === "s");
+  assert.equal(rs.ok, true); assert.equal(rs.restamp, true); assert.equal(rs.reason, "まとめの印が欠けています（入れ直せます）");
+  assert.deepEqual(r.joinIds.sort(), ["n", "s"]);
+  assert.equal(r.existingCount, 2, "印のある base と m だけ数える");
+  const exp = ent("s", { quoteGroupId: "G", quotes: [q("q-s", { validUntil: PAST })] });
+  const r2 = R.checkJoinCandidates({ base, candidates: [exp], members: [stamped], nowMs: NOW });
+  assert.equal(r2.results[0].ok, false); assert.equal(r2.results[0].code, "expired");
+  const acc = ent("s", { quoteGroupId: "G", quotes: [q("q-s", { status: "accepted" })] });
+  assert.equal(R.checkJoinCandidates({ base, candidates: [acc], members: [], nowMs: NOW }).results[0].code, "accepted");
+});
+t("checkCreateCandidates: 印が欠けた同じまとめの案件は member で reason が「印が欠けています」", () => {
+  const base = ent("a", { quoteGroupId: "G", quotes: [q("q-a", { groupId: "G" })] });
+  const r = R.checkCreateCandidates({ base, candidates: [ent("s", { quoteGroupId: "G" })], members: [] });
+  assert.equal(r.results[0].ok, true); assert.equal(r.results[0].member, true);
+  assert.equal(r.results[0].reason, R.REASONS.stamp_missing);
+});
+t("judgeQuoteState: 期限は status でなく validUntil（status が issued のままでも期限が過ぎていれば expired）", () => {
+  assert.equal(R.judgeQuoteState(ent("a", { quotes: [q("q-a", { validUntil: { toMillis: () => PAST } })] }), NOW).code, "expired");
+  assert.equal(R.judgeQuoteState(ent("a", { quotes: [q("q-a", { validUntil: { toMillis: () => FUTURE } })] }), NOW).ok, true);
+});
 t("functions のコピーは正本と同じ答えを出す", () => {
   assert.deepEqual(Object.keys(RF).sort(), Object.keys(R).sort());
   const a = R.checkJoinCandidates({ base: ent("a"), candidates: [ent("b"), ent("c", { corpName: "違う" })], nowMs: NOW });

@@ -28,6 +28,8 @@ export const REASONS = {
   corp_missing: "法人名が入っていません",
   corp_diff: "法人名が違います",
   group_accepted: "このまとめには申し込み済みの事業所があるため、追加できません",
+  group_accepted_leave: "このまとめには申し込み済みの事業所があるため、外せません。",
+  stamp_missing: "まとめの印が欠けています（入れ直せます）",
   // まとめて作る（U9b）
   accepted_create: "申し込み済みです（見積もりの変更は「内容を変更する」から）",
   archived: "対象外（アーカイブ）の案件です",
@@ -71,6 +73,22 @@ export function groupOf(entry) {
   const cg = (entry && entry.quoteGroupId) || "";
   if (qg && cg && qg !== cg) return { id: qg, conflict: true };
   return { id: qg || cg || "", conflict: false };
+}
+
+/**
+ * まとめの印（見積もりの groupId）が、案件の quoteGroupId と同じまとめを指していないか。
+ * 古い改版が groupId を落とした案件（案件には quoteGroupId があるが、最新の見積もりに groupId が無い）がこれ。
+ * 見積もりの groupId が別のまとめを指す（conflict）ものはここに含めない。
+ */
+export function stampMissing(entry) {
+  const latest = pickLatest(entry);
+  return !!(latest && !latest.groupId && entry && entry.quoteGroupId);
+}
+
+/** 最新の見積もりにまとめの印（groupId）が入っている事業所か。gid を渡すと、そのまとめの印か */
+export function isStamped(entry, gid) {
+  const latest = pickLatest(entry);
+  return !!(latest && latest.groupId && (!gid || latest.groupId === gid));
 }
 
 /** 案件の法人名（案件に無ければ最新の見積もりの法人名） */
@@ -121,7 +139,8 @@ export function checkJoinCandidates({ base, candidates, members = [], nowMs } = 
 
   const mates = (Array.isArray(members) ? members : []).filter((m) => m && m.caseId !== base.caseId);
   // すでに入っている事業所の人数（base を入れて数える。グループを持たない base は 1）
-  const existingCount = (baseGroup.id ? 1 + mates.length : 1);
+  // 印が欠けている事業所（案件だけ quoteGroupId がある）は、入れ直すまでまとめの人数に数えない
+  const existingCount = (baseGroup.id ? 1 + mates.filter((m) => isStamped(m, baseGroup.id)).length : 1);
   if (!baseReason && mates.some((m) => {
     const list = Array.isArray(m.quotes) ? m.quotes : [];
     return list.some((q) => q && q.status === "accepted");
@@ -134,7 +153,15 @@ export function checkJoinCandidates({ base, candidates, members = [], nowMs } = 
     seen.add(c.caseId);
     const g = groupOf(c);
     if (g.conflict) { results.push({ caseId: c.caseId, ok: false, code: "group_conflict", reason: REASONS.group_conflict }); continue; }
-    if (g.id && baseGroup.id && g.id === baseGroup.id) { results.push({ caseId: c.caseId, ok: false, already: true, code: "already", reason: REASONS.already }); continue; }
+    if (g.id && baseGroup.id && g.id === baseGroup.id) {
+      if (stampMissing(c)) { // まとめの印が欠けている: 発行中・期限内・申し込み済みなし なら、入れ直せる（印を書き直す）
+        const st2 = judgeQuoteState(c, nowMs);
+        results.push(st2.ok ? { caseId: c.caseId, ok: true, restamp: true, reason: REASONS.stamp_missing } : { caseId: c.caseId, ok: false, code: st2.code, reason: st2.reason });
+        continue;
+      }
+      results.push({ caseId: c.caseId, ok: false, already: true, code: "already", reason: REASONS.already });
+      continue;
+    }
     if (g.id) { results.push({ caseId: c.caseId, ok: false, code: "other_group", reason: REASONS.other_group }); continue; }
     const corp = normalizeCorpName(corpOf(c));
     if (!corp) { results.push({ caseId: c.caseId, ok: false, code: "corp_missing", reason: REASONS.corp_missing }); continue; }
@@ -190,13 +217,22 @@ export function planLeave(members, leaveCaseId) {
   return { ok: true, remaining: planGroupAssignment(rest, []), dissolve: false };
 }
 
-/** 外してよい状態か（最新の見積もりが発行中で、この案件に申し込み済みの版が無い）。期限切れは外してよい */
-export function canLeaveState(entry) {
+/**
+ * 外してよい状態か（最新の見積もりが発行中で、この案件に申し込み済みの版が無い。期限切れは外してよい）。
+ * members … いまのまとめの、この案件以外の事業所（entry）。**1つでも申し込み済みの版があれば外せない**
+ * （申し込み済みの事業所の見積もりから、まとめの印を剥がさないため。承諾書にはまとめのIDが残っている）。
+ * @returns {{ok:boolean, code?:string, reason?:string, latest?:object}}
+ */
+export function canLeaveState(entry, members = []) {
   const list = Array.isArray(entry && entry.quotes) ? entry.quotes.filter(Boolean) : [];
   const latest = pickLatest(entry);
-  if (!latest) return { ok: false, reason: REASONS.no_quote };
-  if (list.some((q) => q.status === "accepted")) return { ok: false, reason: "申し込み済みのため外せません" };
-  if (latest.status !== "issued") return { ok: false, reason: "発行中の見積もりではないため外せません" };
+  if (!latest) return { ok: false, code: "no_quote", reason: REASONS.no_quote };
+  if (list.some((q) => q.status === "accepted")) return { ok: false, code: "accepted", reason: "申し込み済みのため外せません" };
+  if (latest.status !== "issued") return { ok: false, code: "not_issued", reason: "発行中の見積もりではないため外せません" };
+  const mates = (Array.isArray(members) ? members : []).filter((m) => m && m.caseId !== (entry && entry.caseId));
+  if (mates.some((m) => (Array.isArray(m.quotes) ? m.quotes : []).some((q) => q && q.status === "accepted"))) {
+    return { ok: false, code: "group_accepted", reason: REASONS.group_accepted_leave };
+  }
   return { ok: true, latest };
 }
 
@@ -247,7 +283,7 @@ export function checkCreateCandidates({ base, candidates, members = [] } = {}) {
     const st = judgeCreateState(c);
     if (!st.ok) { ng(st.code); continue; }
     const member = !!(g.id && baseGroup.id && g.id === baseGroup.id);
-    results.push({ caseId: c.caseId, ok: true, ...(member ? { member: true, reason: REASONS.member } : {}) });
+    results.push({ caseId: c.caseId, ok: true, ...(member ? { member: true, reason: stampMissing(c) ? REASONS.stamp_missing : REASONS.member } : {}) });
   }
   return { baseOk: !baseReason, baseReason, groupId: baseGroup.id, results, okIds: results.filter((r) => r.ok).map((r) => r.caseId) };
 }
@@ -274,16 +310,18 @@ export function planCreateAssignment(existing, entryCaseIds) {
 
 /**
  * 見積もりの新しい版に引き継ぐ、まとめの印（reviseQuote・staffCreateQuote・U9b）。
- * 案件の quoteGroupId が正（無ければ前の版の groupId）。groupIndex・groupSize は、前の版が同じまとめのものを持っているときだけ写す。
- * まとめに入っていなければ null。
+ * **前の版（作り直しの元・置き換える版）の groupId が、案件の quoteGroupId と同じときだけ**引き継ぐ。
+ * 案件に quoteGroupId があるのに前の版に groupId が無い（古い改版が落とした）案件は、何も引き継がない
+ * （引き継ぐと、承諾書の判定で勝手にまとめに戻ってしまう）。まとめに戻すのは、職員の操作（U9a の入れる・U9b のまとめて作る）だけ。
+ * 案件に quoteGroupId が無く、前の版にだけ groupId があるときは、前の版のまとめを残す（印を落とさない）。
+ * groupIndex・groupSize は、前の版の値を写す。まとめに入っていなければ null。
  */
 export function carryGroupFields(caseGroupId, prev) {
-  const gid = caseGroupId || (prev && prev.groupId) || "";
-  if (!gid) return null;
-  const out = { groupId: gid };
-  if (prev && prev.groupId === gid) {
-    if (prev.groupIndex != null && Number.isFinite(Number(prev.groupIndex))) out.groupIndex = Number(prev.groupIndex);
-    if (prev.groupSize != null && Number.isFinite(Number(prev.groupSize))) out.groupSize = Number(prev.groupSize);
-  }
+  const pg = (prev && prev.groupId) || "";
+  if (!pg) return null;
+  if (caseGroupId && caseGroupId !== pg) return null;
+  const out = { groupId: pg };
+  if (prev.groupIndex != null && Number.isFinite(Number(prev.groupIndex))) out.groupIndex = Number(prev.groupIndex);
+  if (prev.groupSize != null && Number.isFinite(Number(prev.groupSize))) out.groupSize = Number(prev.groupSize);
   return out;
 }

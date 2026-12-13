@@ -20,7 +20,8 @@ export const REASONS = {
   too_many: `1通に付けられる事業所は${MAX_OFFICES_PER_MAIL}までです`,
   duplicate: "同じ見積書が2回入っています",
   not_member: "このまとめの事業所の最新の見積書ではありません。画面を開き直してください",
-  not_issued: "発行中の見積書ではありません（申し込み済み・期限切れなど）。画面を開き直してください",
+  not_issued: "発行中の見積書ではありません（申し込み済みなど）。画面を開き直してください",
+  expired: "有効期限が切れています",
   bad_recipient: "宛先は、まとめの事業所の連絡先のメールから選んでください",
   no_recipient: "宛先にできる連絡先のメールがありません。案件詳細の『連絡先を直す』で入れてください",
 };
@@ -71,10 +72,28 @@ export function groupMailSubject({ count, part = 1, parts = 1, resend = false } 
   return `${resend ? "【再送】" : ""}【NPO法人タダカヨ】お見積書（${count}事業所分）をお送りします${partMark(part, parts)}`;
 }
 
-/** 送れる状態の見積書か（発行中だけ。申し込み済み・期限切れ・旧版は送らない）。送れなければ理由のコード */
-export function sendBlockCode(quote) {
+// 時刻（Timestamp・Date・ミリ秒・{seconds}）をミリ秒に。読めなければ null（quote-group-join-rules.js の tsMs と同じ読み方）
+function tsMs(v) {
+  if (v == null) return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (v instanceof Date) { const t = v.getTime(); return Number.isFinite(t) ? t : null; }
+  if (typeof v.toMillis === "function") { const t = v.toMillis(); return Number.isFinite(t) ? t : null; }
+  if (typeof v.toDate === "function") { const t = v.toDate().getTime(); return Number.isFinite(t) ? t : null; }
+  const sec = v.seconds != null ? v.seconds : v._seconds;
+  return sec != null ? Number(sec) * 1000 : null;
+}
+
+/**
+ * 送れる状態の見積書か（発行中で、有効期限内のものだけ。申し込み済み・期限切れ・旧版は送らない）。送れなければ理由のコード。
+ * 期限切れは status を見ない（どこも status を "expired" に書き換えないため）。validUntil が nowMs 以前なら期限切れ。
+ */
+export function sendBlockCode(quote, nowMs) {
   const q = quote || {};
-  if (q.status === "issued") return "";
+  if (q.status === "issued") {
+    const until = tsMs(q.validUntil);
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    return until != null && until <= now ? "expired" : "";
+  }
   if (q.status === "accepted") return "accepted";
   if (q.status === "expired") return "expired";
   return "not_issued";
@@ -83,14 +102,15 @@ export function sendBlockCode(quote) {
 /**
  * 事業所を「送る」と「送らない（理由つき）」に分ける。送る事業所は groupIndex の順（無ければ最後）。
  * @param {object[]} offices 事業所の材料（quote を持たないものは送らない側）
+ * @param {number} [nowMs] 期限の判定に使う現在時刻（省略は今）
  * @returns {{ send: object[], skipped: {office:object, code:string, reason:string}[] }}
  */
-export function splitSendable(offices) {
+export function splitSendable(offices, nowMs) {
   const send = [], skipped = [];
   const list = (Array.isArray(offices) ? offices : []).filter(Boolean);
   for (const o of list) {
     if (!o.quote) { skipped.push({ office: o, code: "not_issued", reason: SKIP_REASONS.not_issued }); continue; }
-    const code = sendBlockCode(o.quote);
+    const code = sendBlockCode(o.quote, nowMs);
     if (code) skipped.push({ office: o, code, reason: SKIP_REASONS[code] });
     else send.push(o);
   }
@@ -145,9 +165,10 @@ export function matchRecipient(offices, to, norm = (s) => String(s == null ? "" 
  * @param {string[]} p.quoteIds  この通に付ける見積もりのID
  * @param {string} p.to          選んだ宛先
  * @param {(s:string)=>string} [p.norm]
+ * @param {number} [p.nowMs]  期限の判定に使う現在時刻（省略は今）
  * @returns {{ok:true, to:string, offices:object[]} | {ok:false, code:string, reason:string}}
  */
-export function checkSendRequest({ members, quoteIds, to, norm } = {}) {
+export function checkSendRequest({ members, quoteIds, to, norm, nowMs } = {}) {
   const ng = (code) => ({ ok: false, code, reason: REASONS[code] });
   const ids = Array.isArray(quoteIds) ? quoteIds.map((x) => String(x == null ? "" : x)) : [];
   if (!ids.length || ids.some((x) => !x)) return ng("no_quotes");
@@ -158,7 +179,9 @@ export function checkSendRequest({ members, quoteIds, to, norm } = {}) {
   for (const id of ids) {
     const o = ms.find((m) => m.quote && String(m.quote.id) === id);
     if (!o) return ng("not_member"); // 別のまとめ・旧版・まとめから外れた事業所
-    if (sendBlockCode(o.quote)) return ng("not_issued");
+    const block = sendBlockCode(o.quote, nowMs);
+    if (block === "expired") return ng("expired");
+    if (block) return ng("not_issued");
     offices.push(o);
   }
   const matched = matchRecipient(ms, to, norm);

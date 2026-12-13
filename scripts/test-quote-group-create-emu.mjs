@@ -212,11 +212,22 @@ check("reviseQuote: 新しい版（v2）に groupId・groupIndex・groupSize が
 const rqs = await Promise.all(["r1", "r2"].map(async (id) => ({ id: (await quotesOf(id)).at(-1).id, ...(await quotesOf(id)).at(-1) })));
 const ag = Flow.checkAcceptGroup(rqs, rqs.map((x) => x.id));
 check("改版したあとも、まとめの承諾書の判定（checkAcceptGroup）が通る", ag.ok === true && ag.groupId === gR, JSON.stringify(ag));
-// 案件の quoteGroupId だけがあり、前の版に groupId が無い（旧データ）→ 案件の quoteGroupId を正として付ける
+// 案件の quoteGroupId だけがあり、前の版に groupId が無い（古い改版が落とした旧データ）→ まとめに戻さない（2026-12-13 レビュー指摘3）
 await seedCase("r3", { quoteGroupId: "LEGACY" }, {});
 const rv3 = await call("reviseQuote", STAFF, { quoteId: "q-r3", plan: "houmon", btQty: 2, usbQty: 0, btExtra: 0, usbExtra: 0, reason: "調整", sendMail: false });
 const rq3 = (await quotesOf("r3")).at(-1);
-check("reviseQuote: 案件の quoteGroupId が正（前の版に groupId が無くても付ける）。index・size は分からないので付けない", rv3.ok && rq3.groupId === "LEGACY" && rq3.groupIndex === undefined && rq3.groupSize === undefined, JSON.stringify(rq3.groupId));
+check("reviseQuote: 案件にだけ quoteGroupId があり前の版に groupId が無い案件は、新しい版に groupId を足さない（勝手にまとめに戻さない）", rv3.ok && rq3.version === 2 && !("groupId" in rq3) && !("groupIndex" in rq3) && !("groupSize" in rq3), JSON.stringify(rq3));
+check("reviseQuote: その案件の quoteGroupId は消えない（今までどおり）", (await get(cd("r3"))).quoteGroupId === "LEGACY");
+// 同じく staffCreateQuote（1件ずつ作る）も、欠けた案件を戻さない
+await seedCase("r6", { quoteGroupId: "LEGACY2" }, {});
+const r6 = await single("r6", { btQty: 2, plan: "houmon" });
+const rq6 = (await quotesOf("r6")).at(-1);
+check("staffCreateQuote: 前の版に groupId が無い案件は、新しい版に groupId を足さない", r6.ok && rq6.version === 2 && !("groupId" in rq6) && (await get(cd("r6"))).quoteGroupId === "LEGACY2", JSON.stringify(rq6.groupId));
+// 案件の quoteGroupId と前の版の groupId が別のまとめ → 何も写さない
+await seedCase("r7", { quoteGroupId: "CASE-SIDE" }, { groupId: "OTHER-SIDE", groupIndex: 1, groupSize: 3 });
+await call("reviseQuote", STAFF, { quoteId: "q-r7", plan: "houmon", btQty: 2, usbQty: 0, btExtra: 0, usbExtra: 0, reason: "調整", sendMail: false });
+const rq7 = (await quotesOf("r7")).at(-1);
+check("reviseQuote: 案件と前の版のまとめが食い違うときも、何も写さない", rq7.version === 2 && !("groupId" in rq7) && !("groupIndex" in rq7), JSON.stringify(rq7.groupId));
 // まとめに入っていない案件には何も足さない
 await seedCase("r4", {}, {});
 await call("reviseQuote", STAFF, { quoteId: "q-r4", plan: "houmon", btQty: 2, usbQty: 0, btExtra: 0, usbExtra: 0, reason: "調整", sendMail: false });

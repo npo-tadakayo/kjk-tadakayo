@@ -99,6 +99,49 @@ t("checkSendRequest: 正常・10超・重複・まとめの外/旧版・発行�
   assert.equal(R.checkSendRequest({ members, quoteIds: ["q1"], to: "" }).code, "bad_recipient");
 });
 
+t("期限切れ: status が issued のままでも validUntil が今以前なら送らない（画面もサーバーも）", () => {
+  const NOW = Date.parse("2026-12-13T00:00:00Z");
+  const exp = (i, until) => office(i, { quote: { ...office(i).quote, validUntil: { toMillis: () => until } } });
+  assert.equal(R.sendBlockCode({ status: "issued", validUntil: NOW - 1 }, NOW), "expired");
+  assert.equal(R.sendBlockCode({ status: "issued", validUntil: NOW }, NOW), "expired", "ちょうどは切れ");
+  assert.equal(R.sendBlockCode({ status: "issued", validUntil: NOW + 1000 }, NOW), "");
+  assert.equal(R.sendBlockCode({ status: "issued" }, NOW), "", "validUntil が無ければ期限なし扱い");
+  assert.equal(R.sendBlockCode({ status: "issued", validUntil: new Date(NOW - 1) }, NOW), "expired");
+  const { send, skipped } = R.splitSendable([exp(0, NOW - 86400000), exp(1, NOW + 86400000)], NOW);
+  assert.deepEqual(send.map((o) => o.caseId), ["c1"]);
+  assert.deepEqual(skipped.map((s) => [s.office.caseId, s.code]), [["c0", "expired"]]);
+  const members = [exp(0, NOW - 1000), exp(1, NOW + 86400000)];
+  const bad = R.checkSendRequest({ members, quoteIds: ["q0"], to: "office0@example.test", nowMs: NOW });
+  assert.equal(bad.ok, false); assert.equal(bad.code, "expired"); assert.equal(bad.reason, "有効期限が切れています");
+  assert.equal(R.checkSendRequest({ members, quoteIds: ["q1"], to: "office1@example.test", nowMs: NOW }).ok, true);
+  assert.equal(R.checkSendRequest({ members, quoteIds: ["q0", "q1"], to: "office1@example.test", nowMs: NOW }).code, "expired", "1つでも期限切れならその通は送らない");
+  assert.equal(M.buildSendPlan([exp(0, NOW - 1000), exp(1, NOW + 1000)], NOW).count, 1);
+});
+
+t("10MB超の通は自動で半分に分け直す（1事業所になるまで・合計見積書は全通に数える）", () => {
+  const MB = 1_000_000;
+  const sizeOf = (o) => o.size;
+  const ofs = (...sizes) => sizes.map((size, i) => ({ caseId: `c${i}`, size }));
+  // 上限内ならそのまま
+  assert.deepEqual(M.fitParts([ofs(1 * MB, 1 * MB)], sizeOf, 1 * MB, 13.4 * MB).map((p) => p.length), [2]);
+  // 4事業所×4MB＋合計1MB＝17MB → 2＋2（それぞれ9MB）
+  assert.deepEqual(M.fitParts([ofs(4 * MB, 4 * MB, 4 * MB, 4 * MB)], sizeOf, 1 * MB, 13.4 * MB).map((p) => p.length), [2, 2]);
+  // 6事業所×3MB＋合計1MB → 6→3＋3（10MB）で収まる
+  assert.deepEqual(M.fitParts([ofs(3 * MB, 3 * MB, 3 * MB, 3 * MB, 3 * MB, 3 * MB)], sizeOf, 1 * MB, 13.4 * MB).map((p) => p.length), [3, 3]);
+  // 1事業所でも超えるものは、それ以上分けない（サーバーが断る）
+  assert.deepEqual(M.fitParts([ofs(20 * MB, 1 * MB)], sizeOf, 1 * MB, 13.4 * MB).map((p) => p.length), [1, 1]);
+  // 順序を保つ
+  assert.deepEqual(M.fitParts([ofs(5 * MB, 5 * MB, 5 * MB)], sizeOf, 1 * MB, 13.4 * MB).flat().map((o) => o.caseId), ["c0", "c1", "c2"]);
+  // 計画に反映: 件名（1/2）（2/2）・添付名・通の数
+  const list = offices(4).map((o) => ({ ...o, size: 4 * MB }));
+  const plan = M.buildSendPlan(list, undefined, { sizeOf: (o) => o.size, totalLen: 1 * MB });
+  assert.equal(plan.parts.length, 2);
+  assert.deepEqual(plan.parts.map((p) => [p.part, p.parts, p.offices.length]), [[1, 2, 2], [2, 2, 2]]);
+  assert.match(plan.parts[1].subject, /（2\/2）$/);
+  assert.equal(M.MAX_PART_BASE64, 13_400_000);
+  assert.match(rd("functions/index.js"), /totalLen > 13_400_000/, "サーバーの上限は変えていない");
+});
+
 t("functions 側のコピー（.mjs）は正本と同じ答え", () => {
   assert.equal(rd("admin/js/quote-group-send-rules.js"), rd("functions/quote-group-send-rules.mjs"));
   assert.deepEqual(RF.splitParts([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), R.splitParts([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]));

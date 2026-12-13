@@ -79,14 +79,15 @@ t("planCreateAssignment: まとめが無ければ渡した順に 0..n-1・既存
   assert.equal(R.planCreateAssignment([], ["a", "a", "b"]).length, 2, "同じ案件が2回あっても1件");
 });
 
-t("carryGroupFields: まとめに入っていなければ null・案件の quoteGroupId が正・index/size は前の版が同じまとめのときだけ写す", () => {
+t("carryGroupFields: まとめに入っていなければ null・前の版の groupId が案件の quoteGroupId と同じときだけ写す（古い欠けは戻さない）", () => {
   assert.equal(R.carryGroupFields("", null), null);
   assert.equal(R.carryGroupFields("", { id: "x" }), null);
   assert.deepEqual(R.carryGroupFields("G", { groupId: "G", groupIndex: 2, groupSize: 5 }), { groupId: "G", groupIndex: 2, groupSize: 5 });
   assert.deepEqual(R.carryGroupFields("G", { groupId: "G", groupIndex: 0, groupSize: 2 }), { groupId: "G", groupIndex: 0, groupSize: 2 }, "index 0 も写す");
   assert.deepEqual(R.carryGroupFields("", { groupId: "W", groupIndex: 1, groupSize: 3 }), { groupId: "W", groupIndex: 1, groupSize: 3 }, "案件に無ければ前の版の groupId");
-  assert.deepEqual(R.carryGroupFields("CASE", { groupId: "OLD", groupIndex: 1, groupSize: 3 }), { groupId: "CASE" }, "ずれているときは案件が正・別のまとめの index/size は写さない");
-  assert.deepEqual(R.carryGroupFields("CASE", { id: "p" }), { groupId: "CASE" });
+  assert.equal(R.carryGroupFields("CASE", { groupId: "OLD", groupIndex: 1, groupSize: 3 }), null, "案件と前の版が別のまとめなら何も写さない");
+  assert.equal(R.carryGroupFields("CASE", { id: "p" }), null, "案件にだけ quoteGroupId があり前の版に groupId が無い（古い欠け）→ 戻さない");
+  assert.equal(R.carryGroupFields("CASE", null), null, "前の版が無ければ何も写さない");
 });
 
 t("functions 側のコピー（.mjs）が同じ答えを出す", () => {

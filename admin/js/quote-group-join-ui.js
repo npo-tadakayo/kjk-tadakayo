@@ -10,7 +10,7 @@ import { yen } from "./money-format.js";
 import { collection, query, where, getDocs } from "/js/fs.js";
 import { httpsCallable } from "/js/fn.js";
 import { checkJoinCandidates, groupOf, normalizeCorpName, corpOf, pickLatest, MAX_GROUP_SIZE } from "./quote-group-join-rules.js";
-import { GROUP_WARNING } from "./quote-group-create-model.js"; // 警告の文は「まとめて作る」（U9b）と1か所で持つ
+import { GROUP_WARNING, CORP_NAME_HINT } from "./quote-group-create-model.js"; // 警告の文は「まとめて作る」（U9b）と1か所で持つ
 
 export const JOIN_BUTTON_LABEL = "同じ法人の事業所とまとめる";
 export const LEAVE_BUTTON_LABEL = "まとめから外す";
@@ -36,7 +36,7 @@ export function rowsOf(cands, check) {
       caseId: c.caseId, caseNumber: c.caseNumber || "", officeName: c.officeName || "（事業所名なし）",
       estNo: latest ? latest.estNo || "" : "", total: latest && latest.amounts ? latest.amounts.totalIncl : null,
       state: latest ? (STATE_LABEL[latest.status] || latest.status || "") : "見積もりなし",
-      ok: !!r.ok, already: !!r.already, reason: r.reason || "",
+      ok: !!r.ok, already: !!r.already, restamp: !!r.restamp, reason: r.reason || "",
     };
   });
 }
@@ -47,7 +47,7 @@ export function joinModalHtml(model) {
   const list = rows.length ? rows.map((r, i) => {
     const id = `qgjRow${i}`;
     const disabled = !r.ok;
-    const note = r.already ? `<span class="qgj-badge ok">${esc(r.reason)}</span>` : (r.reason ? `<span class="qgj-reason">${esc(r.reason)}</span>` : "");
+    const note = (r.already || r.restamp) ? `<span class="qgj-badge ok">${esc(r.reason)}</span>` : (r.reason ? `<span class="qgj-reason">${esc(r.reason)}</span>` : "");
     return `<li class="qgj-row${disabled ? " off" : ""}">
       <label for="${id}"><input type="checkbox" id="${id}" data-case="${esc(r.caseId)}" ${r.already ? "checked" : ""} ${disabled ? "disabled" : ""}>
         <span class="qgj-main"><b>#${esc(r.caseNumber)}　${esc(r.officeName)}</b>
@@ -62,6 +62,7 @@ export function joinModalHtml(model) {
           ${baseReason ? `<p class="qgj-err" role="alert">${esc(baseReason)}</p>` : ""}
           <p class="qgj-warn" role="note"><i class="ti ti-alert-triangle" aria-hidden="true"></i> ${esc(JOIN_WARNING)}</p>
           <p class="qgj-note">${esc(JOIN_NOMAIL)}</p>
+          <p class="qgj-note">${esc(CORP_NAME_HINT)}</p>
           <p class="qgj-note">まとめに入れる事業所を選んでください（あと${esc(maxNew)}事業所まで・全部で${MAX_GROUP_SIZE}事業所まで）。</p>
           <ul class="qgj-list" id="qgjList">${list}</ul>
           <p class="qgj-err" id="qgjError" role="alert" hidden></p>
@@ -169,6 +170,14 @@ export async function hasSameCorpCases(db, base) {
   try { v = (await sameCorpCases(db, base)).length > 0; } catch (e) { console.warn("group join: same corp load failed", e.message); }
   hasCache.set(key, { at: Date.now(), v });
   return v;
+}
+
+/** いまのまとめに入っている、この案件以外の事業所（見積もりつき）。外せるかの判定（申し込み済みの事業所がないか）に使う。まとめに入っていなければ空 */
+export async function loadGroupMates(db, base) {
+  const g = groupOf(base);
+  if (!g.id) return [];
+  const snap = await getDocs(query(collection(db, "cases"), where("quoteGroupId", "==", g.id)));
+  return Promise.all(snap.docs.filter((d) => d.id !== base.caseId).map(async (d) => entryOf(d.id, d.data(), await quotesOfCase(db, d.id))));
 }
 
 /** 画面に出す材料を集める: 基準の案件・同じ法人の他の案件（見積もりつき）・いまのまとめの他の事業所 */

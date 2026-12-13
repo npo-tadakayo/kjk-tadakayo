@@ -54,7 +54,7 @@ export async function startGroupSend(ctx) {
   if (button.dataset.busy === "1") return; // 二重に押されない
   const offices = officesFromRows(data.rows);
   const rowOf = new Map(data.rows.filter((r) => r && r.quote).map((r) => [r.quote._id || r.quote.id, r]));
-  const plan = buildSendPlan(offices);
+  let plan = buildSendPlan(offices);
   const orig = button.innerHTML;
   const setBusy = (on, label) => {
     button.dataset.busy = on ? "1" : "";
@@ -88,10 +88,12 @@ export async function startGroupSend(ctx) {
     return;
   }
   setBusy(false);
+  // 1通のPDFの合計が10MBを超えるときは、通を自動で分け直す（サーバーの上限は変えない。分けても超える1事業所は、送るときにサーバーが断る）
+  const byQuote = new Map(pdfs.map((p) => [p.quoteId, p.pdfBase64]));
+  plan = buildSendPlan(offices, undefined, { sizeOf: (o) => (byQuote.get(o.quote.id) || "").length, totalLen: totalPdf.length });
   button.dataset.busy = "1"; button.disabled = true; // 確認の画面を出している間も押せない
   const release = () => { button.dataset.busy = ""; button.disabled = false; };
 
-  const byQuote = new Map(pdfs.map((p) => [p.quoteId, p.pdfBase64]));
   const callPart = (part, to, dryRun) => ctx.send({
     groupId: ctx.groupId, to, part: part.part, parts: part.parts, dryRun: !!dryRun,
     pdfs: part.offices.map((o) => ({ quoteId: o.quote.id, ...(dryRun ? {} : { pdfBase64: byQuote.get(o.quote.id) }) })),

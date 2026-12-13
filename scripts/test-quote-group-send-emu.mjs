@@ -264,6 +264,21 @@ await seedGroup("big", 12);
   check("断ったあとの状態は変わらない", (await snapshotState()) === b2);
 }
 
+// ---------- E ----------
+section("E. 有効期限が切れた見積書は送らない（status が issued のままでも validUntil で断る）");
+{
+  await seedGroup("e", 3);
+  await qd("eq1").update({ validUntil: TS.fromMillis(Date.now() - 3600000) }); // status は "issued" のまま・期限だけ過ぎている
+  const b3 = await snapshotState();
+  const bad = await send({ groupId: "e", to: "eoffice0@example.test", part: 1, parts: 1, pdfs: pdfsOf("e", 0, 3), groupPdfBase64: PDF64 });
+  check("期限切れを含む通は断る（failed-precondition・有効期限）", !bad.ok && bad.code === "failed-precondition" && /有効期限が切れています/.test(bad.msg), JSON.stringify(bad));
+  const dry = await send({ groupId: "e", to: "eoffice0@example.test", part: 1, parts: 1, pdfs: [{ quoteId: "eq1" }], dryRun: true });
+  check("下見も同じ理由で断る", !dry.ok && /有効期限が切れています/.test(dry.msg), JSON.stringify(dry));
+  check("断ったあと何も送らず・書いていない", (await snapshotState()) === b3);
+  const ok = await send({ groupId: "e", to: "eoffice0@example.test", part: 1, parts: 1, pdfs: [pdfsOf("e", 0, 1)[0], pdfsOf("e", 2, 3)[0]], groupPdfBase64: PDF64 });
+  check("期限内の事業所だけの通は送れる", ok.ok && ok.r.count === 2, JSON.stringify(ok));
+}
+
 console.log(results.join("\n"));
 console.log(`\n合計: ${pass}/${pass + fail} 合格${fail ? `（${fail} 件不合格）` : ""}`);
 process.exit(fail ? 1 : 0);

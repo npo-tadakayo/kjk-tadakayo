@@ -20,6 +20,27 @@ export function officesFromRows(rows) {
   }));
 }
 
+// サーバー（staffSendQuoteGroupMail）の「1通のPDFの合計」の上限（base64 の文字数。10MB 相当）。サーバー側の値は変えない
+export const MAX_PART_BASE64 = 13_400_000;
+
+/**
+ * 1通に付けるPDFの合計が上限を超える通を、事業所を半分ずつに分けて収める（1事業所になるまで）。
+ * 合計見積書のPDF（totalLen）はどの通にも付くので、どの通でも足して数える。1事業所でも超えるなら、そのまま（サーバーが断る）。
+ * @param {object[][]} chunks 通ごとの事業所
+ * @param {(office:object)=>number} sizeOf 事業所1件の見積書PDF（base64）の文字数
+ * @param {number} totalLen 合計見積書PDF（base64）の文字数
+ * @returns {object[][]}
+ */
+export function fitParts(chunks, sizeOf, totalLen, limit = MAX_PART_BASE64) {
+  const size = (ofs) => ofs.reduce((a, o) => a + (Number(sizeOf(o)) || 0), Number(totalLen) || 0);
+  const split = (ofs) => {
+    if (ofs.length <= 1 || size(ofs) <= limit) return [ofs];
+    const mid = Math.ceil(ofs.length / 2);
+    return [...split(ofs.slice(0, mid)), ...split(ofs.slice(mid))];
+  };
+  return (Array.isArray(chunks) ? chunks : []).flatMap(split);
+}
+
 const gi = (o) => (o.groupIndex == null || !Number.isFinite(Number(o.groupIndex)) ? 9999 : Number(o.groupIndex));
 
 /** 合計見積書PDFの添付名。まとめ全体の先頭の見積番号から作る（サーバーと同じ決め方。どの通でも同じ名前） */
@@ -29,14 +50,16 @@ export function totalPdfName(offices) {
 }
 
 /**
- * 送る計画。送る事業所と送らない事業所（理由つき）に分け、送る事業所を1通10事業所までに分ける。
+ * 送る計画。送る事業所と送らない事業所（理由つき）に分け、送る事業所を1通10事業所までに分ける（nowMs は期限の判定の現在時刻。fit があれば10MB超の通をさらに分ける）。
  * @returns {{ send:object[], skipped:object[], parts:{part:number, parts:number, offices:object[], resend:boolean, subject:string, attachmentNames:string[], total:number}[],
  *   candidates:{email:string, officeNames:string[], isDefault:boolean}[], totalName:string, grandTotal:number, count:number }}
  */
-export function buildSendPlan(offices) {
+export function buildSendPlan(offices, nowMs, fit) {
   const list = (Array.isArray(offices) ? offices : []).filter(Boolean);
-  const { send, skipped } = splitSendable(list);
-  const chunks = splitParts(send);
+  const { send, skipped } = splitSendable(list, nowMs);
+  let chunks = splitParts(send);
+  // PDFを作ったあとは、10MBを超える通を自動で分け直す（fit = { sizeOf, totalLen, limit? }）
+  if (fit && typeof fit.sizeOf === "function") chunks = fitParts(chunks, fit.sizeOf, fit.totalLen, fit.limit);
   const totalName = totalPdfName(list);
   const parts = chunks.map((ofs, i) => {
     const quotes = ofs.map((o) => o.quote);

@@ -3005,6 +3005,8 @@ exports.staffCreateQuote = onCall(
     const office = await readOfficeOf(kase, (ref) => ref.get());
     const estNo = latest?.estNo || await getNextQuoteNumber();
     // まとめ見積もりの一員なら、新しい版もそのまとめに残す（承諾書の判定は見積もりの groupId を見る・2026-12-13 U9b）
+    // 注: ここは案件・見積もりをトランザクション外で読むので、同時に staffJoinQuoteGroup が走ると、入れた直後の印を取りこぼしうる。
+    // 職員の同時操作でしか起きず、起きても「印が欠けている」状態（入れ直せる）になるだけなので、このままにしている（2026-12-13 レビュー7）。
     const group = (await loadQuoteGroupJoin()).carryGroupFields(kase.quoteGroupId, latest);
     const now = admin.firestore.FieldValue.serverTimestamp();
     const sq = composeStaffQuote({ kase, office, siblings, built, note, email, uid: request.auth.uid, estNo, now, group });
@@ -3143,7 +3145,8 @@ exports.staffJoinQuoteGroup = onCall(
       // --- 計画 ---
       const groupId = baseG.id || newToken();
       const byId = new Map([[base.caseId, base], ...mates.map((m) => [m.caseId, m]), ...cands.map((c) => [c.caseId, c])]);
-      const existingRows = [base, ...mates].map((e) => memberPlanRow(R, e)).filter(Boolean);
+      // 印が欠けている事業所（案件だけ quoteGroupId がある）は、選ばれたときだけ入れ直す（選ばれなければ触らない）
+      const existingRows = [base, ...mates.filter((m) => R.isStamped(m, groupId))].map((e) => memberPlanRow(R, e)).filter(Boolean);
       const joinerRows = chk.joinIds.map((id) => memberPlanRow(R, byId.get(id)));
       const plan = R.planGroupAssignment(existingRows, joinerRows);
       const newlyJoined = [...(baseG.id ? [] : [base.caseId]), ...chk.joinIds];
@@ -3191,10 +3194,13 @@ exports.staffLeaveQuoteGroup = onCall(
       if (!self) throw new HttpsError("not-found", "案件が見つかりません");
       const g = R.groupOf(self);
       if (!g.id) throw new HttpsError("failed-precondition", "この案件はまとめに入っていません");
-      const st = R.canLeaveState(self);
-      if (!st.ok) throw new HttpsError("failed-precondition", st.reason);
       const mates = await loadGroupMembers(tx, R, g.id, caseId);
-      const rows = [self, ...mates].map((e) => memberPlanRow(R, e)).filter(Boolean);
+      // 自分が申し込み済み、またはまとめのどこかに申し込み済みの事業所がある間は外せない（承諾書にまとめのIDが残っているため）
+      const st = R.canLeaveState(self, mates);
+      if (!st.ok) throw new HttpsError("failed-precondition", st.reason);
+      // 印が欠けている事業所（案件だけ quoteGroupId がある）は、まとめの人数に数えない
+      const stamped = mates.filter((m) => R.isStamped(m, g.id));
+      const rows = [self, ...stamped].map((e) => memberPlanRow(R, e)).filter(Boolean);
       const plan = R.planLeave(rows, caseId);
       if (!plan.ok) throw new HttpsError("failed-precondition", plan.message);
       const del = admin.firestore.FieldValue.delete();
@@ -3224,6 +3230,8 @@ exports.staffLeaveQuoteGroup = onCall(
             attachmentUrls: [],
           });
         }
+        // 印が欠けていた事業所も、案件の quoteGroupId を消す（なくなったまとめを指したままにしない）
+        for (const m of mates) if (!stamped.includes(m) && m.quoteGroupId === g.id) tx.update(db.collection("cases").doc(m.caseId), { quoteGroupId: del });
       } else {
         for (const r of plan.remaining) tx.update(db.collection("quotes").doc(r.quoteId), { groupIndex: r.groupIndex, groupSize: r.groupSize });
       }
@@ -3295,7 +3303,8 @@ exports.staffCreateQuoteGroup = onCall(
       // --- 計画（まとめのID・並び・見積番号）---
       const groupId = baseG.id || newToken();
       const rowOf = (e) => { const l = R.pickLatest(e); return l ? { caseId: e.caseId, quoteId: l.id, groupIndex: l.groupIndex } : null; };
-      const existing = baseG.id ? [base, ...mates].map(rowOf).filter(Boolean) : [];
+      // 印が欠けている事業所は「いまの並び」に入れず、今回選ばれたときだけ新しい版でまとめに入れ直す
+      const existing = baseG.id ? [base, ...mates].filter((e) => R.isStamped(e, baseG.id)).map(rowOf).filter(Boolean) : [];
       const plan = R.planCreateAssignment(existing, ids);
       const planOf = new Map(plan.map((p) => [p.caseId, p]));
       let counter = counterSnap.exists ? Number(counterSnap.data().value) || 0 : 0;
@@ -3329,6 +3338,7 @@ exports.staffCreateQuoteGroup = onCall(
         if (ids.includes(m.caseId)) continue;
         const l = R.pickLatest(m), p = planOf.get(m.caseId);
         if (!l || !p) continue;
+        if (l.groupId !== groupId || l.status === "accepted") continue; // 印が欠けている事業所・申し込み済みの版には書かない
         tx.update(db.collection("quotes").doc(l.id), { groupId, groupIndex: p.groupIndex, groupSize: p.groupSize });
         if (m.quoteGroupId !== groupId) tx.update(db.collection("cases").doc(m.caseId), { quoteGroupId: groupId });
       }

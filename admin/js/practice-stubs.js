@@ -17,7 +17,7 @@ import { deliveryModeOf, canPickup, shipStatusOf, senderForLabel, warehouseActio
 import { stepOf, finalConfirmOn, requestMissing, requestMissingText, validateAccept, acceptPatchOf, canAccept, canComplete,
   completeBlockedText, sortByDesired, PACK_TYPES, packTypeOf, readerQty, ACCEPT_DECISIONS, isNewFlow } from "/js/ship-steps-rules.js";
 import { validatePatch, resolveKeep, buildAliases, checkMerge, pickRestorable, canRestoreTo, shipmentSyncPlan, shipmentSyncActivity, shipmentSyncActivityId } from "/js/office-merge.js";
-import { groupOf as joinGroupOf, pickLatest as joinPickLatest, checkJoinCandidates, planGroupAssignment, planLeave, canLeaveState, MAX_GROUP_SIZE as JOIN_MAX, TOO_MANY as JOIN_TOO_MANY, checkCreateCandidates, groupSizeAfterCreate, planCreateAssignment, carryGroupFields } from "/js/quote-group-join-rules.js"; // まとめ見積もりに入れる・外す（2026-12-13 U9a・本物は functions/index.js の staffJoinQuoteGroup / staffLeaveQuoteGroup）
+import { groupOf as joinGroupOf, pickLatest as joinPickLatest, checkJoinCandidates, planGroupAssignment, planLeave, canLeaveState, MAX_GROUP_SIZE as JOIN_MAX, TOO_MANY as JOIN_TOO_MANY, checkCreateCandidates, groupSizeAfterCreate, planCreateAssignment, carryGroupFields, isStamped as joinIsStamped } from "/js/quote-group-join-rules.js"; // まとめ見積もりに入れる・外す（2026-12-13 U9a・本物は functions/index.js の staffJoinQuoteGroup / staffLeaveQuoteGroup）
 import { checkSendRequest as sendCheckRequest, groupMailSubject as sendGroupSubject, isResendMail as sendIsResend } from "/js/quote-group-send-rules.js"; // まとめて事業所へ送付の判定（2026-12-13 U9c・本物は functions/index.js の staffSendQuoteGroupMail）
 import { TRAINER_PRACTICE_STUBS } from "/js/practice-stubs-trainer.js"; // トレーナー認定の代役（2026-11-12・別ファイル）
 // 承諾書のサイン＝発注（2026-11-12）。判定は本番（functions/accept-rules.js）の写し、条文は現行の版（functions/consent-document.js と同じ）
@@ -874,7 +874,7 @@ export const PRACTICE_STUBS = {
     const groupId = baseG.id || newToken();
     const byId = new Map([[base.caseId, base], ...mates.map((m) => [m.caseId, m]), ...cands.map((c) => [c.caseId, c])]);
     const row = (e) => { const l = joinPickLatest(e); return l ? { caseId: e.caseId, quoteId: l._id, groupIndex: l.groupIndex } : null; };
-    const plan = planGroupAssignment([base, ...mates].map(row).filter(Boolean), chk.joinIds.map((id) => row(byId.get(id))));
+    const plan = planGroupAssignment([base, ...mates.filter((m) => joinIsStamped(m, groupId))].map(row).filter(Boolean), chk.joinIds.map((id) => row(byId.get(id))));
     const newlyJoined = [...(baseG.id ? [] : [base.caseId]), ...chk.joinIds];
     const names = plan.map((p) => ({ caseId: p.caseId, name: byId.get(p.caseId).officeName || `案件${byId.get(p.caseId).caseNumber || ""}` }));
     const u = me();
@@ -933,7 +933,7 @@ export const PRACTICE_STUBS = {
     }
     const groupId = baseG.id || newToken();
     const row = (en) => { const l = joinPickLatest(en); return l ? { caseId: en.caseId, quoteId: l._id || l.id, groupIndex: l.groupIndex } : null; };
-    const plan = planCreateAssignment(baseG.id ? [base, ...mates].map(row).filter(Boolean) : [], ids);
+    const plan = planCreateAssignment(baseG.id ? [base, ...mates].filter((en) => joinIsStamped(en, baseG.id)).map(row).filter(Boolean) : [], ids);
     const planOf = new Map(plan.map((p) => [p.caseId, p]));
     const u = me();
     const now = serverTimestamp();
@@ -977,6 +977,7 @@ export const PRACTICE_STUBS = {
       if (ids.includes(m.caseId)) continue;
       const l = joinPickLatest(m), p = planOf.get(m.caseId);
       if (!l || !p) continue;
+      if (l.groupId !== groupId || l.status === "accepted") continue; // 印が欠けている事業所・申し込み済みの版には書かない
       b.update(doc(db(), "quotes", l._id || l.id), { groupId, groupIndex: p.groupIndex, groupSize: p.groupSize });
       if (m.quoteGroupId !== groupId) b.update(doc(db(), "cases", m.caseId), { quoteGroupId: groupId });
     }
@@ -1027,11 +1028,11 @@ export const PRACTICE_STUBS = {
     if (!self) throw fail("案件が見つかりません");
     const g = joinGroupOf(self);
     if (!g.id) throw fail("この案件はまとめに入っていません");
-    const st = canLeaveState(self);
-    if (!st.ok) throw fail(st.reason);
     const mates = await practiceJoinMembers(g.id, caseId);
+    const st = canLeaveState(self, mates);
+    if (!st.ok) throw fail(st.reason);
     const row = (e) => { const l = joinPickLatest(e); return l ? { caseId: e.caseId, quoteId: l._id, groupIndex: l.groupIndex } : null; };
-    const plan = planLeave([self, ...mates].map(row).filter(Boolean), caseId);
+    const plan = planLeave([self, ...mates.filter((m) => joinIsStamped(m, g.id))].map(row).filter(Boolean), caseId);
     if (!plan.ok) throw fail(plan.message);
     const byId = new Map([[self.caseId, self], ...mates.map((m) => [m.caseId, m])]);
     const u = me();
@@ -1055,6 +1056,7 @@ export const PRACTICE_STUBS = {
           body: `「${nameOf(self)}」が外れて1事業所だけになったため、まとめ見積もりをなくしました。見積もりの版・金額は変わりません。`, attachmentUrls: [],
         });
       }
+      for (const m of mates) if (!joinIsStamped(m, g.id) && m.quoteGroupId === g.id) b.update(doc(db(), "cases", m.caseId), { quoteGroupId: deleteField() }); // 印が欠けていた事業所の案件側も消す
     } else {
       for (const r of plan.remaining) b.update(doc(db(), "quotes", r.quoteId), { groupIndex: r.groupIndex, groupSize: r.groupSize });
     }
