@@ -17,6 +17,8 @@ import { EDITABLE_FIELDS, validatePatch, resolveKeep, dupCandidates, dupGroupCou
 import { serviceTypeBadge } from "/js/service-types.js";
 import { officeFormFromExisting } from "/js/case-copy.js";
 import { createOffice } from "/js/office-create.js";
+import { matchesSearch } from "/js/search-rules.js"; // 文字のゆれを吸収する検索（2026-12-13 2-5b・S5）
+import { attachSelectFilterById } from "/js/select-filter.js"; // 打って絞れる入力欄（2-5b・S7）
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -133,7 +135,7 @@ function render() {
   fillAssigneeSelect($("assigneeFilter"), cases, myEmail);
   const asg = $("assigneeFilter").value;
   const cmp = SORTS[$("sortSelect").value] || SORTS.updatedDesc;
-  const q = $("searchInput").value.trim().toLowerCase(), pf = sel.value;
+  const q = $("searchInput").value.trim(), pf = sel.value;
   // 重複の候補は、統合済みを除いた事業所どうしで数える
   const live = offices.filter((o) => !o.mergedInto);
   dupMap = {};
@@ -147,7 +149,7 @@ function render() {
     if (dupOnly && !(g.office && dupMap[g.office._id])) return false;
     if (pf && (pf === "__none__" ? g.pref : g.pref !== pf)) return false;
     if (!matchAnyAssignee(g.cases.map((c) => c.assignedUserId), asg, myEmail)) return false;
-    return !q || [g.officeName, g.corpName, g.address, g.office && g.office.officeCode].some((v) => String(v || "").toLowerCase().includes(q));
+    return !q || matchesSearch([g.officeName, g.corpName, g.address, g.office && g.office.officeCode, g.office && g.office.phone], q);
   }).sort((a, b) => cmp(a, b) || byName(a, b));
 
   $("countLabel").textContent = `${rows.length}事業所`;
@@ -318,8 +320,8 @@ function renderMerge() {
       <div id="mgResults" style="margin-top:8px;max-height:240px;overflow-y:auto"></div>`;
     foot.innerHTML = `<button class="btn btn-secondary" type="button" data-mg="cancel">キャンセル</button>`;
     const draw = () => {
-      const q = $("mgSearch").value.trim().toLowerCase();
-      const list = !q ? [] : live.filter((o) => [o.officeName, o.corpName, o.address].some((v) => String(v || "").toLowerCase().includes(q))).slice(0, 30);
+      const q = $("mgSearch").value.trim();
+      const list = !q ? [] : live.filter((o) => matchesSearch([o.officeName, o.corpName, o.address, o.officeCode], q)).slice(0, 30); // 2-5b・S5
       $("mgResults").innerHTML = q ? (list.length ? list.map((o) => `<div style="display:flex;gap:12px;align-items:center;justify-content:space-between;padding:6px 4px;border-bottom:1px solid var(--color-line)"><div>${officeLine(o)}</div><button type="button" class="btn btn-secondary" data-pick="${esc(o._id)}">この事業所を選ぶ</button></div>`).join("") : '<p style="font-size:13px;color:var(--color-ink-muted)">見つかりません</p>') : "";
     };
     $("mgSearch").addEventListener("input", draw);
@@ -401,6 +403,7 @@ onAuthStateChanged(auth, async (user) => {
   $("logoutBtn").addEventListener("click", () => signOut(auth).then(() => location.href = "/index.html"));
   $("gate").style.display = "none"; $("main").style.display = "block";
   $("searchInput").addEventListener("input", render);
+  attachSelectFilterById("assigneeFilter"); // 選択肢が10件以上のとき打って絞れる（2-5b・S7）
   $("prefFilter").addEventListener("change", render);
   myEmail = user.email;
   canEdit = !isViewer(role);

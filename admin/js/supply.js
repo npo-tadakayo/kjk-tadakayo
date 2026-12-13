@@ -25,6 +25,7 @@ import { billsOffice, autoShipFee, returnToShipFee, needsOfficeFeeConfirm, OFFIC
 import { connectionLabel, itemConnection, itemLine, findProduct } from "/js/product-label.js";
 import { PREFECTURES } from "/js/area.js";
 import { sortByName, defaultOrderer, ordererChoices } from "/js/sort-rules.js"; // 並び順の決まり（2026-12-13 2-5a・S2・S3）
+import { attachSelectFilterById } from "/js/select-filter.js"; // 打って絞れる入力欄（2026-12-13 2-5b・S7）
 import { matchAssignee, fillAssigneeSelect, bindPrefSelect } from "/js/assignee-filter.js";
 // 出荷の状態・ボタン・在庫の扱いの判定は ship-flow.js が正本（2026-10-21 出荷の二段階化）
 import { SHIP_STATUS_LABEL, SHIP_STATUS_BADGE, shipStatusOf, usesWarehouse, stockDeducted, isLocked,
@@ -4590,6 +4591,8 @@ onAuthStateChanged(auth, async (user)=>{
   viewerMode = applyViewerMode(myRole);
   isAdminUser = isAdmin(myRole);
   myName = myRole.name || "";
+  // 認定パートナーの選択欄に、打って絞れる入力欄（10件以上のときだけ出る・2026-12-13 2-5b・S7）
+  ["orderPartnerSelect","shipPartner","stcPartner"].forEach(id=>attachSelectFilterById(id));
   if(viewerMode) lockViewerButtons();
   currentUser=user;
   document.getElementById("userEmail").textContent=user.displayName||user.email;

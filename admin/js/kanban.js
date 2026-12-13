@@ -21,6 +21,9 @@ import { orderConsentNoticeOf } from "/js/record-gaps.js"; // 承諾書の取り
 import { orderByConsentOn, statusChangeGuard, blockedStatusOptions, manualStatusNote } from "/js/order-consent.js";
 import { matchAssignee, fillAssigneeSelect, bindPrefSelect, toMs } from "/js/assignee-filter.js";
 // 完了(13)にするときの警告（案件詳細と同じ判定。設計 §6 W）
+import { matchesSearch, caseSearchFields } from "/js/search-rules.js"; // 文字のゆれを吸収する検索（2026-12-13 2-5b・S5・S6）
+import { attachSelectFilterById } from "/js/select-filter.js"; // 打って絞れる入力欄（2-5b・S7）
+import { areaOf } from "/js/area.js"; // 市町村で探すため（住所からの推測も案件一覧と同じ・2-5b レビュー中4）
 import { completionWarnings } from "/js/case-complete-check.js";
 import { isCompleting, completionConfirmText, completionActivityNote,
   isFinishingSupport, invoicePending, invoicePromptText, invoicePromptUrl, invoicePromptNote } from "/js/screen-rules.js";
@@ -90,6 +93,7 @@ function updateDeadlineBanner() {
 }
 
 let allCases = [];
+let officesById = {}; // 検索で事業所番号・電話・市町村を見るため（2026-12-13 2-5b・S6）
 let currentUser = null;
 let isAdminUser = false; // 承諾書のサイン＝発注の例外（理由を書けば受注前の案件を進められる）は管理者だけ
 const orderOn = () => orderByConsentOn(appSettings);
@@ -124,13 +128,11 @@ function renderAlerts() {
 }
 
 function filteredCases() {
-  const search = document.getElementById("searchInput").value.toLowerCase();
+  const search = document.getElementById("searchInput").value.trim();
   const sourceFilter = document.getElementById("sourceFilter").value;
   return assigneeCases().filter((c) => {
-    const ms = !search || (c.officeName || "").toLowerCase().includes(search)
-      || (c.corpName || "").toLowerCase().includes(search)
-      || (c.contactName || "").toLowerCase().includes(search)
-      || (c.serviceType || "").toLowerCase().includes(search);
+    // 案件一覧と同じ対象・同じ決まりで探す（2026-12-13 2-5b・S5・S6）
+    const ms = !search || matchesSearch(caseSearchFields({ ...c, _area: areaOf(c, officesById) }, officesById[c.officeId]), search);
     const mo = !sourceFilter || c.source === sourceFilter;
     return ms && mo;
   });
@@ -337,6 +339,7 @@ onAuthStateChanged(auth, async (user) => {
   document.getElementById("logoutBtn").addEventListener("click",
     () => signOut(auth).then(() => location.href = "/index.html"));
   document.getElementById("searchInput").addEventListener("input", renderBoard);
+  attachSelectFilterById("assigneeFilter"); // 選択肢が10件以上のとき打って絞れる（2-5b・S7）
   document.getElementById("sourceFilter").addEventListener("change", renderBoard);
   bindPrefSelect(document.getElementById("assigneeFilter"), "kanban.assignee", () => { renderAlerts(); renderBoard(); });
   bindPrefSelect(document.getElementById("sortSelect"), "kanban.sort", renderBoard);
@@ -346,6 +349,11 @@ onAuthStateChanged(auth, async (user) => {
     if (ss.exists()) { appSettings = ss.data(); deadline = resolveDeadline(appSettings); updateDeadlineBanner(); }
   } catch (_) {}
 
+  // 事業所（検索の対象を足すためだけ・読めなくても案件は出す）
+  onSnapshot(collection(db, "offices"), (snap) => {
+    officesById = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
+    if (document.getElementById("searchInput").value.trim()) renderBoard();
+  }, (e) => showLoadFailed("事業所（検索の事業所番号・電話・市町村）", e)); // 決まり W1: 読めなければ知らせる・案件は出したまま
   const q = query(collection(db, "cases"), orderBy("receivedAt", "desc"));
   onSnapshot(q, (snap) => {
     casesLoadedOnce = true; casesLoadFailed = false;

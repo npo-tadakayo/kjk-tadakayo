@@ -22,6 +22,8 @@ import { serviceTypeBadge, serviceTypeOptionsHtml, planHintText, isServiceType }
 // 進み具合の帯（2026-11-12・CRM改善2 §3.5）。一覧は案件の文書の値だけで出す（出荷・対応記録は読まない）
 import { caseProgress, stageSince, stageDays, staleLevel, resolveStaleConfig, staleFilterMatch,
   progressDotsHtml, progressAriaLabel, statusChangePatch } from "/js/case-progress.js";
+import { matchesSearch, caseSearchFields } from "/js/search-rules.js"; // 文字のゆれを吸収する検索（2026-12-13 2-5b・S5・S6）
+import { attachSelectFilterById } from "/js/select-filter.js"; // 打って絞れる入力欄（2-5b・S7）
 import { sortPrefsNorth, sortCitiesByPref } from "/js/sort-rules.js"; // 並び順の決まり（2026-12-13 2-5a）
 import { orderByConsentOn } from "/js/order-consent.js"; // 「発注（承諾書）」の名前（スイッチがオンのとき）
 
@@ -171,7 +173,7 @@ function updateSortIndicators() {
 
 function currentFilters() {
   return {
-    search: document.getElementById("searchInput").value.toLowerCase(),
+    search: document.getElementById("searchInput").value.trim(),
     statusFilter: document.getElementById("statusFilter").value,
     sourceFilter: document.getElementById("sourceFilter").value,
     quoteFilter: document.getElementById("quoteFilter")?.value || "",
@@ -212,11 +214,8 @@ function matchFilters(c, { search, statusFilter, sourceFilter, quoteFilter, inte
                           regionFilter, prefFilter, cityFilter, assigneeFilter }) {
   // 対象外（テスト/重複/スパム/採用しない）は既定で非表示。チェック時のみ表示。
   if (c.archived && !showArchived) return false;
-  const matchSearch = !search ||
-    (c.officeName || "").toLowerCase().includes(search) ||
-    (c.corpName || "").toLowerCase().includes(search) ||
-    (c.contactName || "").toLowerCase().includes(search) ||
-    (c.serviceType || "").toLowerCase().includes(search);
+  // 事業所名・法人名・担当者名・種別・案件番号・電話・事業所番号・市町村で、文字のゆれを吸収して探す（2-5b・S5・S6）
+  const matchSearch = !search || matchesSearch(caseSearchFields(c, officesById[c.officeId]), search);
   const matchStatus = !statusFilter || String(c.status) === statusFilter;
   const matchSource = !sourceFilter || c.source === sourceFilter;
   // 紹介元（referralSource）。SOURCE_LABELS の流入元とは別物。
@@ -622,6 +621,8 @@ onAuthStateChanged(auth, async (user) => {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
   document.getElementById("searchInput").addEventListener("input", renderCases);
+  attachSelectFilterById("assigneeFilter"); // 選択肢が10件以上のとき打って絞れる（2-5b・S7）
+  attachSelectFilterById("cityFilter");
   document.getElementById("firstContactToggle")?.addEventListener("click", () => {
     firstContactOnly = !firstContactOnly; renderCases();
   });
