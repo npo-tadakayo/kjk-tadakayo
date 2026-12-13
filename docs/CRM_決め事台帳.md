@@ -102,6 +102,7 @@
 | D-ORDER-09 | 伴走支援実施済にするとき: 受注前（新規受信1・確認中2・状態なし）は聞かない。受注確定3・担当者決定5・事前準備中6・伴走支援待ち7のときだけ「伴走支援実施済にしますか」と確認する（受注日 `orderedAt` を付けずに進むのを防ぐ） | 2026-11-10 | H:478／E §C3(460) | 未確認：admin/js（case-detail） | ○ |
 | D-ORDER-10 | 申込・見積の公開ページ: LP フォームの「ご希望」は必須ラジオ（consult／quote／order）。「正式に申込みたい」は見積もりツールへ誘導し、発行後すぐ申込モーダル | 2026-09-14 | H:772-776 | 守れている：index.html／functions `webhookLpInquiry` | ○ |
 | D-ORDER-11 | 見積書メールの送信数の上限: 同じ宛先30通／全体150通（`_rateLimit`・管理者だけ読み誰も書けない）。見積書メールの宛先は「見積もりに保存したアドレス」（案件のアドレスに固定しない） | 2026-11-18〜19 | H:127,137／E §C18,§C19 | 守れている：functions `sendQuotePdf` | ○ |
+| D-ORDER-12 | 書類の人名は設定（`appConfig/settings`）から読む: 発注書の代表者・発注者・印（`poIssuerRep`・`poOrderers`・`poSealText`）／見積書の担当（担当営業が未割当のとき・`quoteDefaultStaff`）／認定パートナー向け説明資料の連絡先（`partnerContactName`・`partnerContactEmail`・`partnerContactPhone`）。設定が空なら書類を作らず、作れない旨を知らせる（直書きの人名を代わりに出さない） | 2026-12-13 | 2-6c・次田さん「推奨どおり」 | 守れている（2-6c）：admin/js/doc-people.js。設定画面で変えられる。公開の見積もりページは担当の行を置かず「TEL: 050-8894-9502（介護情報基盤伴走支援サポートデスク）」 | ○（見張り doc-people-from-settings） |
 
 ## 5. 出荷・倉庫
 
@@ -170,6 +171,7 @@
 | D-UX-07 | 練習モード: 全画面・外部送信は「送ったことにする」。職員は切替・新人は練習生で固定。ログアウト・毎晩3時・管理者ボタンでリセット。練習場は全員で共有（1人1つにしない）。案C＝別DB `practice` | 2026-10-20 | H:646,654／docs/テストモード設計_20261020.md | 守れている：firestore.practice.rules／admin/js/practice-stubs*.js／scripts/test-practice-mode.mjs | ○ |
 | D-UX-08 | CRM画面を画像にするときはログイン済み Chrome で html2canvas → Storage `reports/` → `gcloud storage cp` → 即削除。モーダルは切り出しでモーダル本体のみ。一覧のサンプルは DOM のテキストを置換して漏れ0を確認 | 2026-09-06 | H:1084（ハマりポイント）／M crm-screenshot-via-storage | 未確認 | × |
 | D-UX-09 | 時刻はすべて JST（日本標準時）で表示する。UTC のときは +9時間して表示 | （全社ルール・日付不明） | 全社ルール ~/.claude/rules/01-user-persona.md | 未確認（`accounting-rules.js:6` は JST で日付を比べる。全画面は未確認） | △ |
+| D-UX-10 | HTML のエスケープは `admin/js/html-escape.js` の `esc` 1つ。`& < > " '` の5文字を置き換え、null と undefined だけ空にする（0 は「0」）。画面側に自前の置き換えを作らない。例外は公開の承諾書ページ（js/order-consent-page.js）だけで、自前の写しを残し `'` を足してある（既知の穴1件・12/13 決定） | 2026-12-13 | 2-7・次田さん「推奨どおり」 | 守れている（2-7）：admin/js/html-escape.js／見張り escape-fn-count（正本を除く自前の置き換えの数） | ○（見張り escape-fn-count） |
 
 ## 10. 運用（デプロイ・レビュー・通知・その他）
 
