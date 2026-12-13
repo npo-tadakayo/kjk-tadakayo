@@ -14,6 +14,7 @@ import {
   referralOptions, referralLabel, INQUIRY_INTENT_LABELS,
   LOST_REASONS, lostReasonLabel,
 } from "/js/constants.js";
+import { matchWork, workInfo } from "/js/work-filters.js";
 import { matchAssignee, fillAssigneeSelect, bindPrefSelect, savePref, loadPref } from "/js/assignee-filter.js";
 import { areaOf, REGIONS } from "/js/area.js";
 import { visitFull, FORMAT_LABELS } from "/js/schedule-core.js";
@@ -131,6 +132,26 @@ const urlParams = new URLSearchParams(location.search);
 const urlAssignedNone = urlParams.get("assigned") === "none";
 function matchAssignedNone(c) {
   return !urlAssignedNone || (ENGAGED_STATUSES.includes(Number(c.status)) && !c.assignedUserId);
+}
+
+// ?work=（メニューの業務の区分・work-filters.js）。解除ボタンで URL から外して描き直す（2026-12-13 U1）
+let workKey = workInfo(urlParams.get("work")) ? urlParams.get("work") : "";
+function updateWorkBanner() {
+  const bn = document.getElementById("workBanner");
+  if (!bn) return;
+  const w = workInfo(workKey);
+  bn.style.display = w ? "" : "none";
+  if (w) document.getElementById("workText").textContent = `絞り込み中: ${w.label}（${w.desc}）`;
+}
+function clearWork() {
+  workKey = "";
+  const u = new URL(location.href);
+  u.searchParams.delete("work");
+  history.replaceState(null, "", u.pathname + u.search + u.hash);
+  updateWorkBanner();
+  // メニューの強調も「案件一覧（すべて）」へ戻す
+  if (window.renderCrmNav) window.renderCrmNav();
+  renderCases();
 }
 
 // 事業所（offices）の辞書。案件には住所が無く officeId しか持たないため、
@@ -307,7 +328,7 @@ function renderCases() {
   const now = new Date();
   // 件数は他の絞り込み条件に関わらず、全案件のうちの超過数（見落とし防止）
   updateFirstContactBanner(allCases.filter((c) => firstContactOver(c, now) > 0).length);
-  const filtered = sortCases(allCases.filter((c) => matchFilters(c, f) && matchAssignedNone(c)
+  const filtered = sortCases(allCases.filter((c) => matchFilters(c, f) && matchAssignedNone(c) && matchWork(c, workKey)
     && (!firstContactOnly || firstContactOver(c, now) > 0)
     && (!f.staleFilter || (!c.archived && staleFilterMatch(progressOf(c, now).level, f.staleFilter)))));
 
@@ -322,7 +343,7 @@ function renderCases() {
     tbody.innerHTML = ""; // 前回の行を残すと、絞り込みで0件のとき古い行がDOMに居座る
     // B1: 「条件に合致しない」と「そもそも0件」を区別
     const hasFilter = !!(f.search || f.statusFilter || f.sourceFilter || f.quoteFilter || f.intentFilter || f.referralFilter || f.lostFilter
-      || f.regionFilter || f.prefFilter || f.cityFilter || urlAssignedNone || firstContactOnly || f.staleFilter);
+      || f.regionFilter || f.prefFilter || f.cityFilter || urlAssignedNone || !!workKey || firstContactOnly || f.staleFilter);
     const msg = empty.querySelector("p");
     if (msg) msg.textContent = hasFilter
       ? "条件に合う案件がありません（検索・絞り込みを変えてみてください）"
@@ -675,7 +696,9 @@ onAuthStateChanged(auth, async (user) => {
   bindPrefSelect(assigneeSel, "cases.assignee", renderCases);
   // ホームを「自分の分」で見ていたときは ?assignee=me が付いてくる
   const urlAssignee = urlParams.get("assignee") === "me" ? "__me" : "";
-  if (urlAssignee || urlParams.get("assignee") === "all" || urlAssignedNone || urlStatus) { assigneeSel.value = urlAssignee; assigneeSel.dataset.pref = urlAssignee; }
+  if (urlAssignee || urlParams.get("assignee") === "all" || urlAssignedNone || urlStatus || workKey) { assigneeSel.value = urlAssignee; assigneeSel.dataset.pref = urlAssignee; }
+  document.getElementById("workClear")?.addEventListener("click", clearWork);
+  updateWorkBanner();
   updateSortIndicators();
   updateDeadlineBanner();
   populateReferralFilter();

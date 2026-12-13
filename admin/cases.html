@@ -63,6 +63,13 @@
         <button class="btn btn-ghost" id="firstContactToggle" type="button" aria-pressed="false" style="white-space:nowrap">超過のみ表示</button>
       </div>
 
+      <!-- メニューの業務の区分（?work=）で絞り込み中の表示。[解除] で ?work= を外す（2026-12-13 U1） -->
+      <div id="workBanner" class="deadline-banner" style="display:none" role="status" data-viewer-ok>
+        <i class="ti ti-filter" aria-hidden="true"></i>
+        <span id="workText" style="flex:1"></span>
+        <button class="btn btn-ghost" id="workClear" type="button" style="white-space:nowrap">解除</button>
+      </div>
+
       <!-- フィルタ（読むための欄。閲覧のみでも使える＝data-viewer-ok・role.js） -->
       <div class="filter-bar" data-viewer-ok>
         <input type="search" id="searchInput" placeholder="事業所名・担当者名で検索..." style="flex:1; min-width:200px;">

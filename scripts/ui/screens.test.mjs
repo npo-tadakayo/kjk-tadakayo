@@ -310,6 +310,39 @@ async function runRole(browser, roleKey) {
   } else if (role !== "trainee") {
     await check(role, "案件一覧", "見回り: 閲覧のみの止めは1つも付いていない", () => sweepNotLocked(page));
   }
+  // メニューの業務の区分（?work=・2026-12-13 U1）。種の案件は A=状態3（見積・発注）・B=状態7（訪問・伴走支援）。ともに担当あり
+  if (role !== "trainee") {
+    const rowsNow = () => page.locator("#casesBody tr[data-href]").count();
+    await check(role, "案件一覧", "メニュー「伴走支援の案件」(?work=visit)で、状態5〜8の案件だけ・帯と強調が出る・解除で戻る", async () => {
+      await page.goto(`${BASE}/cases.html?emu=1&work=visit`);
+      await waitText(page, "#casesBody", [OFFICES.B.officeName]);
+      assert(!(await textOf(page, "#casesBody")).includes(OFFICES.A.officeName), "区分に入らない案件が出ている");
+      assert(await rowsNow() === 1, `行が ${await rowsNow()} 件`);
+      await waitText(page, "#workBanner", ["絞り込み中: 訪問・伴走支援（状態5〜8）"]);
+      const active = await page.locator("#nav .nav-item.active").allInnerTexts();
+      assert(active.length === 1 && active[0].trim() === "伴走支援の案件", `強調: ${active.join("|")}`);
+      await page.click("#workClear");
+      await waitText(page, "#casesBody", [OFFICES.A.officeName, OFFICES.B.officeName]);
+      assert(!(await page.locator("#workBanner").isVisible()), "帯が残っている");
+      assert(!page.url().includes("work="), "URL に work= が残っている");
+      const after = await page.locator("#nav .nav-item.active").allInnerTexts();
+      assert(after.length === 1 && after[0].trim() === "案件一覧（すべて）", `解除後の強調: ${after.join("|")}`);
+    });
+    await check(role, "案件一覧", "?work=intake: 担当ありの状態3・7は入らず0件・メニュー「新しい問い合わせ・担当待ち」が強調される", async () => {
+      await page.goto(`${BASE}/cases.html?emu=1&work=intake`);
+      await waitText(page, "#workBanner", ["絞り込み中: 受付・担当（状態1・2 と担当未決）"]);
+      await page.waitForFunction(() => document.getElementById("emptyEl")?.style.display === "block", null, { timeout: WAIT });
+      const active = await page.locator("#nav .nav-item.active").allInnerTexts();
+      assert(active.length === 1 && active[0].trim() === "新しい問い合わせ・担当待ち", `強調: ${active.join("|")}`);
+    });
+    await check(role, "案件一覧", "メニューの見出しが業務の順の8つ（管理者以外は経理報告なし）", async () => {
+      await page.goto(`${BASE}/cases.html?emu=1`);
+      await page.locator("#nav .nav-section").first().waitFor({ timeout: WAIT });
+      const secs = (await page.locator("#nav .nav-section").allInnerTexts()).map((x) => x.trim());
+      assert(secs.join("/") === "今日やること/受付・担当/見積・発注/訪問・伴走支援/出荷・請求・入金/申請・完了/調べる/管理", secs.join("/"));
+    });
+    await page.goto(`${BASE}/cases.html?emu=1`);
+  }
   await noErrors("cases");
 
   // ===== 案件詳細 =====
@@ -622,7 +655,9 @@ async function runRole(browser, roleKey) {
       await page.click('button.tab[data-tab="partners"]');
       await waitText(page, "#partnersBody", [PARTNER.partnerName]);
       const row = page.locator("#partnersBody tr", { hasText: PARTNER.partnerName });
-      assert(await row.locator(".guide-partner").isVisible(), "「発注案内」が出ていない");
+      // 行の文字が先に出て、ボタンが描き直しで後から出ることがある（CI で 12/13 に3回）。見えるまで待つ
+      const guideShown = await row.locator(".guide-partner").waitFor({ state: "visible", timeout: WAIT }).then(() => true, () => false);
+      assert(guideShown, "「発注案内」が出ていない");
       assert(await row.locator("a", { hasText: "宛名" }).isVisible(), "「宛名」が出ていない");
       const shown = {
         編集: await row.locator(".edit-partner").isVisible(),
