@@ -455,6 +455,24 @@ async function runRole(browser, roleKey) {
       assert((await page.locator("#caseProgress .cp-check-done").count()) >= 2, "済の項目が2つ未満");
       assert((await page.locator("#caseProgress .cp-checks .visually-hidden").first().innerText()).includes("済"), "読み上げ用の「済」が無い");
     });
+    await check(role, "案件詳細", "「?」: 確かめることの横とタブの横にマニュアルへのリンクが出る。入力欄の下に説明の行が出て aria-describedby でつながる", async () => {
+      const q1 = page.locator("#caseProgress .cp-checks a.help-q");
+      await q1.waitFor({ state: "visible", timeout: WAIT });
+      assert(/\/manual\.html#s-[a-z0-9-]+$/.test(await q1.getAttribute("href")), "確かめることの「?」の行き先");
+      assert((await q1.getAttribute("target")) === "_blank" && (await q1.getAttribute("aria-label")).startsWith("マニュアル: "), "「?」の属性");
+      const q2 = page.locator("#tabHelp a.help-q");
+      await q2.waitFor({ state: "visible", timeout: WAIT });
+      assert((await q2.getAttribute("href")) === "/manual.html#s-case", "対応記録タブの「?」は s-case");
+      const box = await q2.boundingBox();
+      assert(box && box.width >= 24 && box.height >= 24, "「?」が24px未満");
+      await page.locator('.tab[data-tab="shipping"]').click();
+      assert((await page.locator("#tabHelp a.help-q").getAttribute("href")) === "/manual.html#s-shipnotice", "タブを替えても「?」が替わらない");
+      await page.locator('.tab[data-tab="timeline"]').click();
+      const hint = page.locator("#visitDateHint");
+      await hint.waitFor({ state: "visible", timeout: WAIT });
+      assert((await hint.innerText()).trim().length > 10, "説明の行が空");
+      assert((await page.locator("#visitDateInput").getAttribute("aria-describedby")) === "visitDateHint", "aria-describedby でつながっていない");
+    });
     await check(role, "案件詳細", "次にやること: 文とボタンが出る（全部済なら状態を進める案内）。ラベルは「次にやること」", async () => {
       await waitText(page, "#nextStep", ["次にやること", "状態を『担当営業決定』に進めます"]);
       assert(!(await page.locator("#nextStep").innerText()).includes("次の一手"), "旧ラベルが残っている");

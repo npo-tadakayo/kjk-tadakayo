@@ -419,13 +419,13 @@ function practiceToggleHtml() {
 async function togglePracticeOrder() {
   if (!isPracticeMode()) return;
   const ref = doc(ctx.db, "appConfig", "settings");
-  if (!isPracticeRef(ref)) { alert("練習DBに切り替わっていないため、切り替えませんでした"); return; } // 本番の設定は変えない
+  if (!isPracticeRef(ref)) { alert("練習DBではないため、切り替えませんでした。練習用の画面で開き直してください。"); return; } // 本番の設定は変えない
   const on = !orderOn();
   try {
     await setDoc(ref, { orderByConsent: on, orderByConsentFrom: on ? todayYmdJst() : null }, { merge: true });
     ctx.toast(on ? "練習用の設定で、新しい流れ（承諾書のサイン＝発注）を入れました" : "練習用の設定で、新しい流れを切りました");
     setTimeout(() => location.reload(), 500);
-  } catch (e) { alert(`切り替えに失敗しました: ${e.message || e}`); }
+  } catch (e) { alert(`切り替えできませんでした。通信を確かめて、もう一度押してください。（${e.message || e}）`); }
 }
 
 async function loadOrderConsent(tokenOverride) {
@@ -495,7 +495,7 @@ async function resend(quoteId) {
     await resendQuoteMail(to ? { quoteId, to } : { quoteId });
     ctx.toast("見積書を送りました");
   } catch (e) {
-    alert(`送信に失敗しました: ${e.message || e}`);
+    alert(`送信できませんでした。通信を確かめて、もう一度押してください。（${e.message || e}）`);
   } finally {
     sendingIds.delete(quoteId);
     render();
@@ -1241,7 +1241,7 @@ async function printConsent(quoteId, reconsent = false) {
   const q = quotes.find((x) => x._id === quoteId);
   if (!q) return;
   const w = window.open("", "_blank"); // ポップアップを止められないよう、押したその場で開く
-  if (!w) { alert("新しいタブを開けませんでした（ポップアップの許可を確かめてください）"); return; }
+  if (!w) { alert("新しいタブを開けませんでした。ブラウザでこのサイトのポップアップを許可して、もう一度押してください。"); return; }
   let list = [q];
   if (!reconsent && q.groupId) {
     try {

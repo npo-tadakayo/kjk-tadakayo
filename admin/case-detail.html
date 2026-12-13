@@ -25,7 +25,7 @@
     .ship-next-msg { font-size: 13px; color: var(--color-ink-muted); }
     .ship-links { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
 
-    /* 「次の一手」ガイド（案件ヘッダー最下部・タブの上。2026-09-14） */
+    /* 「次にやること」ガイド（案件ヘッダー最下部・タブの上。2026-09-14） */
     .next-step { display: none; flex-direction: column; gap: var(--space-2); margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--color-line); }
     .next-step-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
     .next-step-row > i { font-size: 20px; color: var(--color-primary-dark); flex: 0 0 auto; }
@@ -83,15 +83,17 @@
               </select>
               <span id="lostReasonInfo" style="display:none;font-size:13px;color:var(--color-ink-muted)"></span>
             </div>
-            <div style="display:flex;align-items:center;gap:var(--space-2)">
+            <div style="display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap">
               <label style="font-size:13px;font-weight:500;color:var(--color-ink-muted)" for="assigneeSelect">担当営業</label>
-              <select class="form-control" id="assigneeSelect" data-tip="選ぶとすぐ保存され、対応記録に残ります。担当を決めると、Chat（受付通知）に担当のお知らせが出ます。" style="width:auto;min-width:180px">
+              <select class="form-control" id="assigneeSelect" aria-describedby="assigneeHint" data-tip="選ぶとすぐ保存され、対応記録に残ります。担当を決めると、Chat（受付通知）に担当のお知らせが出ます。" style="width:auto;min-width:180px">
                 <option value="">未割当</option>
               </select>
+              <span class="field-hint" id="assigneeHint">選ぶとすぐ保存されます。ほかの人を担当にすると、その人に Chat でお知らせが届きます（練習では届きません）。</span>
             </div>
-            <div style="display:flex;align-items:center;gap:var(--space-2)">
+            <div style="display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap">
               <label style="font-size:13px;font-weight:500;color:var(--color-ink-muted)" for="visitDateInput">訪問予定日</label>
-              <input class="form-control" type="date" id="visitDateInput" style="width:auto;min-width:150px">
+              <input class="form-control" type="date" id="visitDateInput" aria-describedby="visitDateHint" style="width:auto;min-width:150px">
+              <span class="field-hint" id="visitDateHint">決まったら入れます。案件一覧・カンバン・予定表に出ます。</span>
             </div>
             <div style="display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap">
               <label style="font-size:13px;font-weight:500;color:var(--color-ink-muted)" for="visitTimeFromInput">訪問の時刻</label>
@@ -99,25 +101,28 @@
               <span aria-hidden="true">〜</span>
               <input class="form-control" type="time" id="visitTimeToInput" aria-label="終了時刻" style="width:auto;min-width:110px">
               <label class="sr-only" for="visitFormatSelect" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">訪問の形式</label>
-              <select class="form-control" id="visitFormatSelect" style="width:auto;min-width:110px">
+              <select class="form-control" id="visitFormatSelect" aria-describedby="visitFormatHint" style="width:auto;min-width:110px">
                 <option value="">形式（未選択）</option>
                 <option value="onsite">対面</option>
                 <option value="online">オンライン</option>
               </select>
+              <span class="field-hint" id="visitFormatHint">形式は、会場に行くなら「対面」、画面越しなら「オンライン」です。訪問予定日を入れてから選べます。</span>
             </div>
-            <div style="display:flex;align-items:center;gap:var(--space-2)">
+            <div style="display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap">
               <label style="font-size:13px;font-weight:500;color:var(--color-ink-muted)" for="referralSelect">紹介元</label>
-              <select class="form-control" id="referralSelect" style="width:auto;min-width:180px">
+              <select class="form-control" id="referralSelect" aria-describedby="referralHint" style="width:auto;min-width:180px">
                 <option value="">—</option>
               </select>
+              <span class="field-hint" id="referralHint">どこから来た案件かを選びます。案件一覧の「紹介元」で絞り込めます。</span>
             </div>
             <!-- 事業種別（cases.serviceType・2026-11-01）。1事業（事業種別）＝1案件。選択肢は js/service-types.js -->
             <div style="display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap">
               <label style="font-size:13px;font-weight:500;color:var(--color-ink-muted)" for="serviceTypeSelect">事業種別</label>
-              <select class="form-control" id="serviceTypeSelect" style="width:auto;min-width:200px;max-width:100%">
+              <select class="form-control" id="serviceTypeSelect" aria-describedby="serviceTypeHint" style="width:auto;min-width:200px;max-width:100%">
                 <option value="">未設定</option>
               </select>
               <span id="servicePlanHint" style="font-size:12px;color:var(--color-ink-muted)"></span>
+              <span class="field-hint" id="serviceTypeHint">助成金は事業種別ごとに申請するので、1つの事業を1つの案件にします。選ぶとすぐ保存されます。</span>
             </div>
             <a class="btn btn-ghost" id="reportBtn" data-tip="この案件の報告書を新しいタブで開きます。そこで印刷・PDF 保存ができます。データは変わりません。" href="#" target="_blank" rel="noopener">
               <i class="ti ti-file-text" aria-hidden="true"></i> 報告書PDF
@@ -142,7 +147,7 @@
 
           <!-- 進み具合の帯（13段階を8つの区切りに。済／いま／まだ と、この段階に何日。2026-11-12・js/case-progress.js） -->
           <div id="caseProgress"></div>
-          <!-- 次の一手（現在のステータスから決まる、次にやること。2026-09-14） -->
+          <!-- 次にやること（現在のステータスから決まる、次にやること。2026-09-14） -->
           <div id="nextStep" class="next-step"></div>
         </div>
 
@@ -189,6 +194,9 @@
           </button>
         </div>
 
+        <!-- 開いているタブの説明（マニュアルへの「?」。タブを切り替えるたびに行き先を替える・js/help-links.js の TAB_HELP） -->
+        <div class="tabs-help" id="tabHelp" data-viewer-ok></div>
+
         <!-- 対応記録タブ -->
         <div class="tab-content active" id="tab-timeline">
           <div class="card" style="margin-bottom:var(--space-4)">
@@ -228,7 +236,7 @@
           <div id="timelineEl">
             <div class="empty-state">
               <i class="ti ti-notes" aria-hidden="true"></i>
-              <p>対応記録がありません</p>
+              <p>まだ対応記録はありません。電話やメールでやり取りしたら、上の「記録を追加」から残します。</p>
             </div>
           </div>
         </div>
@@ -282,7 +290,7 @@
             <div id="sessionsEl">
               <div class="empty-state">
                 <i class="ti ti-camera" aria-hidden="true"></i>
-                <p>伴走支援の記録がありません</p>
+                <p>まだ伴走支援の記録はありません。訪問やオンラインのあとで、上の「伴走支援を記録」から残します。</p>
               </div>
             </div>
           </section>
@@ -416,7 +424,7 @@
 
           <div id="shippingEmpty" class="empty-state" style="display:none">
             <i class="ti ti-truck-delivery" aria-hidden="true"></i>
-            <p>この案件に紐づいた出荷はまだありません。</p>
+            <p>この案件に紐づいた出荷はまだありません。受注確定のあとで、下の「この案件から出荷を作成」を押して作ります。</p>
             <a class="btn btn-primary" id="shipFromCaseBtn2" data-tip="出荷・請求・入金の画面へ移り、この案件の事業所・連絡先・台数を入れた出荷の入力欄を開きます。その画面で保存するまで、出荷は作られません。" href="#" style="margin-top:var(--space-3);display:inline-flex">
               <i class="ti ti-plus" aria-hidden="true"></i> この案件から出荷を作成
             </a>
@@ -457,11 +465,13 @@
               <div class="form-row">
                 <div class="form-group">
                   <label class="form-label" for="applicationDate">申請日</label>
-                  <input class="form-control" type="date" id="applicationDate">
+                  <input class="form-control" type="date" id="applicationDate" aria-describedby="applicationDateHint">
+                  <span class="field-hint" id="applicationDateHint">助成金を申請した日です。入れると、振込の予定日が計算されます。</span>
                 </div>
                 <div class="form-group">
                   <label class="form-label" for="decisionReceivedAt">決定通知書受信日</label>
-                  <input class="form-control" type="date" id="decisionReceivedAt">
+                  <input class="form-control" type="date" id="decisionReceivedAt" aria-describedby="decisionReceivedAtHint">
+                  <span class="field-hint" id="decisionReceivedAtHint">採択（決定）の通知書が届いた日です。</span>
                 </div>
               </div>
               <div class="form-row">

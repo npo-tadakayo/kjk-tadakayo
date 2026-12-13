@@ -723,7 +723,7 @@ t("結線: case-detail.js は保存成功のあとだけ聞き、既存の状態
   assert.ok(a > 0 && b > a);
   const body = s.slice(a, b);
   // 失敗したら聞かない（catch で return）。聞くのは finally のあと
-  assert.match(body, /alert\(`記録に失敗しました: \$\{e\.message\}`\);\n\s*return;/);
+  assert.match(body, /alert\(`記録できませんでした。通信を確かめて、もう一度押してください。（\$\{e\.message\}）`\);\n\s*return;/);
   assert.ok(body.lastIndexOf("askSupportDone();") > body.indexOf("} finally {"));
   const ask = s.slice(b, b + 1200);
   assert.ok(ask.includes("shouldAskSupportDone({ status: currentCase.status, archived: !!currentCase.archived, canChangeStatus: canCopy })"));

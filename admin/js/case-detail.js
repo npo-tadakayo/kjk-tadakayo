@@ -51,6 +51,7 @@ import { shipCancelNoticeOf } from "/js/ship-cancel-case.js"; // 点検9: 出荷
 // 見積もり必須・承諾書のサイン＝発注（2026-11-12・設定 appConfig/settings.orderByConsent がオンのときだけ画面が変わる）
 import { orderByConsentOn, statusChangeGuard, blockedStatusOptions, manualStatusNote } from "/js/order-consent.js";
 // 進み具合の帯（2026-11-12・CRM改善2 §3.5）。状態を変えるときに statusChangedAt・statusChangedTo も書く
+import { tabHelp, helpLinkHtml } from "/js/help-links.js"; // 「?」（マニュアルへ・2026-12-13 U5）
 import { stageChecks, nextStepOf, phaseBarHtml, checksHtml } from "/js/case-stage.js"; // 段階バー・確かめること・次にやること（2026-12-13 U4b）
 import { caseProgress, stageSince, stageDays, staleLevel, resolveStaleConfig, progressBandHtml, statusChangePatch } from "/js/case-progress.js";
 
@@ -237,6 +238,7 @@ async function saveVisitDate(value) {
   const { updatedAt: _u, ...patch } = upd;
   Object.assign(currentCase, patch);
   renderVisitExtras(currentCase, true);
+  renderNextStep(); // 段階バー（訪問日）を描き直す
   supportChecklist?.refreshVisitDate?.(); // 当日タブの訪問日欄（未保存の表示）と実施日の初期値を新しい日へ（レビュー 中-3）
   await logActivity(`訪問予定日変更 → ${v || "未設定"}`, `変更前: ${before.visitDate || "未設定"}`);
   showToast(v ? `訪問予定日を ${v} にしました` : "訪問予定日を未設定にしました");
@@ -320,6 +322,7 @@ async function saveAssignee(value) {
   });
   currentCase.assignedUserId = id;
   currentCase.assignedUserName = name;
+  renderNextStep(); // 段階バー（担当営業が決まった）を描き直す
   // 誰がいつ担当を変えたか追えるようにタイムラインへ記録
   await logActivity(`担当営業変更 → ${name || "未割当"}`, `変更前: ${prevName}`);
   showToast(name ? `担当営業を「${name}」にしました` : "担当営業を未割当にしました");
@@ -369,6 +372,7 @@ async function saveServiceType(value) {
   if (v && !isServiceType(v) && v !== prev) throw new Error("一覧にない事業種別です");
   await updateDoc(doc(db, "cases", caseId), { serviceType: v, updatedAt: serverTimestamp() });
   currentCase.serviceType = v;
+  renderNextStep(); // 段階バー（事業種別）を描き直す
   // 誰がいつ事業種別を変えたか追えるように、担当営業と同じ作法でタイムラインへ記録
   await logActivity(`事業種別変更 → ${v || "未設定"}`, `変更前: ${prev || "未設定"}`);
   showToast(v ? `事業種別を「${v}」にしました` : "事業種別を未設定にしました");
@@ -448,7 +452,7 @@ async function copyCaseWithServiceType() {
     showToast(`案件 #${newNumber}（${serviceType}）を作りました`);
     location.href = `/case-detail.html?id=${newRef.id}`;
   } catch (e) {
-    errEl.textContent = `作成できませんでした: ${e.message || e}`;
+    errEl.textContent = `作成できませんでした。入力と通信を確かめて、もう一度押してください。（${e.message || e}）`;
     errEl.style.display = "block";
     btn.disabled = false;
   }
@@ -528,7 +532,7 @@ async function saveContact() {
     showToast(result.quoteCount ? `連絡先を直しました（見積もり${result.quoteCount}件の宛先も直しました）` : "連絡先を直しました");
   } catch (e) {
     const denied = e?.code === "permission-denied" || /insufficient permissions/i.test(e?.message || "");
-    errEl.textContent = denied ? "保存できませんでした: この操作の権限がありません" : `保存できませんでした: ${e.message || e}`;
+    errEl.textContent = denied ? "保存できませんでした。この操作の権限がありません。管理者に頼んでください。" : `保存できませんでした。通信を確かめて、もう一度押してください。（${e.message || e}）`;
     errEl.style.display = "block";
     btn.disabled = false;
   }
@@ -600,7 +604,7 @@ async function renderDuplicateCandidates() {
 function renderTimeline(activities) {
   const el = document.getElementById("timelineEl");
   if (!activities.length) {
-    el.innerHTML = `<div class="empty-state"><i class="ti ti-notes" aria-hidden="true"></i><p>対応記録がありません</p></div>`;
+    el.innerHTML = `<div class="empty-state"><i class="ti ti-notes" aria-hidden="true"></i><p>まだ対応記録はありません。電話やメールでやり取りしたら、上の「記録を追加」から残します。</p></div>`;
     return;
   }
   el.innerHTML = `<div class="timeline">${activities.map((a) => `
@@ -1106,7 +1110,8 @@ function renderNextStep() {
 
   // 閲覧のみ（role.js の印）: 行き先が入力欄・書き込みのボタン（「担当営業を選ぶ」「対応記録を追加」）なら止める。
   // タブへ移るだけ・見積もりを見るだけなら読むための操作として残す（「対応記録を見る」は文言の「記録」で止まらないように）
-  const nextViewerMark = na.focus && na.focus !== "quoteCard" ? "data-viewer-lock" : "data-viewer-ok";
+  // 行き先が見出し（caseTitle）やタブ移動だけのものも、見るだけ（スクロール）なので閉じない
+  const nextViewerMark = na.focus && na.focus !== "quoteCard" && na.focus !== "caseTitle" ? "data-viewer-lock" : "data-viewer-ok";
   wrap.style.display = "flex";
   wrap.innerHTML = `
     <div class="next-step-row">
@@ -1218,7 +1223,7 @@ async function changeStatus(newStatus, userId, userName, lost = null, warnNote =
     });
   } catch (err) {
     console.warn("ステータス変更の記録に失敗", err);
-    showToast(`ステータスは変更しましたが、対応記録への記録に失敗しました: ${err.message || err}`);
+    showToast(`ステータスは変更しましたが、対応記録に残せませんでした。対応記録タブから手で1行足してください。（${err.message || err}）`);
   }
 }
 
@@ -1261,7 +1266,7 @@ async function unarchiveCase() {
 
 // 完全削除（管理者のみ）。関連ドキュメントもまとめて削除する。
 async function hardDeleteCase() {
-  if (!isAdmin) { alert("完全削除は管理者のみ可能です"); return; }
+  if (!isAdmin) { alert("完全に削除できるのは管理者だけです。削除が必要なときは、管理者に頼んでください。"); return; }
   const num = currentCase?.caseNumber || "";
   if (!confirm(`案件 #${num}「${currentCase?.officeName || ""}」を完全に削除します。\nこの操作は元に戻せません。よろしいですか？`)) return;
 
@@ -1281,7 +1286,7 @@ async function hardDeleteCase() {
     discardUnsaved(); // 案件はもう無いので、未保存の確認を出さずに一覧へ
     location.href = "/cases.html";
   } catch (e) {
-    alert(`削除に失敗しました: ${e.message || e}`);
+    alert(`削除できませんでした。通信を確かめて、もう一度押してください。（${e.message || e}）`);
   }
 }
 
@@ -1501,7 +1506,7 @@ function openMergeChoiceModal(keep, other, conflicts, autoNotes) {
 
 // other を当案件（primary）に統合する（管理者・スタッフのみ）
 async function mergeInto(other) {
-  if (!canMerge) { alert("案件の統合は管理者・スタッフのみ可能です"); return; }
+  if (!canMerge) { alert("案件を統合できるのは管理者とスタッフだけです。統合が必要なときは、スタッフに頼んでください。"); return; }
   const keep = currentCase;
   const { autoFill, autoNotes, conflicts } = computeMergeDiffs(keep, other);
 
@@ -1608,7 +1613,7 @@ async function mergeInto(other) {
     showToast("統合しました");
     setTimeout(() => location.reload(), 700);
   } catch (e) {
-    alert(`統合に失敗しました: ${e.message || e}`);
+    alert(`統合できませんでした。通信を確かめて、もう一度押してください。（${e.message || e}）`);
   }
 }
 
@@ -1617,7 +1622,7 @@ async function addActivity(userId, userName) {
   const type = document.getElementById("activityType").value;
   const subject = document.getElementById("activitySubject").value.trim();
   const body = document.getElementById("activityBody").value.trim();
-  if (!subject && !body) { alert("件名または内容を入力してください"); return; }
+  if (!subject && !body) { alert("件名も内容も空です。どちらか1つ以上を入れてから、もう一度押してください。"); return; }
 
   const btn = document.getElementById("addActivityBtn");
   btn.disabled = true;
@@ -1676,7 +1681,7 @@ function renderSessions(sessions) {
   sessionsCache = sessions;
   const el = document.getElementById("sessionsEl");
   if (!sessions.length) {
-    el.innerHTML = `<div class="empty-state"><i class="ti ti-camera" aria-hidden="true"></i><p>伴走支援の記録がありません</p></div>`;
+    el.innerHTML = `<div class="empty-state"><i class="ti ti-camera" aria-hidden="true"></i><p>まだ伴走支援の記録はありません。訪問やオンラインのあとで、上の「伴走支援を記録」から残します。</p></div>`;
     return;
   }
   el.innerHTML = sessions.map((s) =>
@@ -1846,7 +1851,7 @@ async function saveSessionEdit(sessionId) {
     showToast("伴走支援の記録を更新しました");
     renderSessions(latestSessions); // 編集中は購読側の描画を止めているので、ここで戻す
   } catch (e) {
-    err.textContent = `保存に失敗しました: ${e.message}`;
+    err.textContent = `保存できませんでした。通信を確かめて、もう一度押してください。（${e.message}）`;
     err.style.display = "block";
   } finally {
     btn.disabled = false;
@@ -1881,7 +1886,7 @@ async function deleteSession(sessionId) {
     showToast("伴走支援の記録を削除しました");
     renderSessions(latestSessions); // 編集中は購読側の描画を止めているので、ここで戻す
   } catch (e) {
-    alert(`削除に失敗しました: ${e.message}`);
+    alert(`削除できませんでした。通信を確かめて、もう一度押してください。（${e.message}）`);
   }
 }
 
@@ -1905,7 +1910,7 @@ async function addSession(userId, userName) {
   const summary = summaryEl.value.trim();
   const files = Array.from(filesEl.files || []);
   if (!sessionDate && !summary && !files.length) {
-    alert("実施日・メモ・写真のいずれかを入力してください");
+    alert("実施日・メモ・写真がどれも空です。どれか1つ以上を入れてから、もう一度押してください。");
     return;
   }
 
@@ -1959,7 +1964,7 @@ async function addSession(userId, userName) {
     showToast("伴走支援セッションを記録しました");
     applySessionDateDefault(); // 次の記録の実施日も当日の訪問日から（clean の後＝未保存のままだと入らない・レビュー 中-1）
   } catch (e) {
-    alert(`記録に失敗しました: ${e.message}`);
+    alert(`記録できませんでした。通信を確かめて、もう一度押してください。（${e.message}）`);
     return;
   } finally {
     btn.disabled = false;
@@ -2024,7 +2029,7 @@ async function runAi(task) {
   } catch (e) {
     document.getElementById("aiResultTitle").textContent = "エラー";
     document.getElementById("aiResult").textContent =
-      `AI処理に失敗しました: ${e.message || e}`;
+      `AI の処理ができませんでした。少し待って、もう一度押してください。（${e.message || e}）`;
     wrap.style.display = "block";
   } finally {
     loading.style.display = "none";
@@ -2113,7 +2118,7 @@ async function sendMail() {
     showToast("メールを送信しました");
   } catch (e) {
     status.style.color = "var(--color-danger)";
-    status.textContent = `送信に失敗しました: ${e.message || e}`;
+    status.textContent = `送信できませんでした。通信を確かめて、もう一度押してください。（${e.message || e}）`;
   } finally {
     btn.disabled = false;
   }
@@ -2129,9 +2134,19 @@ function activateTab(name) {
   });
   document.querySelectorAll(".tab-content").forEach((c) => c.classList.remove("active"));
   document.getElementById(`tab-${tabName}`)?.classList.add("active");
+  renderTabHelp(tabName);
+}
+
+// 開いているタブの説明（マニュアルへの「?」）。1か所に置いて、切り替えるたびに行き先を替える（js/help-links.js が対応表）
+function renderTabHelp(tabName) {
+  const el = document.getElementById("tabHelp");
+  if (!el) return;
+  const h = tabHelp(tabName);
+  el.innerHTML = h ? `このタブの使い方${helpLinkHtml(h)}` : "";
 }
 
 function initTabs() {
+  renderTabHelp("timeline"); // 最初に開いているタブ（対応記録）の「?」
   document.querySelectorAll(".tab").forEach((tab) => {
     tab.addEventListener("click", () => activateTab(tab.dataset.tab));
   });
@@ -2173,7 +2188,7 @@ onAuthStateChanged(auth, async (user) => {
   // 案件データ読み込み
   const caseSnap = await getDoc(doc(db, "cases", caseId));
   if (!caseSnap.exists()) {
-    alert("案件が見つかりません");
+    alert("案件が見つかりませんでした。案件一覧に戻るので、探しなおしてください。");
     discardUnsaved();
     location.href = "/cases.html";
     return;
@@ -2225,6 +2240,7 @@ onAuthStateChanged(auth, async (user) => {
     sendMail: (payload) => sendCaseEmailFn(payload),
     logActivity: logCaseMailActivity, // 送信後にサーバーで対応記録が書けなかったとき（2026-11-12）
     toast: showToast,
+    onRecorded: () => renderNextStep(), // ご案内の送付日（preGuideMailedAt）を記録したら、段階バーの「確かめること」を描き直す
   });
   // 見積もりカード（対応記録タブの先頭）。事業所側の見積もりツールで作成された quotes を表示・再送
   initQuoteCard({
@@ -2257,7 +2273,7 @@ onAuthStateChanged(auth, async (user) => {
       renderAssigneeSelect();   // 無効ユーザーから外れた場合に選択肢を作り直す
     } catch (err) {
       sel.value = prev;
-      alert(`担当営業の保存に失敗しました: ${err.message || err}`);
+      alert(`担当営業を保存できませんでした。通信を確かめて、もう一度選んでください。（${err.message || err}）`);
     } finally {
       sel.disabled = false;
     }
@@ -2272,7 +2288,7 @@ onAuthStateChanged(auth, async (user) => {
       await saveVisitDate(inp.value);
     } catch (err) {
       inp.value = prev;
-      alert(`訪問予定日の保存に失敗しました: ${err.message || err}`);
+      alert(`訪問予定日を保存できませんでした。通信を確かめて、もう一度入れてください。（${err.message || err}）`);
     } finally {
       inp.disabled = false;
     }
@@ -2287,7 +2303,7 @@ onAuthStateChanged(auth, async (user) => {
     document.getElementById(id)?.addEventListener("change", (e) => {
       const el = e.target;
       visitSaveChain = visitSaveChain.then(() => saveVisitExtras()).catch((err) => {
-        alert(`訪問の時刻・形式の保存に失敗しました: ${err.message || err}`);
+        alert(`訪問の時刻・形式を保存できませんでした。通信を確かめて、もう一度入れてください。（${err.message || err}）`);
         el.value = currentCase[VISIT_FIELD[id]] || "";
       });
     });
@@ -2303,7 +2319,7 @@ onAuthStateChanged(auth, async (user) => {
       renderServiceTypeSelect(); // 一覧にない値から外れた場合に選択肢を作り直す
     } catch (err) {
       sel.value = prev;
-      alert(`事業種別の保存に失敗しました: ${err.message || err}`);
+      alert(`事業種別を保存できませんでした。通信を確かめて、もう一度選んでください。（${err.message || err}）`);
     } finally {
       sel.disabled = false;
     }
@@ -2340,7 +2356,7 @@ onAuthStateChanged(auth, async (user) => {
       await saveReferral(sel.value);
     } catch (err) {
       sel.value = prev;
-      alert(`紹介元の保存に失敗しました: ${err.message || err}`);
+      alert(`紹介元を保存できませんでした。通信を確かめて、もう一度選んでください。（${err.message || err}）`);
     } finally {
       sel.disabled = false;
     }
@@ -2387,7 +2403,7 @@ onAuthStateChanged(auth, async (user) => {
     } catch (err) {
       if (invTab) invTab.close();
       e.target.value = String(currentCase.status || 1);
-      alert(`ステータスの変更に失敗しました: ${err.message || err}`);
+      alert(`ステータスを変更できませんでした。通信を確かめて、もう一度選んでください。（${err.message || err}）`);
       return;
     }
     if (invUrl) { if (invTab) invTab.location.href = invUrl; else location.href = invUrl; }
