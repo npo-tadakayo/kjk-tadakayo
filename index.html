@@ -2870,17 +2870,15 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="service-type">主なサービス種別</label>
-            <select class="form-select" id="service-type" name="サービス種別">
+            <label class="form-label" for="service-type">
+              主なサービス種別<span class="required">必須</span>
+            </label>
+            <!-- 選択肢は js/service-type-plan.js の表から描く（見積もりページと同じ表・2026-12-13。表と食い違わないように直書きしない） -->
+            <select class="form-select" id="service-type" name="サービス種別" required aria-describedby="service-type-hint service-type-error">
               <option value="">選択してください</option>
-              <option value="訪問介護">訪問介護</option>
-              <option value="通所介護（デイサービス）">通所介護（デイサービス）</option>
-              <option value="訪問＋通所（複数）">訪問＋通所（複数）</option>
-              <option value="グループホーム">グループホーム</option>
-              <option value="特別養護老人ホーム">特別養護老人ホーム</option>
-              <option value="居宅介護支援（ケアマネ）">居宅介護支援（ケアマネ）</option>
-              <option value="その他">その他</option>
             </select>
+            <span id="service-type-hint" class="zip-hint">複数のサービスがある場合は、主なものを1つ選んでください。</span>
+            <span id="service-type-error" class="form-error-msg" role="alert" aria-live="assertive" hidden>サービス種別を選択してください</span>
           </div>
 
           <div class="form-group">
@@ -2943,6 +2941,7 @@
 
   <!-- Firebase App Check（M-1 フォーム保護 / reCAPTCHA Enterprise・観察モード対応） -->
   <script src="js/split-city.js"></script>
+  <script src="js/service-type-plan.js?v=20261204a"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-check-compat.js"></script>
   <script>
@@ -3038,6 +3037,20 @@
     const form = document.getElementById('contact-form');
     const success = document.getElementById('form-success');
 
+    // 主なサービス種別の選択肢を、見積もりページと同じ表（js/service-type-plan.js）から描く（2026-12-13）。
+    // 見出しはサービスの形（訪問・通所・短期入所…）。値はサービス種類コード（送るときに名称も一緒に送る）
+    (function renderServiceTypeOptions() {
+      const STP = window.ServiceTypePlan;
+      const sel = document.getElementById('service-type');
+      if (!STP || !sel) return;
+      const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      sel.innerHTML = '<option value="">選択してください</option>' + STP.GROUPS.map((g) => {
+        const opts = STP.SERVICE_TYPE_PLANS.filter((t) => t.group === g.key)
+          .map((t) => `<option value="${esc(t.code)}">${esc(STP.labelOf(t))}</option>`).join('');
+        return opts ? `<optgroup label="${esc(g.label)}">${opts}</optgroup>` : '';
+      }).join('');
+    })();
+
     // お問い合わせ Webhook（Cloud Function 経由 → Firestore に案件自動登録 + Chat通知）
     const CONTACT_WEBHOOK_URL = 'https://asia-northeast1-kjk-tadakayo.cloudfunctions.net/webhookLpInquiry';
 
@@ -3108,7 +3121,10 @@
       const personName = data.get('担当者名') || '';
       const phone      = data.get('電話番号') || '';
       const email      = data.get('email')   || '';
-      const serviceType= data.get('サービス種別') || '';
+      // サービス種別は選択肢の値がコード（"11" など）。名称は表から引き、コードと名称の両方をサーバーへ送る
+      const serviceCode= data.get('サービス種別') || '';
+      const stpEntry   = (window.ServiceTypePlan && serviceCode) ? window.ServiceTypePlan.findByCode(serviceCode) : null;
+      const serviceType= stpEntry ? window.ServiceTypePlan.labelOf(stpEntry) : '';
       const message    = data.get('ご相談内容') || '';
       const postalCode = data.get('郵便番号') || '';
       const prefecture = data.get('都道府県') || '';
@@ -3140,8 +3156,16 @@
             city: city,
             addressDetail: addressDetail,
             intent: intent,
+            // 案件の事業種別に入れる（サーバーが見積もりと同じ表で検証する）
+            serviceCode: stpEntry ? stpEntry.code : '',
+            serviceType: stpEntry ? stpEntry.name : '',
           }),
         });
+        // サーバーが入力を断ったとき（400）は、その理由を画面に出す（都道府県・サービス種別が空など）
+        if (res.status === 400) {
+          const err = await res.json().catch(() => null);
+          return { rejected: true, message: (err && err.message) || '' };
+        }
         // 応答の token で、続けて作る見積もりを同じ案件に繋ぐ
         return res.ok ? await res.json().catch(() => null) : null;
       } catch (e) {
@@ -3233,7 +3257,12 @@
         // 外部へ個人情報を渡さないための変更（PMS対応）。成功判定もこの応答で行う。
         const hook = await notifyContactWebhook(data);
 
-        if (hook) {
+        if (hook && hook.rejected) {
+          // サーバーが断った理由（「都道府県が入っていません…」など）をそのまま出す
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = '<i class="ti ti-send" aria-hidden="true"></i> 導入について相談する';
+          alert(hook.message || '送信できませんでした。入力内容をご確認のうえ、もう一度お試しください。');
+        } else if (hook) {
           const intent = data.get('intent') || 'consult';
           const token = hook.token || '';
           const next = document.getElementById('quoteNextLink');

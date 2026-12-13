@@ -185,7 +185,7 @@ async function runRole(browser, roleKey) {
     });
   }
   // 新規案件の入力欄（モーダル）。閲覧のみなら全部止まる・スタッフ・管理者は使える（2026-12-12 2-1c）
-  const NEW_CASE_TEXT = "#corpName, #officeName, #contactName, #contactPhone, #contactEmail, #newCaseMemo";
+  const NEW_CASE_TEXT = "#corpName, #officeName, #contactName, #contactPhone, #contactEmail, #newCaseMemo, #newCity";
   if (role === "viewer") {
     await check(role, "案件一覧", "閲覧のみの帯が出る", () => waitText(page, "body", [VIEWER_BAR]));
     await check(role, "案件一覧", "「新規案件」が押せない", () => waitDisabled(page.locator("#newCaseBtn")));
@@ -195,7 +195,7 @@ async function runRole(browser, roleKey) {
       try {
         await waitDisabled(page.locator("#saveNewCaseBtn"));
         await waitLockedAll(page, NEW_CASE_TEXT);
-        await waitLockedAll(page, "#newServiceType");
+        await waitLockedAll(page, "#newServiceType, #newPrefecture");
       } finally {
         // 不合格でも窓を閉じる（開いたままだと後の確かめが窓に隠れて、別の理由で落ちる）
         await page.evaluate(() => document.getElementById("newCaseModal").classList.remove("open"));
@@ -210,8 +210,37 @@ async function runRole(browser, roleKey) {
       await page.locator("#newCaseModal.open").waitFor({ timeout: WAIT });
       assert(await page.locator("#saveNewCaseBtn").isEnabled(), "押せない");
       await expectUsableAll(page, NEW_CASE_TEXT);
-      await expectUsableAll(page, "#newServiceType");
+      await expectUsableAll(page, "#newServiceType, #newPrefecture");
       await page.click("#cancelModalBtn");
+    });
+    // 都道府県と事業種別は必須（2026-12-13 P1）。空のまま登録を押すと、欄の下に理由が出て止まる（登録されない・案件詳細へ進まない）
+    await check(role, "案件一覧", "新規案件: 都道府県・事業種別が空なら登録できない（欄の下に理由・窓は開いたまま）", async () => {
+      const before = await page.locator("#casesBody tr[data-href]").count();
+      await page.click("#newCaseBtn");
+      await page.locator("#newCaseModal.open").waitFor({ timeout: WAIT });
+      try {
+        const prefOpts = await page.locator("#newPrefecture option").count();
+        assert(prefOpts === 48, `都道府県の選択肢が48（選んでください＋47）でない: ${prefOpts}`);
+        assert((await page.locator("#newPrefecture option").nth(1).textContent()) === "北海道" && (await page.locator("#newPrefecture option").nth(47).textContent()) === "沖縄県", "北から順になっていない");
+        await page.fill("#officeName", "必須確認用の事業所");
+        await page.click("#saveNewCaseBtn");
+        await waitText(page, "#newPrefectureErr", ["都道府県を選んでください"]);
+        await waitText(page, "#newServiceTypeErr", ["事業種別を選んでください"]);
+        assert((await textOf(page, "#officeNameErr")).trim() === "", "事業所名の欄に理由が出ている");
+        // 都道府県だけ選んでも、事業種別が空なら止まる
+        await page.selectOption("#newPrefecture", "東京都");
+        await page.click("#saveNewCaseBtn");
+        assert((await textOf(page, "#newPrefectureErr")).trim() === "", "都道府県を選んだのに理由が残っている");
+        await waitText(page, "#newServiceTypeErr", ["事業種別を選んでください"]);
+        assert(await page.locator("#newCaseModal.open").count() === 1, "窓が閉じた");
+        assert(new URL(page.url()).pathname.endsWith("/cases.html") || !page.url().includes("case-detail"), "案件詳細へ進んだ（登録された）");
+        await page.click("#cancelModalBtn");
+        assert((await page.locator("#officeName").inputValue()) === "" && (await page.locator("#newPrefecture").inputValue()) === "", "閉じても入力が残っている");
+        assert((await textOf(page, "#newServiceTypeErr")).trim() === "", "閉じても理由が残っている");
+        assert(await page.locator("#casesBody tr[data-href]").count() === before, "一覧の件数が変わった");
+      } finally {
+        await page.evaluate(() => document.getElementById("newCaseModal").classList.remove("open"));
+      }
     });
   } else {
     await check(role, "案件一覧", "閲覧のみの帯は出ない", async () => {

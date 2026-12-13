@@ -99,6 +99,8 @@ export function buildNewOffice(input, { now } = {}) {
     v[k] = t;
   }
   if (!v.officeName) return { ok: false, error: "事業所名を入れてください" };
+  // 都道府県は必須（2026-12-13 P1。都道府県が空の事業所は、地域の絞り込み・送料・見積書の宛名が空になる）
+  if (!v.prefecture) return { ok: false, error: "都道府県を選んでください。地域ごとの絞り込みや見積書の宛名に使うため、空のままでは登録できません。" };
   v.officeCode = v.officeCode.normalize("NFKC").replace(/[\s-]/g, "");
   if (v.officeCode && !/^\d{10}$/.test(v.officeCode)) return { ok: false, error: "事業所番号は10桁の数字で入れてください" };
   // ハイフンに似た文字（ー −  ‐ ‑ – — ― ｰ など）は半角ハイフンにそろえる（NFKC では変わらないものがある）
@@ -125,4 +127,24 @@ export function officeFormFromExisting(o) {
     addressDetail: x.prefecture || x.city || x.addressDetail ? s(x.addressDetail) : s(x.address),
     phone: s(x.phone),
   };
+}
+
+/**
+ * 案件一覧の「新規案件登録」の入力を確かめる（2026-12-13 P1）。事業所名・都道府県・事業種別が必須。
+ * 戻り値: { ok, errors }（errors は欄ごとの文。cases.js の setFieldError にそのまま渡す）
+ */
+export function validateNewCaseInput(input) {
+  const i = input || {};
+  const errors = {};
+  if (!s(i.officeName)) errors.officeName = "事業所名を入力してください";
+  if (!s(i.prefecture)) errors.prefecture = "都道府県を選んでください";
+  if (!isServiceType(s(i.serviceType))) errors.serviceType = "事業種別を選んでください";
+  return { ok: Object.keys(errors).length === 0, errors };
+}
+
+/** 新規案件登録で、事業所（offices）に書く住所の項目。address は都道府県＋市区町村（LP・見積もり・buildNewOffice と同じ持ち方） */
+export function newCaseOfficeAddress(input) {
+  const i = input || {};
+  const prefecture = s(i.prefecture), city = s(i.city);
+  return { prefecture, city, addressDetail: "", address: [prefecture, city].filter(Boolean).join("") };
 }

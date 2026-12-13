@@ -17,11 +17,12 @@ import {
 import { matchWork, workInfo } from "/js/work-filters.js";
 import { matchAssignee, fillAssigneeSelect, bindPrefSelect, savePref, loadPref } from "/js/assignee-filter.js";
 import { assigneeLabel, userNameMap } from "/js/assignee-label.js"; // 担当の名前は ID からユーザー一覧で引く（2026-12-13 U2a）
-import { areaOf, REGIONS } from "/js/area.js";
+import { areaOf, REGIONS, PREFECTURES } from "/js/area.js";
+import { validateNewCaseInput, newCaseOfficeAddress } from "/js/case-copy.js"; // 新規案件登録の入力の確かめ（2026-12-13 P1）
 import { visitFull, FORMAT_LABELS } from "/js/schedule-core.js";
 import { countBusinessDaysOver, FIRST_CONTACT_LIMIT } from "/js/first-contact.js";
 // 事業種別（cases.serviceType・2026-11-01）。同じ事業所の案件が並んだとき、どの事業かをラベルで見分ける
-import { serviceTypeBadge, serviceTypeOptionsHtml, planHintText, isServiceType } from "/js/service-types.js";
+import { serviceTypeBadge, serviceTypeOptionsHtml, planHintText } from "/js/service-types.js";
 // 進み具合の帯（2026-11-12・CRM改善2 §3.5）。一覧は案件の文書の値だけで出す（出荷・対応記録は読まない）
 import { caseProgress, caseStaleLevel, resolveStaleConfig, staleFilterMatch,
   progressDotsHtml, progressAriaLabel, statusChangePatch } from "/js/case-progress.js";
@@ -544,10 +545,18 @@ function setFieldError(id, msg) {
 
 async function createCase(user) {
   const officeName = document.getElementById("officeName").value.trim();
-  setFieldError("officeName", "");
-  if (!officeName) {
-    setFieldError("officeName", "事業所名を入力してください");
-    document.getElementById("officeName").focus();
+  const newServiceType = document.getElementById("newServiceType")?.value || "";
+  const prefecture = document.getElementById("newPrefecture")?.value || "";
+  const city = document.getElementById("newCity")?.value || "";
+  // 事業所名・都道府県・事業種別は必須（2026-12-13 P1）。空なら欄の下に理由を出して止める
+  const checked = validateNewCaseInput({ officeName, prefecture, serviceType: newServiceType });
+  ["officeName", "newPrefecture", "newServiceType"].forEach((id) => setFieldError(id, ""));
+  if (!checked.ok) {
+    const e = checked.errors;
+    if (e.officeName) setFieldError("officeName", e.officeName);
+    if (e.prefecture) setFieldError("newPrefecture", e.prefecture);
+    if (e.serviceType) setFieldError("newServiceType", e.serviceType);
+    document.getElementById(e.officeName ? "officeName" : e.prefecture ? "newPrefecture" : "newServiceType").focus();
     return;
   }
 
@@ -558,9 +567,9 @@ async function createCase(user) {
   try {
     const now = serverTimestamp();
     const corpName = document.getElementById("corpName").value.trim();
-    const newServiceType = document.getElementById("newServiceType")?.value || "";
     const officeRef = await addDoc(collection(db, "offices"), {
       corpName, officeName,
+      ...newCaseOfficeAddress({ prefecture, city }), // 都道府県・市区町村・address（地域は都道府県から決まる）
       phone: normalizePhone(document.getElementById("contactPhone").value),
       createdAt: now, updatedAt: now,
     });
@@ -573,7 +582,7 @@ async function createCase(user) {
       source: "manual", status: 1, assignedUserId: null, assignedUserName: null,
       ...statusChangePatch(1, now), // 進み具合の帯の日数は作った日から（2026-11-12）
       referralSource: null, // 紹介元は未設定で作る（案件詳細で選ぶ。決め打ちしない）
-      serviceType: isServiceType(newServiceType) ? newServiceType : null, // 事業種別（任意。未設定なら案件詳細で選ぶ）
+      serviceType: newServiceType, // 事業種別（必須。上の確かめで一覧の正式名だと確認済み）
       receivedAt: now, updatedAt: now, cardReaders: [],
       subsidyCategory: null, expectedSubsidyAmount: null, lostReason: null,
       orderedAt: null, completedAt: null,
@@ -600,8 +609,8 @@ function openModal() {
 }
 function closeModal() {
   document.getElementById("newCaseModal").classList.remove("open");
-  setFieldError("officeName", "");
-  ["corpName","officeName","contactName","contactPhone","contactEmail","newCaseMemo","newServiceType"]
+  ["officeName", "newPrefecture", "newServiceType"].forEach((id) => setFieldError(id, ""));
+  ["corpName","officeName","contactName","contactPhone","contactEmail","newCaseMemo","newServiceType","newPrefecture","newCity"]
     .forEach((id) => { const el = document.getElementById(id); if (el) el.value = ""; });
   const hint = document.getElementById("newServicePlanHint"); if (hint) hint.textContent = "";
 }
@@ -636,9 +645,11 @@ onAuthStateChanged(auth, async (user) => {
 
   document.getElementById("logoutBtn").addEventListener("click", () => signOut(auth).then(() => location.href = "/index.html"));
   document.getElementById("newCaseBtn").addEventListener("click", openModal);
+  const prefSel = document.getElementById("newPrefecture"); // 47都道府県（北から順・事業所の画面の新規登録と同じ area.js の一覧）
+  if (prefSel) prefSel.innerHTML = `<option value="">選んでください</option>` + PREFECTURES.map((p) => `<option value="${escHtml(p)}">${escHtml(p)}</option>`).join("");
   const svcSel = document.getElementById("newServiceType");
   if (svcSel) {
-    svcSel.innerHTML = serviceTypeOptionsHtml("", escHtml, { emptyLabel: "未設定（あとで案件詳細で選べます）" });
+    svcSel.innerHTML = serviceTypeOptionsHtml("", escHtml, { emptyLabel: "選んでください" });
     svcSel.addEventListener("change", () => { document.getElementById("newServicePlanHint").textContent = planHintText(svcSel.value); });
   }
   document.getElementById("closeModalBtn").addEventListener("click", closeModal);
