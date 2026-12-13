@@ -24,6 +24,9 @@ import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正�
 import { normalizeEmail } from "/js/normalize.js";
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { confirmSummary, openSendConfirm } from "./quote-send-confirm.js"; // 送る前の確認画面（2026-12-13 U8・見積書の画面と共通）
+// 1件ずつ作った見積もりを「まとめ見積もり」に入れる・外す（2026-12-13 U9a）。判定は quote-group-join-rules.js（サーバーも同じ）
+import { judgeQuoteState, canLeaveState, groupOf } from "./quote-group-join-rules.js";
+import { hasSameCorpCases, openJoinModal, openLeaveConfirm, JOIN_BUTTON_LABEL, LEAVE_BUTTON_LABEL } from "./quote-group-join-ui.js";
 // 案件の事業種別 → プランの既定値（2026-12-04・#539。見積もりページと同じ区分。スタッフが手で変える道は残す）
 import { planOfServiceType, PLAN_LABELS, serviceTypeOptionsHtml, needsServiceTypeBeforeQuote, officeInfoMissing } from "/js/service-types.js";
 import {
@@ -296,6 +299,7 @@ function render() {
         <span style="font-weight:600;font-size:14px">見積もり</span>
         ${latest ? statusBadge(latest.status) : ""}
         <span style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span id="groupJoinSlot" style="display:contents"></span>
           ${quotes.length ? groupDocBtn(latest) : ""}
           ${quotes.length && latest?.status !== "accepted" ? createQuoteBtn(false) : ""}
         </span>
@@ -309,6 +313,44 @@ function render() {
     </div>`;
 
   wire();
+  refreshGroupJoinSlot();
+}
+
+// ---- まとめ見積もりに入れる・外す（2026-12-13 U9a）----
+// 基準の案件の材料（判定の入力）。見積もりは画面で購読している全版
+function joinBaseEntry() {
+  const k = ctx.getCase ? ctx.getCase() : {};
+  return {
+    caseId: ctx.caseId, corpName: k.corpName || "", officeName: k.officeName || "", caseNumber: k.caseNumber || "",
+    quoteGroupId: k.quoteGroupId || "", latestQuoteId: k.latestQuoteId || "", quotes,
+  };
+}
+let joinSlotSeq = 0;
+// 「同じ法人の事業所とまとめる」は、いま入れられる状態の最新の見積もりがあり、同じ法人の他の案件がある（編集できる人）ときだけ。
+// 「まとめから外す」は、まとめに入っていて、申し込み済みでないときだけ。同じ法人の検索は非同期なので、描いたあとで差し込む
+async function refreshGroupJoinSlot() {
+  const mySeq = ++joinSlotSeq;
+  const slot = document.getElementById("groupJoinSlot");
+  if (!slot || !quotes.length || !canEditFiles()) return;
+  const base = joinBaseEntry();
+  const g = groupOf(base);
+  let html = "";
+  if (!g.conflict && canLeaveState(base).ok && g.id) {
+    html += `<button class="btn btn-secondary" id="groupLeaveBtn" data-viewer-lock type="button" data-tip="この事業所をまとめ見積もりから外します。見積もりの版・金額は変わらず、メールも送りません。">
+      <i class="ti ti-unlink" aria-hidden="true"></i> ${esc(LEAVE_BUTTON_LABEL)}</button>`;
+  }
+  if (judgeQuoteState(base, Date.now()).ok && !g.conflict && (await hasSameCorpCases(ctx.db, base))) {
+    html = `<button class="btn btn-secondary" id="groupJoinBtn" data-viewer-lock type="button" data-tip="同じ法人の別の事業所の見積もりを、作り直さずにまとめ見積もり（合計見積書）に入れます。版・金額は変わらず、メールも送りません。">
+      <i class="ti ti-building-community" aria-hidden="true"></i> ${esc(JOIN_BUTTON_LABEL)}</button>` + html;
+  }
+  if (mySeq !== joinSlotSeq) return; // 読んでいる間に描き直された
+  const now = document.getElementById("groupJoinSlot");
+  if (!now) return;
+  now.innerHTML = html;
+  document.getElementById("groupJoinBtn")?.addEventListener("click", () => {
+    openJoinModal({ ctx, base: joinBaseEntry() }).catch((e) => ctx.toast(`まとめる画面を開けませんでした: ${(e && e.message) || e}`));
+  });
+  document.getElementById("groupLeaveBtn")?.addEventListener("click", () => openLeaveConfirm({ ctx, caseId: ctx.caseId }));
 }
 
 // 発注の承諾書（署名者・日付・方法・見積番号と版）と、取り直しのお知らせ。スイッチが切れていても、記録があれば出す

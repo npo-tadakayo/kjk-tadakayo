@@ -9,6 +9,8 @@
 #   ・functions/order-ship-rules.mjs … 認定事業者の受注と出荷のつなぎの判定。正本は admin/js/order-ship-rules.js（2026-11-15 倉庫の発送完了で使う）
 #   ・functions/manual-support-fee.mjs … 伴走支援費の任意の金額の行の判定（標準額 belowStandardCheck ほか）。正本は admin/js/manual-support-fee.js
 #     （2026-12-12 決定19・ズレ一覧 R3: 標準額より安い出荷の見張り onShipmentBelowStandard が画面と同じ判定を使う）
+#   ・functions/quote-group-join-rules.mjs … 1件ずつ作った見積もりを「まとめ見積もり」に入れる・外すときの判定。正本は admin/js/quote-group-join-rules.js
+#     （2026-12-13 画面の改良 第4弾 U9a: 画面の入れる画面と Callable staffJoinQuoteGroup / staffLeaveQuoteGroup が同じ判定を使う）
 #     functions は CommonJS で ESM の admin 側を require できないため、拡張子だけ .mjs にしたバイト単位で同じコピーを置く。
 # 違っていたら正本（admin 側）からコピーし直して揃える。
 cd "$(dirname "$0")/.."
@@ -59,6 +61,12 @@ if cmp -s admin/js/manual-support-fee.js functions/manual-support-fee.mjs; then
   echo "OK: admin/js/manual-support-fee.js と functions/manual-support-fee.mjs は一致"
 else
   echo "NG: admin/js/manual-support-fee.js と functions/manual-support-fee.mjs が違う。cp admin/js/manual-support-fee.js functions/manual-support-fee.mjs"
+  ok=0
+fi
+if cmp -s admin/js/quote-group-join-rules.js functions/quote-group-join-rules.mjs; then
+  echo "OK: admin/js/quote-group-join-rules.js と functions/quote-group-join-rules.mjs は一致"
+else
+  echo "NG: admin/js/quote-group-join-rules.js と functions/quote-group-join-rules.mjs が違う。cp admin/js/quote-group-join-rules.js functions/quote-group-join-rules.mjs"
   ok=0
 fi
 [ "$ok" = "1" ] && exit 0 || exit 1
