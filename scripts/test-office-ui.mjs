@@ -49,4 +49,17 @@ ok(/shipmentsToCheck/.test(js) && js.includes("送付先・数量を直す") && 
 ok(/shipmentsUpdated/.test(js), "直した出荷の件数を出していない");
 ok(js.includes("下書きの出荷"), "編集前の注意に出荷のことが無い");
 ok(/shipmentSyncPlan/.test(stubs) && /shipmentsToCheck/.test(stubs), "代役が出荷の届け先を直していない");
+// U11: 都道府県が未入力（2026-12-14）
+for (const id of ["prefMissingBadge", "prefMissingOnly", "efPrefecture", "efCity", "efPrefHint"]) ok(html.includes(`id="${id}"`), `offices.html に ${id} が無い`);
+ok(html.includes("都道府県が未入力だけ"), "チェックボックスの文言");
+ok(js.includes("都道府県が未入力") && !js.includes("住所が未登録"), "絞り込みの表示名");
+ok(/prefMissing\s*=\s*!o\.mergedInto && !String\(o\.prefecture/.test(js), "未入力の数え方（統合済みを除き、データの prefecture が空）");
+ok(/offices\.prefMissingOnly/.test(js), "チェックの選択を保存していない");
+ok(/（推定）/.test(js) && /県が未入力/.test(js), "推定の表示・バッジが無い");
+ok(/prefecture: \$\("efPrefecture"\)\.value, city: \$\("efCity"\)\.value/.test(js), "編集の patch に都道府県・市区町村が入っていない");
+ok(/composeOfficeAddress/.test(stubs), "練習の代役が composeOfficeAddress を使っていない");
+{
+  const fn = rd("functions/index.js");
+  ok(/om\.composeOfficeAddress\(o, p\)/.test(fn), "updateOffice が composeOfficeAddress を使っていない");
+}
 console.log(`test-office-ui: ${n} checks passed`);

@@ -4662,6 +4662,12 @@ exports.updateOffice = onCall(
       const newCorp = "corpName" in p ? p.corpName : oldCorp;
       const nameChanged = newName !== oldName, corpChanged = newCorp !== oldCorp;
 
+      // 住所と 都道府県・市区町村・番地 をそろえる（U11）。保存する最終の住所は comp.fields.address（県が無い住所は「県＋住所」に直る）
+      const { prefecture: _pf, city: _ct, ...pBase } = p; // 都道府県・市区町村は comp.fields で書く（空で今の値を消さない）
+      const comp = om.composeOfficeAddress(o, p);
+      if (!comp.ok) throw new HttpsError("invalid-argument", comp.error);
+      const f = comp.fields;
+      if ("address" in f && f.address !== String(o.address || "").trim()) pBase.address = f.address;
       let casesUpdated = 0;
       if (nameChanged || corpChanged) {
         const cs = await db.collection("cases").where("officeId", "==", officeId).get();
@@ -4689,11 +4695,10 @@ exports.updateOffice = onCall(
         casesUpdated = targets.length;
       }
       // まだ出していない出荷の届け先の写しも直す（依頼済みは知らせるだけ）。事業所を書く前に行う（途中で落ちても呼び直せば続く）
-      const ships = await syncOfficeShipments(om, officeId, o, { ...o, ...p }, me);
+      const ships = await syncOfficeShipments(om, officeId, o, { ...o, ...pBase }, me);
 
-      const upd = { ...p, updatedAt: now, updatedBy: me.email };
+      const upd = { ...pBase, ...f, updatedAt: now, updatedBy: me.email };
       if (nameChanged) upd.aliases = om.buildAliases({ aliases: o.aliases, officeName: oldName }, {}, newName);
-      if ("address" in p && p.address !== String(o.address || "").trim()) Object.assign(upd, splitOfficeAddress(p.address));
       await db.runTransaction(async (tx) => {
         const cur = await tx.get(ref);
         if (!cur.exists) throw new HttpsError("not-found", "事業所が見つかりません");

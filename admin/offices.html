@@ -50,6 +50,9 @@
           <span class="badge badge-2" id="dupBadge" style="font-size:12px"></span>
           <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;min-height:36px">
             <input type="checkbox" id="dupOnly" style="width:16px;height:16px;accent-color:var(--color-primary)">重複の候補だけ</label>
+          <span class="badge badge-reply" id="prefMissingBadge" style="font-size:12px"></span>
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;min-height:36px">
+            <input type="checkbox" id="prefMissingOnly" style="width:16px;height:16px;accent-color:var(--color-primary)">都道府県が未入力だけ</label>
           <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;min-height:36px">
             <input type="checkbox" id="showMerged" style="width:16px;height:16px;accent-color:var(--color-primary)">統合済みも表示</label>
         </div>
@@ -76,6 +79,9 @@
         <div class="form-group"><label class="form-label" for="efOfficeName">事業所名（必須）</label><input class="form-control" id="efOfficeName" type="text" maxlength="200"></div>
         <div class="form-group"><label class="form-label" for="efCorpName">法人名</label><input class="form-control" id="efCorpName" type="text" maxlength="200"></div>
         <div class="form-group"><label class="form-label" for="efPostalCode">郵便番号</label><input class="form-control" id="efPostalCode" type="text" maxlength="200"></div>
+        <div class="form-group"><label class="form-label" for="efPrefecture">都道府県</label><select class="form-control" id="efPrefecture"><option value="">選んでください</option></select>
+          <p id="efPrefHint" style="display:none;font-size:12px;color:var(--color-ink-muted);margin:4px 0 0">住所から推定しました。正しければそのまま保存してください</p></div>
+        <div class="form-group"><label class="form-label" for="efCity">市区町村</label><input class="form-control" id="efCity" type="text" maxlength="200" placeholder="例: 袋井市"></div>
         <div class="form-group"><label class="form-label" for="efAddress">住所</label><input class="form-control" id="efAddress" type="text" maxlength="200"></div>
         <div class="form-group"><label class="form-label" for="efPhone">電話</label><input class="form-control" id="efPhone" type="text" maxlength="200"></div>
         <p id="efNotice" role="status" style="display:none;font-size:13px;font-weight:700;margin:0"></p>

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, readActivities, putMissingCaseReply, MISSING_CASE_ACT, putGroupReplyMarks, deleteReplyWaitData, readReplyWaitDays } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, PREFO, putPrefOffices, deletePrefOffices, readActivities, putMissingCaseReply, MISSING_CASE_ACT, putGroupReplyMarks, deleteReplyWaitData, readReplyWaitDays } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
@@ -45,7 +45,7 @@ async function check(role, screen, name, fn) {
 }
 function assert(cond, msg) { if (!cond) throw new Error(msg); }
 
-const SCREEN_WORDS = { cases: "案件一覧", detail: "案件詳細", kanban: "カンバン", supply: "出荷・請求", others: "ほかの画面" };
+const SCREEN_WORDS = { "offices-pref": "事業所", cases: "案件一覧", detail: "案件詳細", kanban: "カンバン", supply: "出荷・請求", others: "ほかの画面" };
 
 // ===== ログイン（Auth エミュレータのポップアップ: Add new account → メール → Sign in） =====
 async function login(ctx, page, user) {
@@ -1349,6 +1349,72 @@ async function runRole(browser, roleKey) {
       await page.locator("#doc").waitFor({ state: "visible", timeout: WAIT });
       await page.fill("#mnSearch", "宛名");
     });
+  }
+
+  // ===== 事業所: 都道府県が未入力（2026-12-14 U11）=====
+  // スタッフで確かめる。県が入っている事業所と県の無い住所の事業所を足して、確かめ終えたら消す。保存（Callable）は押さない（サーバー側は emulator テスト）
+  if (role === "staff") {
+    screen = "offices-pref";
+    await putPrefOffices();
+    try {
+      await page.goto(`${BASE}/offices.html?emu=1`);
+      const rowOf = (name) => page.locator(`#officesBody tr[data-key]`, { hasText: name });
+      await check(role, "事業所", "県が未入力の事業所に「県が未入力」の印・住所から分かるときは「（推定）」、県が入っていれば印なし。一覧の上に件数のバッジ", async () => {
+        await rowOf(PREFO.noPref.office).first().waitFor({ timeout: WAIT });
+        const a = await rowOf(OFFICES.A.officeName).first().innerText();
+        assert(a.includes("（推定）東京都") && a.includes("県が未入力"), `推定の表示: ${a.slice(0, 80)}`);
+        const b = await rowOf(PREFO.noPref.office).first().innerText();
+        assert(b.includes("県が未入力") && !b.includes("（推定）"), `推定できない行: ${b.slice(0, 80)}`);
+        const w = await rowOf(PREFO.withPref.office).first().innerText();
+        assert(w.includes("静岡県") && !w.includes("県が未入力") && !w.includes("（推定）"), `県のある行: ${w.slice(0, 80)}`);
+        const t = await textOf(page, "#prefMissingBadge");
+        assert(/^都道府県が未入力 \d+件$/.test(t.trim()), `バッジ: ${t}`);
+        const n = Number(t.match(/(\d+)件/)[1]);
+        assert(n >= 3, `未入力は seed の2件と確認用1件の3件以上のはず: ${n}`);
+      });
+      await check(role, "事業所", "「都道府県が未入力だけ」で、県が入っている事業所は消え、未入力の事業所は残る。選択は読み直しても残る", async () => {
+        await page.check("#prefMissingOnly");
+        await rowOf(PREFO.withPref.office).first().waitFor({ state: "detached", timeout: WAIT });
+        assert((await rowOf(PREFO.noPref.office).count()) === 1 && (await rowOf(OFFICES.A.officeName).count()) === 1, "未入力の事業所が消えた");
+        await page.reload();
+        await rowOf(PREFO.noPref.office).first().waitFor({ timeout: WAIT });
+        assert(await page.isChecked("#prefMissingOnly"), "選択が残っていない");
+        assert((await rowOf(PREFO.withPref.office).count()) === 0, "読み直したら県のある事業所が出ている");
+        await page.uncheck("#prefMissingOnly");
+        await rowOf(PREFO.withPref.office).first().waitFor({ timeout: WAIT });
+      });
+      await check(role, "事業所", "都道府県の絞り込みの「都道府県が未入力」（__none__）は、データの県が空の事業所だけ", async () => {
+        const label = await page.locator('#prefFilter option[value="__none__"]').innerText();
+        assert(label.trim() === "都道府県が未入力", `表示名: ${label}`);
+        await page.selectOption("#prefFilter", "__none__");
+        await rowOf(PREFO.withPref.office).first().waitFor({ state: "detached", timeout: WAIT });
+        assert((await rowOf(OFFICES.A.officeName).count()) === 1, "住所から推定できる未入力の事業所も出るはず");
+        await page.selectOption("#prefFilter", "");
+      });
+      await check(role, "事業所", "編集の窓: 県が未入力なら、住所から推定した県が最初から選ばれ「住所から推定しました」が出る。県が入っていれば出ない・市区町村の欄がある", async () => {
+        await rowOf(OFFICES.A.officeName).first().locator(".row-menu-btn").click();
+        await page.locator('#rowMenu [data-act="edit"]').click();
+        await page.locator("#editModal.open").waitFor({ timeout: WAIT });
+        assert((await page.inputValue("#efPrefecture")) === "東京都", `選ばれた県: ${await page.inputValue("#efPrefecture")}`);
+        assert((await page.locator("#efPrefecture option").count()) === 48, "選択肢は先頭の「選んでください」＋47");
+        assert((await page.locator("#efPrefecture option").first().innerText()).trim() === "選んでください", "先頭の選択肢");
+        assert((await textOf(page, "#efPrefHint")).includes("住所から推定しました。正しければそのまま保存してください"), "推定の注記");
+        await page.selectOption("#efPrefecture", "大阪府");
+        assert(!(await page.locator("#efPrefHint").isVisible()), "選び直したのに注記が残っている");
+        await page.click("#editCancelBtn");
+        await rowOf(PREFO.noPref.office).first().locator(".row-menu-btn").click();
+        await page.locator('#rowMenu [data-act="edit"]').click();
+        await page.locator("#editModal.open").waitFor({ timeout: WAIT });
+        assert((await page.inputValue("#efPrefecture")) === "" && !(await page.locator("#efPrefHint").isVisible()), "推定できない事業所は未選択・注記なし");
+        await page.click("#editCancelBtn");
+        await rowOf(PREFO.withPref.office).first().locator(".row-menu-btn").click();
+        await page.locator('#rowMenu [data-act="edit"]').click();
+        await page.locator("#editModal.open").waitFor({ timeout: WAIT });
+        assert((await page.inputValue("#efPrefecture")) === "静岡県" && (await page.inputValue("#efCity")) === "袋井市" && !(await page.locator("#efPrefHint").isVisible()), "県のある事業所は今の値・注記なし");
+        await page.click("#editCancelBtn");
+      });
+    } finally { await deletePrefOffices(); }
+    await noErrors("offices-pref");
   }
 
   const stray = dialogs.filter((d) => !(role === "trainee" && d.screen === "detail" && d.msg.includes("案件が見つかりません"))

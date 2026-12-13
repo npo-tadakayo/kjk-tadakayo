@@ -6,6 +6,20 @@
 
 // 編集・統合で書き換えてよい項目（これ以外は invalid-argument）
 export const EDITABLE_FIELDS = ["officeName", "corpName", "address", "phone", "postalCode"];
+// 都道府県・市区町村は「住所の部品」。updateOffice の patch では受け付けるが、統合（resolveKeep）と
+// 出荷の届け先の同期（shipmentSyncPlan）には使わないので EDITABLE_FIELDS には入れない（2026-12-14 U11）
+export const ADDRESS_PART_FIELDS = ["prefecture", "city"];
+// 47都道府県（画面の area.js の PREFECTURES と同じ。このファイルは import なしなので写しを持つ。テストで一致を確かめる）
+export const PREFECTURE_NAMES = [
+  "北海道",
+  "青森県", "岩手県", "宮城県", "秋田県", "山形県", "福島県",
+  "茨城県", "栃木県", "群馬県", "埼玉県", "千葉県", "東京都", "神奈川県",
+  "新潟県", "富山県", "石川県", "福井県", "山梨県", "長野県", "岐阜県", "静岡県", "愛知県",
+  "三重県", "滋賀県", "京都府", "大阪府", "兵庫県", "奈良県", "和歌山県",
+  "鳥取県", "島根県", "岡山県", "広島県", "山口県",
+  "徳島県", "香川県", "愛媛県", "高知県",
+  "福岡県", "佐賀県", "長崎県", "熊本県", "大分県", "宮崎県", "鹿児島県", "沖縄県",
+];
 const MAX_LEN = 200;
 const MAX_HOPS = 5; // mergedInto をたどる上限（循環・長い鎖で止まらないように）
 
@@ -30,22 +44,110 @@ const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
 const str = (v) => (v == null ? "" : String(v)).trim();
 
 // updateOffice の patch を検証し、きれいにした patch を返す。
-// 入れてよいのは EDITABLE_FIELDS だけ・文字列だけ・前後空白を除く・各200字まで・事業所名は空にできない。
+// 入れてよいのは EDITABLE_FIELDS と ADDRESS_PART_FIELDS（都道府県は空か47のどれか）だけ・文字列だけ・前後空白を除く・各200字まで・事業所名は空にできない。
 export function validatePatch(patch) {
   if (!isObj(patch)) return { ok: false, error: "変更内容の形が正しくありません" };
   const keys = Object.keys(patch);
   if (!keys.length) return { ok: false, error: "変更する項目がありません" };
   const out = {};
   for (const k of keys) {
-    if (!EDITABLE_FIELDS.includes(k)) return { ok: false, error: `この項目は変更できません: ${k}` };
+    if (!EDITABLE_FIELDS.includes(k) && !ADDRESS_PART_FIELDS.includes(k)) return { ok: false, error: `この項目は変更できません: ${k}` };
     const v = patch[k];
     if (typeof v !== "string") return { ok: false, error: `${k} は文字で入れてください` };
     const t = v.trim();
     if (t.length > MAX_LEN) return { ok: false, error: `${k} は${MAX_LEN}字以内で入れてください` };
+    if (k === "prefecture" && t && !PREFECTURE_NAMES.includes(t)) return { ok: false, error: "都道府県は一覧から選んでください" };
     out[k] = t;
   }
   if ("officeName" in out && !out.officeName) return { ok: false, error: "事業所名は空にできません" };
   return { ok: true, patch: out };
+}
+
+// 住所の先頭から「都道府県」「市区町村」を拾う（functions/index.js の regionFromAddress と同じ。郵便番号・空白は除いて読む）。
+// 政令市は「大阪市北区」まで、郡部は「八重瀬町」（郡名を除く）。取れなければ空オブジェクト
+function regionOfAddress(addr) {
+  const a = String(addr || "").replace(/^\s*〒?\s*\d{3}-?\d{4}\s*/, "").replace(/\s+/g, "");
+  const m = /^(東京都|北海道|(?:京都|大阪)府|.{2,3}?県)/.exec(a);
+  if (!m) return {};
+  const rest = a.slice(m[1].length);
+  const iShi = rest.indexOf("市"), iGun = rest.indexOf("郡");
+  let city = "";
+  if (iGun > 0 && (iShi < 0 || iGun < iShi)) {
+    const g = /^.+?郡(.+?[町村])/.exec(rest);
+    if (g && !g[1].includes("市")) city = g[1];
+  }
+  if (!city) {
+    const c = /^(.+?市.+?区|.+?[市区町村])/.exec(rest);
+    if (c) city = c[1];
+    if (/^.+?市.+?区$/.test(city) && !/^(札幌|仙台|さいたま|千葉|横浜|川崎|相模原|新潟|静岡|浜松|名古屋|京都|大阪|堺|神戸|岡山|広島|北九州|福岡|熊本)市/.test(city)) {
+      city = city.replace(/^(.+?市).*$/, "$1");
+    }
+  }
+  return { prefecture: m[1], city };
+}
+
+// 事業所を直すとき、住所（address）と 都道府県・市区町村・番地（prefecture / city / addressDetail）をそろえる。
+// 見積書の宛名は prefecture+city+addressDetail をつなげて作るので、食い違わないようにする（2026-12-14 U11）。
+// current は今の事業所、patch は validatePatch を通した変更（address / prefecture / city のどれかが入る）。
+// 戻り値 { ok:true, fields } … fields は保存する項目だけ（何も変わらないときは {}）。address を含むときは「保存する最終の住所」。
+//       { ok:false, error } … 住所の県と選んだ県（市区町村）が違うとき。保存を止める。
+//   ・住所に県名があればその県。選んだ県と違えばエラー
+//   ・住所に県名が無ければ、選んだ県 → 今の県 の順。決まれば住所も「県＋住所」に直す。決まらなければ県は空のまま（今の値は消さない）
+//   ・住所が空のときは prefecture・city だけ（address・addressDetail は空）
+//   ・先頭の郵便番号は住所に残し、分割には使わない
+export function composeOfficeAddress(current, patch, prefectures) {
+  const cur = isObj(current) ? current : {}, p = isObj(patch) ? patch : {};
+  const list = Array.isArray(prefectures) && prefectures.length ? prefectures : PREFECTURE_NAMES;
+  const addrTouched = "address" in p && str(p.address) !== str(cur.address);
+  const selPref = "prefecture" in p ? str(p.prefecture) : "";
+  const cityTouched = "city" in p;
+  if (!addrTouched && !selPref && !cityTouched) return { ok: true, fields: {} };
+  const selCity = cityTouched ? str(p.city) : "";
+  const raw = str("address" in p ? p.address : cur.address);
+  const curPref = str(cur.prefecture), curCity = str(cur.city);
+  if (selPref && !list.includes(selPref)) return { ok: false, error: "都道府県は一覧から選んでください" };
+
+  if (!raw) { // 住所が空: 県・市区町村だけ（どちらも今の値は消さない。選んだものがあればそれ）
+    return { ok: true, fields: { address: "", prefecture: selPref || curPref, city: cityTouched ? selCity : curCity, addressDetail: "" } };
+  }
+  const pm = /^\s*〒?\s*\d{3}-?\d{4}\s*/.exec(raw);
+  const head = pm ? pm[0] : "";                     // 先頭の郵便番号（住所にはそのまま残す）
+  const body = raw.slice(head.length);              // 郵便番号より後ろ（入力のまま）
+  const bodyNoWs = body.replace(/\s+/g, "");
+  const ar = regionOfAddress(raw);
+  const addrPref = ar.prefecture || "";
+  if (addrPref && selPref && addrPref !== selPref) {
+    return { ok: false, error: `住所の都道府県（${addrPref}）と選んだ都道府県（${selPref}）が違います` };
+  }
+  const pref = addrPref || selPref || curPref;
+  if (!pref) { // 県が決まらない: 今まで通り（県は空のまま・番地に住所ぜんぶ）。市区町村は触っていなければ今の値を消さない
+    return { ok: true, fields: { address: raw, prefecture: "", city: cityTouched ? selCity : curCity, addressDetail: raw } };
+  }
+  // 住所の先頭に県が無いのに、途中に県名がある（「株式会社〇〇 静岡県…」など）: 先頭に県を足すと二重になるので止める
+  if (!addrPref) {
+    const inside = list.find((x) => bodyNoWs.includes(x));
+    if (inside) return { ok: false, error: `住所の途中に「${inside}」があります。住所が都道府県から始まるように直してください` };
+  }
+  const afterPref = addrPref ? bodyNoWs.slice(addrPref.length) : bodyNoWs; // 県より後ろ（空白なし）
+  const parsed = regionOfAddress(pref + afterPref);
+  const addrCity = parsed.city && afterPref.startsWith(parsed.city) ? parsed.city : "";
+  if (addrCity && selCity && normName(addrCity) !== normName(selCity)) {
+    return { ok: false, error: `住所の市区町村（${addrCity}）と入力した市区町村（${selCity}）が違います` };
+  }
+  let address = raw, city = addrCity, detail = afterPref.slice(addrCity.length);
+  const gun = /^(.+?郡)/.exec(afterPref);
+  if (!addrCity && selCity && gun && afterPref.startsWith(gun[1] + selCity)) {
+    // 郡部（「島尻郡八重瀬町…」）: 住所は変えず、市区町村は入力の町村名・番地は町村名より後ろ
+    return { ok: true, fields: { address: addrPref ? raw : head + pref + body, prefecture: pref, city: selCity, addressDetail: afterPref.slice(gun[1].length + selCity.length) } };
+  }
+  if (!addrCity && selCity) {
+    // 住所から市区町村が読み取れない: 入力した市区町村が住所の先頭にあればそれを使い、無ければ住所の前に足す
+    city = selCity;
+    if (afterPref.startsWith(selCity)) detail = afterPref.slice(selCity.length);
+    else { detail = afterPref; address = head + pref + selCity + (addrPref ? afterPref : body); }
+  }
+  if (!addrPref && address === raw) address = head + pref + body; // 住所に県が無かったので「県＋住所」に直す
+  return { ok: true, fields: { address, prefecture: pref, city, addressDetail: detail } };
 }
 
 // 統合で残す側の値を決める。keep[項目] が "from" なら消える側、それ以外（省略含む）は残す側。
