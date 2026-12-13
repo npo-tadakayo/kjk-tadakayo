@@ -10,10 +10,11 @@ import { yen } from "./money-format.js";
 import { collection, query, where, getDocs } from "/js/fs.js";
 import { httpsCallable } from "/js/fn.js";
 import { checkJoinCandidates, groupOf, normalizeCorpName, corpOf, pickLatest, MAX_GROUP_SIZE } from "./quote-group-join-rules.js";
+import { GROUP_WARNING } from "./quote-group-create-model.js"; // 警告の文は「まとめて作る」（U9b）と1か所で持つ
 
 export const JOIN_BUTTON_LABEL = "同じ法人の事業所とまとめる";
 export const LEAVE_BUTTON_LABEL = "まとめから外す";
-export const JOIN_WARNING = "まとめると、申し込みは全事業所で1件の承諾書になります。どれか1件でも承諾書が通らないと、どの事業所も受注確定になりません。";
+export const JOIN_WARNING = GROUP_WARNING;
 export const JOIN_NOMAIL = "まとめに入れても、メールは送りません。金額と版も変わりません。";
 export const LEAVE_TEXT = "この事業所をまとめ見積もりから外します。見積もりの版・金額は変わらず、メールも送りません。残りが1事業所だけになるときは、まとめそのものがなくなります。";
 const STATE_LABEL = { issued: "発行済み", accepted: "申し込み済み", superseded: "旧版", expired: "期限切れ" };
@@ -124,7 +125,7 @@ const STYLE = `
 .qgj-btn.primary{background:#c02828;border-color:#c02828;color:#fff}
 .qgj-btn:disabled{opacity:.5;cursor:not-allowed}
 `;
-function ensureStyle() {
+export function ensureStyle() {
   if (typeof document === "undefined" || document.getElementById("qgjStyle")) return;
   const el = document.createElement("style");
   el.id = "qgjStyle";
@@ -133,19 +134,20 @@ function ensureStyle() {
 }
 
 /** 案件ドキュメント → 判定の材料（quotes は別に渡す） */
-function entryOf(caseId, k, quotes) {
+export function entryOf(caseId, k, quotes) {
   return {
     caseId, corpName: k.corpName || "", officeName: k.officeName || "", caseNumber: k.caseNumber || "",
     quoteGroupId: k.quoteGroupId || "", latestQuoteId: k.latestQuoteId || "", quotes: quotes || [],
+    officeId: k.officeId || "", serviceType: typeof k.serviceType === "string" ? k.serviceType : "", archived: !!k.archived, // まとめて作る（U9b）が使う
   };
 }
-async function quotesOfCase(db, caseId) {
+export async function quotesOfCase(db, caseId) {
   const snap = await getDocs(query(collection(db, "quotes"), where("caseId", "==", caseId)));
   return snap.docs.map((d) => ({ _id: d.id, ...d.data() }));
 }
 
 // 同じ法人の他の案件（アーカイブ済みは除く）。法人名はそのままとそろえた形の2通りで引き、そろえた形が同じものだけ残す
-async function sameCorpCases(db, base) {
+export async function sameCorpCases(db, base) {
   const norm = normalizeCorpName(corpOf(base));
   if (!norm) return [];
   const seen = new Map();
@@ -183,7 +185,8 @@ export async function loadJoinContext(db, base) {
 }
 
 // 共通: 重ねて出す・Esc・外側・フォーカスを中で回す
-function mountModal(html) {
+// opts.closeOnOverlay=false … 外側を押しても閉じない（入力の多い「まとめて作る」用）
+export function mountModal(html, opts = {}) {
   ensureStyle();
   const prev = document.activeElement;
   const host = document.createElement("div");
@@ -203,20 +206,21 @@ function mountModal(html) {
   function onKey(e) {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); api.close(); return; }
     if (e.key === "Tab") {
-      const items = [...host.querySelectorAll("button:not([disabled]),input:not([disabled]),a[href]")];
+      const items = [...host.querySelectorAll("button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]")].filter((el) => !el.hidden && !el.closest("[hidden]"));
       if (!items.length) return;
       const first = items[0], last = items[items.length - 1];
+      if (!items.includes(document.activeElement)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return; } // 見出し（段が変わるたびにフォーカスを置く）や外にいるときは、中の端へ入れる
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
   }
   document.addEventListener("keydown", onKey, true);
   api.$("qgjCancel").addEventListener("click", api.close);
-  api.$("qgjOverlay").addEventListener("click", (e) => { if (e.target.id === "qgjOverlay") api.close(); });
+  if (opts.closeOnOverlay !== false) api.$("qgjOverlay").addEventListener("click", (e) => { if (e.target.id === "qgjOverlay") api.close(); });
   return api;
 }
 
-function showError(api, text) {
+export function showError(api, text) {
   const el = api.$("qgjError");
   if (!el) return;
   el.textContent = text;

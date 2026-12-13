@@ -326,3 +326,49 @@ export async function deleteGroupJoinCases() {
     await req("DELETE", `${DOCS()}/cases/${c.caseId}`).catch(() => {});
   }
 }
+
+// 「同じ法人の事業所をまとめて見積もる」（2026-12-13 U9b）の確認用。ほかの案件と混ざらないよう法人名を専用にする。
+// 基準 A（訪問介護・発行中の見積もりあり）・B（事業種別が空・見積もりなし）・C（申し込み済み）・案件の無い事業所 D（offices だけ）。
+// 一覧の件数などを変えないよう、seed には入れず、確かめる直前に足して直後に消す
+export const GRPC = {
+  corp: "【確認用】まとめ法人",
+  base: { caseId: "ui-case-grpc-a", quoteId: "ui-quote-grpc-a", caseNumber: 81, office: "【確認用】作るA" },
+  b: { caseId: "ui-case-grpc-b", caseNumber: 82, office: "【確認用】作るB" },
+  c: { caseId: "ui-case-grpc-c", quoteId: "ui-quote-grpc-c", caseNumber: 83, office: "【確認用】作るC（申し込み済み）" },
+  noCaseOffice: { id: "ui-office-grpc-d", office: "【確認用】案件なしの事業所D" },
+};
+export async function putGroupCreateCases() {
+  assertLocal();
+  const now = new Date();
+  const kase = (c, extra) => ({
+    caseNumber: c.caseNumber, officeId: `office-${c.caseId}`, officeName: c.office, corpName: GRPC.corp,
+    contactName: "テスト 担当", contactEmail: "contact@example.com", contactPhone: "050-0000-0000",
+    source: "manual", status: 3, assignedUserId: USERS.staff.email, assignedUserName: USERS.staff.name,
+    referralSource: null, receivedAt: now, updatedAt: now, cardReaders: [], ...extra,
+  });
+  const quote = (c, status) => ({
+    caseId: c.caseId, officeId: `office-${c.caseId}`, caseNumber: c.caseNumber, estNo: `EST-UI-${c.caseNumber}`, version: 1, status,
+    plan: "houmon", planLabel: "訪問・通所・短期滞在系", items: [], amounts: { totalIncl: 64000, selfPay: 0, grantAmt: 64000 },
+    contactEmail: "contact@example.com", corpName: GRPC.corp, officeName: c.office, contactName: "テスト 担当",
+    pdfPath: null, pdfUrl: null, createdAt: now, validUntil: new Date(Date.now() + 30 * 86400000), accessToken: "0".repeat(32),
+  });
+  await req("PATCH", `${DOCS()}/cases/${GRPC.base.caseId}`, { fields: fields(kase(GRPC.base, { serviceType: "訪問介護", latestQuoteId: GRPC.base.quoteId })) });
+  await req("PATCH", `${DOCS()}/quotes/${GRPC.base.quoteId}`, { fields: fields(quote(GRPC.base, "issued")) });
+  await req("PATCH", `${DOCS()}/cases/${GRPC.b.caseId}`, { fields: fields(kase(GRPC.b, { serviceType: null })) });
+  await req("PATCH", `${DOCS()}/cases/${GRPC.c.caseId}`, { fields: fields(kase(GRPC.c, { serviceType: "訪問介護", latestQuoteId: GRPC.c.quoteId })) });
+  await req("PATCH", `${DOCS()}/quotes/${GRPC.c.quoteId}`, { fields: fields(quote(GRPC.c, "accepted")) });
+  await req("PATCH", `${DOCS()}/offices/${GRPC.noCaseOffice.id}`, { fields: fields({ corpName: GRPC.corp, officeName: GRPC.noCaseOffice.office }) });
+}
+// 作ったか・書かれたかの確かめ: 基準の案件のまとめの印と最新の見積もり、B の事業種別
+export async function readGroupCreateState() {
+  assertLocal();
+  const k = (await (await req("GET", `${DOCS()}/cases/${GRPC.base.caseId}`)).json()).fields || {};
+  const kb = (await (await req("GET", `${DOCS()}/cases/${GRPC.b.caseId}`)).json()).fields || {};
+  return { baseGroupId: k.quoteGroupId?.stringValue || null, baseLatest: k.latestQuoteId?.stringValue || null, bServiceType: kb.serviceType?.stringValue || null, bLatest: kb.latestQuoteId?.stringValue || null };
+}
+export async function deleteGroupCreateCases() {
+  assertLocal();
+  for (const id of [GRPC.base.quoteId, GRPC.c.quoteId]) await req("DELETE", `${DOCS()}/quotes/${id}`).catch(() => {});
+  for (const id of [GRPC.base.caseId, GRPC.b.caseId, GRPC.c.caseId]) await req("DELETE", `${DOCS()}/cases/${id}`).catch(() => {});
+  await req("DELETE", `${DOCS()}/offices/${GRPC.noCaseOffice.id}`).catch(() => {});
+}

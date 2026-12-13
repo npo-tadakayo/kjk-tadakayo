@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
@@ -779,6 +779,161 @@ async function runRole(browser, roleKey) {
     } finally {
       page.off("request", onReq2);
       await deleteGroupJoinCases();
+    }
+  }
+  screen = "detail";
+
+  // ===== 同じ法人の事業所をまとめて見積もる（2026-12-13 U9b）: ステップ形式の画面を開いて進め、「作る」は押さずにやめる。作る操作そのものは Functions が要るのでここでは押さない（サーバー側は emulator テスト） =====
+  screen = "group-create";
+  if (role === "staff" || role === "viewer") {
+    const writes = []; // まとめて作る Callable の呼び出し
+    const onReq3 = (r) => { if (/\/staffCreateQuoteGroup(\?|$)/.test(r.url()) && r.method() === "POST") writes.push(r.url()); };
+    page.on("request", onReq3);
+    try {
+      await putGroupCreateCases();
+      await page.goto(`${BASE}/case-detail.html?id=${GRPC.base.caseId}&emu=1`);
+      await page.locator("#quoteCard").waitFor({ state: "visible", timeout: WAIT });
+      await page.waitForTimeout(1500); // 同じ法人の検索（非同期）が終わるのを待つ
+      if (role === "viewer") {
+        await check(role, "案件詳細", "まとめて作る: 閲覧のみには「同じ法人の事業所をまとめて見積もる」が出ない", async () => {
+          assert((await page.locator("#groupCreateBtn").count()) === 0, "ボタンが出ている");
+        });
+      } else {
+        const btn = page.locator("#groupCreateBtn");
+        const step = () => textOf(page, "#qgjTitle");
+        await check(role, "案件詳細", "まとめて作る: 同じ法人の他の案件があれば「同じ法人の事業所をまとめて見積もる」が出る", async () => {
+          await btn.waitFor({ state: "visible", timeout: WAIT });
+          assert((await textOf(page, "#groupCreateBtn")).includes("同じ法人の事業所をまとめて見積もる"), "文言");
+        });
+        await check(role, "案件詳細", "まとめて作る: 押すとステップ1の画面が開く（dialog・見出しにフォーカス・警告・メールを送らない旨）", async () => {
+          await btn.click({ timeout: WAIT });
+          await page.locator("#qgjOverlay").waitFor({ state: "visible", timeout: WAIT });
+          const dlg = page.locator('#qgjOverlay [role="dialog"]');
+          assert((await dlg.getAttribute("aria-modal")) === "true" && (await dlg.getAttribute("aria-labelledby")) === "qgjTitle", "dialog の属性");
+          assert((await step()) === "ステップ1 / 5：法人", `見出し: ${await step()}`);
+          assert((await page.evaluate(() => document.activeElement?.id)) === "qgjTitle", "見出しにフォーカスが無い");
+          const t = await textOf(page, "#qgjOverlay");
+          for (const w of [GRPC.corp, "まとめると、申し込みは全事業所で1件の承諾書になります。どれか1件でも承諾書が通らないと、どの事業所も受注確定になりません。", "作るだけで、メールは送りません。送るのは合計見積書の画面からです。", "0台"]) assert(t.includes(w), `「${w}」が出ていない`);
+          assert(writes.length === 0, "開いただけで書く道が呼ばれた");
+        });
+        await check(role, "案件詳細", "まとめて作る: ステップ2は事業所の一覧（この案件は外せない・申し込み済みは理由つきで選べない・案件の無い事業所は薄く出て新規案件登録へのリンク）。1つ選ぶまで「次へ」は押せない", async () => {
+          await page.locator("#qgcNext").click({ timeout: WAIT });
+          await page.locator("#qgcList").waitFor({ state: "visible", timeout: WAIT });
+          assert((await step()) === "ステップ2 / 5：事業所を選ぶ", `見出し: ${await step()}`);
+          const row = (name) => page.locator(`#qgcList .qgj-row:has-text("${name}")`);
+          assert((await row(GRPC.base.office).locator("input").isDisabled()) && (await row(GRPC.base.office).locator("input").isChecked()), "この案件がチェック済みで外せない形になっていない");
+          assert(!(await row(GRPC.b.office).locator("input").isDisabled()), "選べる行が選べない");
+          assert((await row(GRPC.c.office).locator("input").isDisabled()) && (await textOf(page, `#qgcList .qgj-row:has-text("${GRPC.c.office}")`)).includes("申し込み済み"), "申し込み済みの行");
+          const miss = row(GRPC.noCaseOffice.office);
+          assert((await textOf(page, `#qgcList .qgj-row:has-text("${GRPC.noCaseOffice.office}")`)).includes("先に新規案件登録をしてください"), "案件の無い事業所の案内");
+          assert((await miss.locator("a").getAttribute("href")) === "/cases.html", "新規案件登録へのリンク");
+          assert((await page.locator("#qgcNext").isDisabled()), "何も選んでいないのに「次へ」が押せる");
+          await row(GRPC.b.office).locator("input").check({ timeout: WAIT });
+          assert(!(await page.locator("#qgcNext").isDisabled()), "選んだのに押せない");
+        });
+        await check(role, "案件詳細", "まとめて作る: ステップ3は事業所ごとの入力。事業種別が空の事業所は選ぶまで「次へ」が押せず、選ぶとその案件に保存されてプランが自動で入る", async () => {
+          await page.locator("#qgcNext").click({ timeout: WAIT });
+          await page.locator("#qgcBlk1").waitFor({ state: "visible", timeout: WAIT });
+          assert((await step()) === "ステップ3 / 5：台数・プラン", `見出し: ${await step()}`);
+          assert((await page.locator("#qgcSvc0").count()) === 0, "事業種別が入っている事業所に選択欄が出ている");
+          await page.locator("#qgcSvc1").waitFor({ state: "visible", timeout: WAIT });
+          assert(await page.locator("#qgcNext").isDisabled(), "事業種別が空なのに「次へ」が押せる");
+          await page.selectOption("#qgcSvc1", "訪問介護", { timeout: WAIT });
+          await page.waitForFunction(() => document.getElementById("qgcNext")?.disabled === false, null, { timeout: WAIT });
+          assert((await page.locator("#qgcPlan1").inputValue()) === "houmon", "プランが自動で選ばれていない");
+          const st = await readGroupCreateState();
+          assert(st.bServiceType === "訪問介護", `案件に保存されていない: ${st.bServiceType}`);
+        });
+        await check(role, "案件詳細", "まとめて作る: 補助対象が0台だと止まり（その事業所の欄にエラー）、直すと進める。0台（事業所が購入）の入力欄は出ない", async () => {
+          assert((await page.locator("#qgcOwn,#cqOwn").count()) === 0, "0台の入力欄が出ている");
+          await page.selectOption("#qgcBt0", "0", { timeout: WAIT });
+          await page.locator("#qgcNext").click({ timeout: WAIT });
+          await page.locator("#qgcErr0").waitFor({ state: "visible", timeout: WAIT });
+          assert((await textOf(page, "#qgcErr0")).includes("1台以上"), "エラーの文");
+          assert((await step()) === "ステップ3 / 5：台数・プラン", "進んでしまった");
+          await page.selectOption("#qgcBt0", "1", { timeout: WAIT });
+          await page.selectOption("#qgcUsb1", "1", { timeout: WAIT });
+          await page.selectOption("#qgcBtx1", "1", { timeout: WAIT });
+        });
+        await check(role, "案件詳細", "まとめて作る: ステップ4の確認に事業所ごとの台数・合計と全体の合計・警告・メールを送らない旨が出る。作るボタンは「この内容で作る」", async () => {
+          await page.locator("#qgcNext").click({ timeout: WAIT });
+          await page.locator(".qgc-table").waitFor({ state: "visible", timeout: WAIT });
+          assert((await step()) === "ステップ4 / 5：確認", `見出し: ${await step()}`);
+          const a = EP.calcFromInput("houmon", { btQty: 1, usbQty: 0, btExtra: 0, usbExtra: 0 }).calc.totalIncl;
+          const b = EP.calcFromInput("houmon", { btQty: 1, usbQty: 1, btExtra: 1, usbExtra: 0 }).calc.totalIncl;
+          const t = await textOf(page, "#qgjOverlay");
+          for (const w of [GRPC.base.office, GRPC.b.office, yen(a), yen(b), yen(a + b), "BT 1（追加1）・USB 1", "合計", "まとめると、申し込みは全事業所で1件の承諾書になります。", "作るだけで、メールは送りません。送るのは合計見積書の画面からです。"]) assert(t.includes(w), `「${w}」が出ていない`);
+          assert((await textOf(page, "#qgcNext")) === "この内容で作る", "ボタンの文言");
+          assert(writes.length === 0, "確認の画面で書く道が呼ばれた");
+        });
+        await check(role, "案件詳細", "まとめて作る: 「戻る」で前のステップへ戻れて入力が残る。Esc で閉じてフォーカスが元のボタンへ戻り、見積もりは作られていない", async () => {
+          await page.locator("#qgcBack").click({ timeout: WAIT });
+          await page.locator("#qgcBlk1").waitFor({ state: "visible", timeout: WAIT });
+          assert((await page.locator("#qgcUsb1").inputValue()) === "1" && (await page.locator("#qgcBtx1").inputValue()) === "1", "入力が残っていない");
+          await page.keyboard.press("Escape");
+          await page.locator("#qgjOverlay").waitFor({ state: "detached", timeout: WAIT });
+          assert((await page.evaluate(() => document.activeElement?.id)) === "groupCreateBtn", "フォーカスが元のボタンへ戻らない");
+          await page.waitForTimeout(300);
+          const g = await readGroupCreateState();
+          assert(writes.length === 0 && g.baseGroupId === null && g.baseLatest === GRPC.base.quoteId && g.bLatest === null, `書かれた: ${JSON.stringify(g)} ${writes.join(",")}`);
+        });
+        await check(role, "案件詳細", "まとめて作る: 「この内容で作る」を押すと Callable に基準の案件と事業所ごとの入力（0台・伴走支援費なしの項目なし）を渡し、成功すると結果と「合計見積書を開く」が出る（Callable は差し替え）。失敗すると何も作られていない旨を出して押し直せる", async () => {
+          const posts = [];
+          let fail = true;
+          const h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
+          await page.route(/\/staffCreateQuoteGroup(\?|$)/, async (route) => {
+            if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: h });
+            const post = JSON.parse(route.request().postData() || "{}");
+            posts.push(post.data);
+            if (fail) return route.fulfill({ status: 200, headers: { ...h, "content-type": "application/json" }, body: JSON.stringify({ error: { status: "FAILED_PRECONDITION", message: "テスト用の失敗" } }) });
+            return route.fulfill({ status: 200, headers: { ...h, "content-type": "application/json" }, body: JSON.stringify({ result: { ok: true, groupId: "g&1", size: 2,
+              quotes: [{ caseId: GRPC.base.caseId, quoteId: "qa", estNo: "EST-9001", version: 2, totalIncl: 64000 }, { caseId: GRPC.b.caseId, quoteId: "qb", estNo: "EST-9002", version: 1, totalIncl: 78500 }] } }) });
+          });
+          try {
+            await btn.click({ timeout: WAIT });
+            await page.locator("#qgcNext").click({ timeout: WAIT }); // 1→2
+            await page.locator("#qgcList").waitFor({ state: "visible", timeout: WAIT });
+            await page.locator(`#qgcList .qgj-row:has-text("${GRPC.b.office}") input`).check({ timeout: WAIT });
+            await page.locator("#qgcNext").click({ timeout: WAIT }); // 2→3
+            await page.locator("#qgcBlk1").waitFor({ state: "visible", timeout: WAIT });
+            await page.locator("#qgcNext").click({ timeout: WAIT }); // 3→4
+            await page.locator(".qgc-table").waitFor({ state: "visible", timeout: WAIT });
+            await page.locator("#qgcNext").click({ timeout: WAIT }); // 作る（失敗）
+            await page.locator("#qgcError").waitFor({ state: "visible", timeout: WAIT });
+            assert((await textOf(page, "#qgcError")).includes("1件も作られていません"), "失敗の文");
+            assert((await step()) === "ステップ4 / 5：確認" && !(await page.locator("#qgcNext").isDisabled()), "失敗のあとに押し直せない");
+            fail = false;
+            await page.locator("#qgcNext").click({ timeout: WAIT }); // 作る（成功）
+            await page.locator("#qgcDoc").waitFor({ state: "visible", timeout: WAIT });
+            assert((await step()) === "ステップ5 / 5：作成", `見出し: ${await step()}`);
+            const t = await textOf(page, "#qgjOverlay");
+            for (const w of ["2事業所の見積もりを、1つのまとめ見積もりとして作りました。メールは送っていません。", "EST-9001", "EST-9002", GRPC.b.office]) assert(t.includes(w), `「${w}」が出ていない`);
+            assert((await page.locator("#qgcDoc").getAttribute("href")) === `/quote-group-print.html?group=g%261&case=${GRPC.base.caseId}`, "合計見積書へのリンク");
+            const d = posts[posts.length - 1];
+            assert(d.baseCaseId === GRPC.base.caseId && d.entries.length === 2 && d.entries[0].caseId === GRPC.base.caseId && d.entries[1].caseId === GRPC.b.caseId, `渡した内容: ${JSON.stringify(d)}`);
+            assert(d.entries.every((e) => !("ownReader" in e) && !("noAccompany" in e) && !("sendMail" in e) && e.plan === "houmon"), "0台・伴走支援費なし・メールの項目を渡している");
+            assert(posts.length === 2, `押した回数と呼び出しが合わない: ${posts.length}`);
+            await page.locator("#qgjCancel").click({ timeout: WAIT });
+            await page.locator("#qgjOverlay").waitFor({ state: "detached", timeout: WAIT });
+          } finally {
+            writes.length = 0; // ここまでの呼び出しは差し替えた Callable への分（本物には何も書かれていない）。以降の確かめを0から数える
+            await page.unroute(/\/staffCreateQuoteGroup(\?|$)/).catch(() => {});
+          }
+        });
+        await check(role, "案件詳細", "まとめて作る: 開き直して「やめる」を押しても、何も作られない（外側を押しても閉じない）", async () => {
+          await btn.click({ timeout: WAIT });
+          await page.locator("#qgjOverlay").waitFor({ state: "visible", timeout: WAIT });
+          await page.mouse.click(4, 4); // 外側
+          assert((await page.locator("#qgjOverlay").count()) === 1, "外側を押して閉じた");
+          await page.locator("#qgjCancel").click({ timeout: WAIT });
+          await page.locator("#qgjOverlay").waitFor({ state: "detached", timeout: WAIT });
+          const g = await readGroupCreateState();
+          assert(writes.length === 0 && g.baseGroupId === null && g.bLatest === null, `書かれた: ${JSON.stringify(g)}`);
+        });
+      }
+    } finally {
+      page.off("request", onReq3);
+      await deleteGroupCreateCases();
     }
   }
   screen = "detail";

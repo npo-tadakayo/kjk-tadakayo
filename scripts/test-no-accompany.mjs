@@ -203,7 +203,10 @@ t("オンライン発注ページ: 完了の文面は、伴走支援費なしの
 // ---------- ④ サーバー（Functions）の配線・確認メール・出荷の明細 ----------
 const idx = read("functions/index.js");
 t("reviseQuote・staffCreateQuote が noAccompany を受け取り、calcFromInput に true のときだけ渡す", () => {
-  assert.equal((idx.match(/ownReader, ownReaderIncl, ownReaderBasis, noAccompany \} = request\.data/g) || []).length, 2);
+  // staffCreateQuote は共通部品 buildStaffQuoteInput（staffCreateQuoteGroup と共用・2026-12-13 U9b）経由で受け取る
+  assert.equal((idx.match(/ownReader, ownReaderIncl, ownReaderBasis, noAccompany \} = request\.data/g) || []).length, 1);
+  assert.equal((idx.match(/ownReader, ownReaderIncl, ownReaderBasis, noAccompany \} = input \|\| \{\}/g) || []).length, 1);
+  assert.match(idx, /const built = buildStaffQuoteInput\(request\.data \|\| \{\}, \{ isAdmin:/);
   assert.equal((idx.match(/ownReader, ownReaderIncl, noAccompany: noAccompany === true \}\)/g) || []).length, 2);
 });
 function extract(src, from, to) { const i = src.indexOf(from), j = src.indexOf(to, i); assert.ok(i >= 0 && j > i, `${from}〜${to} が見つからない`); return src.slice(i, j); }

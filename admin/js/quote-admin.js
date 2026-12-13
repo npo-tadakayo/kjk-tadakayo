@@ -25,8 +25,11 @@ import { normalizeEmail } from "/js/normalize.js";
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { confirmSummary, openSendConfirm } from "./quote-send-confirm.js"; // 送る前の確認画面（2026-12-13 U8・見積書の画面と共通）
 // 1件ずつ作った見積もりを「まとめ見積もり」に入れる・外す（2026-12-13 U9a）。判定は quote-group-join-rules.js（サーバーも同じ）
-import { judgeQuoteState, canLeaveState, groupOf } from "./quote-group-join-rules.js";
+import { judgeQuoteState, judgeCreateState, canLeaveState, groupOf } from "./quote-group-join-rules.js";
 import { hasSameCorpCases, openJoinModal, openLeaveConfirm, JOIN_BUTTON_LABEL, LEAVE_BUTTON_LABEL } from "./quote-group-join-ui.js";
+// 同じ法人の事業所の見積もりをまとめて作る（2026-12-13 U9b）。ステップ形式の画面。サーバーは staffCreateQuoteGroup
+import { openCreateModal } from "./quote-group-create-ui.js";
+import { CREATE_BUTTON_LABEL, PLAN_MAX, qtyOptions } from "./quote-group-create-model.js"; // 台数の選択肢・プランの最大台数は「まとめて作る」と同じ部品（1か所）
 // 案件の事業種別 → プランの既定値（2026-12-04・#539。見積もりページと同じ区分。スタッフが手で変える道は残す）
 import { planOfServiceType, PLAN_LABELS, serviceTypeOptionsHtml, needsServiceTypeBeforeQuote, officeInfoMissing } from "/js/service-types.js";
 import {
@@ -323,6 +326,7 @@ function joinBaseEntry() {
   return {
     caseId: ctx.caseId, corpName: k.corpName || "", officeName: k.officeName || "", caseNumber: k.caseNumber || "",
     quoteGroupId: k.quoteGroupId || "", latestQuoteId: k.latestQuoteId || "", quotes,
+    officeId: k.officeId || "", serviceType: typeof k.serviceType === "string" ? k.serviceType : "", archived: !!k.archived,
   };
 }
 let joinSlotSeq = 0;
@@ -331,15 +335,21 @@ let joinSlotSeq = 0;
 async function refreshGroupJoinSlot() {
   const mySeq = ++joinSlotSeq;
   const slot = document.getElementById("groupJoinSlot");
-  if (!slot || !quotes.length || !canEditFiles()) return;
+  if (!slot || !canEditFiles()) return;
   const base = joinBaseEntry();
   const g = groupOf(base);
   let html = "";
-  if (!g.conflict && canLeaveState(base).ok && g.id) {
+  if (quotes.length && !g.conflict && canLeaveState(base).ok && g.id) {
     html += `<button class="btn btn-secondary" id="groupLeaveBtn" data-viewer-lock type="button" data-tip="この事業所をまとめ見積もりから外します。見積もりの版・金額は変わらず、メールも送りません。">
       <i class="ti ti-unlink" aria-hidden="true"></i> ${esc(LEAVE_BUTTON_LABEL)}</button>`;
   }
-  if (judgeQuoteState(base, Date.now()).ok && !g.conflict && (await hasSameCorpCases(ctx.db, base))) {
+  const sameCorp = !g.conflict && (await hasSameCorpCases(ctx.db, base)); // 同じ法人の他の案件があるか（読んだ結果は60秒だけ覚えている）
+  // 「まとめて見積もる」は、新しい見積もりを作れる案件（申し込み済みの版が無い）なら、見積もりがまだ無くても出す
+  if (sameCorp && judgeCreateState(base).ok) {
+    html = `<button class="btn btn-secondary" id="groupCreateBtn" data-viewer-lock type="button" data-tip="同じ法人の事業所の見積もりを、1つのまとめ見積もり（合計見積書）として一度に作ります。メールは送りません。">
+      <i class="ti ti-building-plus" aria-hidden="true"></i> ${esc(CREATE_BUTTON_LABEL)}</button>` + html;
+  }
+  if (quotes.length && judgeQuoteState(base, Date.now()).ok && sameCorp) {
     html = `<button class="btn btn-secondary" id="groupJoinBtn" data-viewer-lock type="button" data-tip="同じ法人の別の事業所の見積もりを、作り直さずにまとめ見積もり（合計見積書）に入れます。版・金額は変わらず、メールも送りません。">
       <i class="ti ti-building-community" aria-hidden="true"></i> ${esc(JOIN_BUTTON_LABEL)}</button>` + html;
   }
@@ -349,6 +359,9 @@ async function refreshGroupJoinSlot() {
   now.innerHTML = html;
   document.getElementById("groupJoinBtn")?.addEventListener("click", () => {
     openJoinModal({ ctx, base: joinBaseEntry() }).catch((e) => ctx.toast(`まとめる画面を開けませんでした: ${(e && e.message) || e}`));
+  });
+  document.getElementById("groupCreateBtn")?.addEventListener("click", () => {
+    openCreateModal({ ctx, base: joinBaseEntry(), planDefault: createPlanDefault }).catch((e) => ctx.toast(`まとめて見積もる画面を開けませんでした: ${(e && e.message) || e}`));
   });
   document.getElementById("groupLeaveBtn")?.addEventListener("click", () => openLeaveConfirm({ ctx, caseId: ctx.caseId }));
 }
@@ -578,7 +591,6 @@ function mailToLineHtml(email) {
 }
 
 // ---- 内容の変更（改版）----
-const PLAN_MAX = { houmon: 3, kyojyu: 2, other: 1 };
 let revising = null;
 
 // ---- 「カードリーダーは事業所が自分で購入（0台）」の入力欄（作る・変更するの両方で使う・2026-11-28）----
@@ -701,11 +713,6 @@ function ownReaderAmountOf(prefix) {
   return /^\d{1,9}$/.test(raw) && Number(raw) >= 1 ? Number(raw) : null;
 }
 
-function qtyOptions(max, sel) {
-  let o = "";
-  for (let i = 0; i <= max; i++) o += `<option value="${i}"${Number(sel) === i ? " selected" : ""}>${i}台</option>`;
-  return o;
-}
 
 function openRevise(quoteId) {
   const q = quotes.find((x) => x._id === quoteId);
