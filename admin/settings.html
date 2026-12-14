@@ -130,7 +130,8 @@
           </div>
           <div id="triageSection" style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
             <div style="font-weight:600;font-size:13px;margin-bottom:4px">振り分け担当（都道府県ごと）</div>
-            <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">新しい問い合わせが来たとき、<strong>最初に担当の営業を決める人</strong>を県ごとに選びます（何人でも選べます）。受付の通知に「振り分け担当」として名前が出て、ホームの「振り分け待ち」には、自分が受け持つ県の分だけが出ます。選ばなかった県と、県が分からない問い合わせは、「既定の振り分け担当」（管理者の1人・初期設定）になります。</p>
+            <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">新しい問い合わせが来たとき、<strong>最初に担当の営業を決める人</strong>を県ごとに選びます（何人でも選べます）。受付の通知に「振り分け担当」として名前が出て、ホームの「振り分け待ち」には、自分が受け持つ県の分だけが出ます（管理者は全部）。<strong>47県と「県が分からない問い合わせ」のすべてに、必ず1人以上入れます。</strong>空の行があると保存できません。</p>
+            <div id="triageBulk" style="margin:0 0 10px"><button class="btn btn-secondary" id="triageBulkBtn" type="button" style="font-size:12px;padding:4px 12px">全部の県に同じ人を入れる</button></div>
             <div id="triageList"></div>
           </div>
           <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">

@@ -3,7 +3,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { jstParts, jstMonthKey, shiftMonth } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { gateRole, applyViewerMode, hasRole, isAdmin as isAdminRole, ROLE } from "/js/role.js";
-import { triageWaitingCases } from "/js/triage-wait.js"; // 振り分け待ち（担当がいない・終わっていない案件。自分が受け持つ県の分・管理者と次田さんは全部・2026-12-14 第1段）
+import { triageWaitingCases } from "/js/triage-wait.js"; // 振り分け待ち（担当がいない・終わっていない案件。自分が受け持つ県の分・管理者は全部・2026-12-14 第1段）
 import { homeCardInfo } from "/js/learning-core.js"; // 練習生のホームの育成コースのカード（2026-12-13 U2b）
 import { QUIZZES } from "/js/learning-quiz.js";
 import { getAuth, onAuthStateChanged, signOut }

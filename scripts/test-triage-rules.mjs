@@ -1,5 +1,5 @@
 // 振り分け担当（2026-12-14 第1段）の純粋関数のテスト。依存なし。node scripts/test-triage-rules.mjs
-//   ・設定の読み方（admin/js/triage-rules.js＝functions/triage-rules.mjs と同じ）: 空の県・県が不明は既定の人（次田さん）
+//   ・設定の読み方（admin/js/triage-rules.js＝functions/triage-rules.mjs と同じ）: その県の人／県が不明は "__unknown__"／空なら []。空の行があれば保存不可・一括で空の行だけ埋める
 //   ・振り分け待ちの判定（admin/js/triage-wait.js）: 担当なし・終わっていない・県で絞る
 //   ・受付通知の2行（functions/notify-text.mjs）: 📍 伺える方・🧭 振り分け担当・担当あり・県が不明・まとめ
 //   ・振り分けた人を書く条件（functions/accept-flow.js の shouldRecordTriage）
@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  TRIAGE_DEFAULT_EMAIL, cleanEmails, triageEmailsFor, fullTriageMap, triageMapForSave, prefecturesOfTriager, isTriageDefault,
+  TRIAGE_UNKNOWN_KEY, cleanEmails, triageEmailsFor, missingTriageKeys, fillEmptyTriage, triageMapForSave, prefecturesOfTriager, triagerCoversUnknown, triageKeyLabel,
 } from "../admin/js/triage-rules.js";
 import { isTriageWaiting, triageScope, inTriageScope, prefectureOfCase, triageWaitingCases } from "../admin/js/triage-wait.js";
 import { PREFECTURES } from "../admin/js/area.js";
@@ -18,45 +18,80 @@ const Flow = createRequire(import.meta.url)("../functions/accept-flow.js");
 let n = 0;
 const t = (name, fn) => { try { fn(); n++; } catch (e) { console.error(`NG: ${name}\n${e.stack}`); process.exit(1); } };
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
-const DEF = TRIAGE_DEFAULT_EMAIL;
 
 // ---------- 設定の読み方 ----------
-t("設定の読み方: 値が無い県・空の県・県が不明は既定の人", () => {
+t("設定の読み方: 値が無い県・空の県は空の配列（隠れた既定の人はいない）・県が不明は __unknown__ の人たち", () => {
   assert.equal(PREFECTURES.length, 47);
-  const map = { "東京都": ["a@example.test", "b@example.test"], "大阪府": [], "京都府": ["", "  "], "愛知県": "a@example.test" };
+  assert.equal(TRIAGE_UNKNOWN_KEY, "__unknown__");
+  const map = { "東京都": ["a@example.test", "b@example.test"], "大阪府": [], "京都府": ["", "  "], "愛知県": "a@example.test", "__unknown__": ["u@example.test"] };
   assert.deepEqual(triageEmailsFor(map, "東京都"), ["a@example.test", "b@example.test"]);
-  assert.deepEqual(triageEmailsFor(map, "大阪府"), [DEF]);          // 空にした県
-  assert.deepEqual(triageEmailsFor(map, "京都府"), [DEF]);          // 空文字だけ
-  assert.deepEqual(triageEmailsFor(map, "愛知県"), [DEF]);          // 配列でない値
-  assert.deepEqual(triageEmailsFor(map, "北海道"), [DEF]);          // 値が無い県
-  assert.deepEqual(triageEmailsFor(map, ""), [DEF]);                // 県が不明
-  assert.deepEqual(triageEmailsFor(map, null), [DEF]);
-  assert.deepEqual(triageEmailsFor(undefined, "東京都"), [DEF]);    // 設定そのものが無い
-  assert.deepEqual(triageEmailsFor(null, ""), [DEF]);
+  assert.deepEqual(triageEmailsFor(map, "大阪府"), []);             // 空にした県
+  assert.deepEqual(triageEmailsFor(map, "京都府"), []);             // 空文字だけ
+  assert.deepEqual(triageEmailsFor(map, "愛知県"), []);             // 配列でない値
+  assert.deepEqual(triageEmailsFor(map, "北海道"), []);             // 値が無い県
+  assert.deepEqual(triageEmailsFor(map, ""), ["u@example.test"]);   // 県が不明
+  assert.deepEqual(triageEmailsFor(map, null), ["u@example.test"]);
+  assert.deepEqual(triageEmailsFor({ "東京都": ["a@example.test"] }, ""), []); // 県が不明の行が空
+  assert.deepEqual(triageEmailsFor(undefined, "東京都"), []);       // 設定そのものが無い
+  assert.deepEqual(triageEmailsFor(null, ""), []);
 });
 t("設定の読み方: 重複（大文字小文字の違いも）・空白を整える", () => {
   assert.deepEqual(cleanEmails([" A@example.test ", "a@example.test", "", null, "b@example.test"]), ["A@example.test", "b@example.test"]);
   assert.deepEqual(cleanEmails(undefined), []);
 });
-t("全県ぶんの値: 47県すべてに1人以上・保存する値も同じ（空の県は作らない）", () => {
-  const full = fullTriageMap({ "東京都": ["a@example.test"], "大阪府": [] }, PREFECTURES);
-  assert.equal(Object.keys(full).length, 47);
-  assert.deepEqual(full["東京都"], ["a@example.test"]);
-  assert.deepEqual(full["大阪府"], [DEF]);
-  assert.deepEqual(full["沖縄県"], [DEF]);
-  for (const p of PREFECTURES) assert.ok(full[p].length >= 1, p);
-  assert.deepEqual(triageMapForSave({}, PREFECTURES), fullTriageMap({}, PREFECTURES));
-  assert.equal(Object.keys(triageMapForSave(undefined, PREFECTURES)).length, 47);
+t("保存できるか: 空の行（47県＋県が不明）があれば missingTriageKeys が返す", () => {
+  const all = Object.fromEntries([...PREFECTURES, TRIAGE_UNKNOWN_KEY].map((k) => [k, ["a@example.test"]]));
+  assert.deepEqual(missingTriageKeys(all, PREFECTURES), []);                 // 全部入っていれば保存できる
+  assert.deepEqual(missingTriageKeys({}, PREFECTURES).length, 48);           // 何も無ければ48行すべて
+  assert.equal(missingTriageKeys({}, PREFECTURES)[47], "__unknown__");
+  assert.deepEqual(missingTriageKeys({ ...all, "沖縄県": [] }, PREFECTURES), ["沖縄県"]);
+  assert.deepEqual(missingTriageKeys({ ...all, "__unknown__": ["", " "] }, PREFECTURES), ["__unknown__"]); // 県が不明だけ空でも止める
+  const part = { ...all }; delete part["北海道"]; delete part["東京都"]; delete part["__unknown__"];
+  assert.deepEqual(missingTriageKeys(part, PREFECTURES), ["北海道", "東京都", "__unknown__"]);               // 県の並び順→最後に県が不明
+  assert.deepEqual(missingTriageKeys(null, ["東京都"]), ["東京都", "__unknown__"]);
+  assert.equal(triageKeyLabel("__unknown__"), "県が分からない問い合わせ");
+  assert.equal(triageKeyLabel("東京都"), "東京都");
 });
-t("受け持つ県: 未設定の県は既定の人の受け持ち", () => {
-  const map = { "東京都": ["a@example.test"], "大阪府": ["A@example.test", "b@example.test"] };
+t("全部の県に同じ人を入れる: 空の行だけに入れる・入っている行は変えない・元を書き換えない", () => {
+  const draft = { "東京都": ["keep@example.test"], "大阪府": [], "__unknown__": ["u@example.test"] };
+  const snap = JSON.stringify(draft);
+  const out = fillEmptyTriage(draft, PREFECTURES, ["x@example.test", "X@example.test", "y@example.test"]);
+  assert.equal(JSON.stringify(draft), snap, "元の下書きを書き換えた");
+  assert.deepEqual(out["東京都"], ["keep@example.test"]);                    // 入っている行は変えない
+  assert.deepEqual(out["__unknown__"], ["u@example.test"]);                   // 県が不明も入っていれば変えない
+  assert.deepEqual(out["大阪府"], ["x@example.test", "y@example.test"]);      // 空の行（重複は整える）
+  assert.deepEqual(out["沖縄県"], ["x@example.test", "y@example.test"]);      // 値が無い行
+  assert.deepEqual(missingTriageKeys(out, PREFECTURES), []);                  // これで保存できる
+  assert.notEqual(out["大阪府"], out["沖縄県"]);                               // 配列を使い回さない
+  // 県が不明も空なら入れる
+  assert.deepEqual(fillEmptyTriage({}, PREFECTURES, ["x@example.test"])["__unknown__"], ["x@example.test"]);
+  // 人を選ばなければ何も入れない
+  assert.deepEqual(missingTriageKeys(fillEmptyTriage({}, PREFECTURES, []), PREFECTURES).length, 48);
+  assert.deepEqual(missingTriageKeys(fillEmptyTriage({}, PREFECTURES, ["", "  "]), PREFECTURES).length, 48);
+});
+t("保存する値: 47県＋__unknown__ の48行・メールを整える（次田さんなどの既定は入れない）", () => {
+  const full = fillEmptyTriage({ "東京都": [" a@example.test "] }, PREFECTURES, ["b@example.test"]);
+  const save = triageMapForSave(full, PREFECTURES);
+  assert.equal(Object.keys(save).length, 48);
+  assert.deepEqual(save["東京都"], ["a@example.test"]);
+  assert.deepEqual(save["__unknown__"], ["b@example.test"]);
+  for (const k of Object.keys(save)) assert.ok(save[k].length >= 1, k);
+  const empty = triageMapForSave({}, PREFECTURES);                            // 空のまま作っても既定は入らない（画面が先に止める）
+  assert.ok(Object.values(empty).every((v) => v.length === 0));
+  assert.equal(Object.keys(triageMapForSave(undefined, PREFECTURES)).length, 48);
+});
+t("受け持つ県: 未設定の県はだれの受け持ちでもない・県が不明は別に持つ", () => {
+  const map = { "東京都": ["a@example.test"], "大阪府": ["A@example.test", "b@example.test"], "__unknown__": ["u@example.test", "a@example.test"] };
   assert.deepEqual(prefecturesOfTriager(map, "a@example.test", PREFECTURES), ["東京都", "大阪府"]); // 大文字小文字は同じ人
   assert.deepEqual(prefecturesOfTriager(map, "b@example.test", PREFECTURES), ["大阪府"]);
-  assert.equal(prefecturesOfTriager(map, DEF, PREFECTURES).length, 45); // 東京・大阪以外は既定の人
+  assert.deepEqual(prefecturesOfTriager(map, "u@example.test", PREFECTURES), []);                  // 県が不明の担当は県の受け持ちには入らない
   assert.deepEqual(prefecturesOfTriager(map, "nobody@example.test", PREFECTURES), []);
   assert.deepEqual(prefecturesOfTriager(map, "", PREFECTURES), []);
-  assert.ok(isTriageDefault(DEF.toUpperCase()));
-  assert.ok(!isTriageDefault("a@example.test"));
+  assert.equal(triagerCoversUnknown(map, "U@example.test"), true);
+  assert.equal(triagerCoversUnknown(map, "a@example.test"), true);
+  assert.equal(triagerCoversUnknown(map, "b@example.test"), false);
+  assert.equal(triagerCoversUnknown({}, "a@example.test"), false);
+  assert.equal(triagerCoversUnknown(map, ""), false);
 });
 
 // ---------- 振り分け待ち ----------
@@ -79,24 +114,28 @@ t("案件の県: 事業所の都道府県 → 住所から推定 → 不明", ()
   assert.equal(prefectureOfCase(kase({ officeId: "o-none" }), offices), "");
   assert.equal(prefectureOfCase(kase({ officeId: "x" }), offices), "");
 });
-t("振り分け待ちの範囲: 管理者・既定の人は全部（県が不明も）。ほかの人は受け持つ県だけ", () => {
-  const settings = { triageAssignees: { "東京都": ["tri@example.test"], "大阪府": ["tri@example.test", "o@example.test"] } };
+t("振り分け待ちの範囲: 管理者は全部。担当の人は受け持つ県だけ（県が不明の担当は県が不明の分も）", () => {
+  const settings = { triageAssignees: { "東京都": ["tri@example.test"], "大阪府": ["tri@example.test", "o@example.test"], "__unknown__": ["u@example.test"] } };
   const cases = [
     kase({ _id: "tokyo" }), kase({ _id: "osaka", officeId: "o-osaka" }), kase({ _id: "fukuoka", officeId: "o-addr" }),
     kase({ _id: "unknown", officeId: "o-none" }), kase({ _id: "done", status: 13 }), kase({ _id: "taken", assignedUserId: "x@example.test" }),
   ];
   const ids = (ctx) => triageWaitingCases(cases, { settings, officesById: offices, ...ctx }).map((c) => c._id);
   assert.deepEqual(ids({ myEmail: "any@example.test", isAdmin: true }), ["tokyo", "osaka", "fukuoka", "unknown"]);
-  assert.deepEqual(ids({ myEmail: DEF, isAdmin: false }), ["tokyo", "osaka", "fukuoka", "unknown"]); // 既定の人＝管理者でなくても全部
   assert.deepEqual(ids({ myEmail: "tri@example.test", isAdmin: false }), ["tokyo", "osaka"]);
   assert.deepEqual(ids({ myEmail: "o@example.test", isAdmin: false }), ["osaka"]);
+  assert.deepEqual(ids({ myEmail: "u@example.test", isAdmin: false }), ["unknown"]);   // 県が不明の担当は県が不明の分だけ
   assert.deepEqual(ids({ myEmail: "nobody@example.test", isAdmin: false }), []);
-  // 設定が無い（全県が既定の人）なら、既定の人でない人には何も出ない
+  // 次田さんのような特別扱いは無い: 管理者でも担当でもなければ何も出ない
+  assert.deepEqual(ids({ myEmail: "yoshinao-tsukuda@tadakayo.jp", isAdmin: false }), []);
+  // 設定が無い（だれも入っていない）なら、管理者でない人には何も出ない
   assert.deepEqual(triageWaitingCases(cases, { settings: {}, officesById: offices, myEmail: "tri@example.test", isAdmin: false }), []);
   const sc = triageScope({ settings, myEmail: "tri@example.test", isAdmin: false });
-  assert.equal(inTriageScope("", sc), false);          // 県が不明は受け持つ人がいない（既定の人の分）
+  assert.equal(inTriageScope("", sc), false);          // 県が不明は、県が不明の担当と管理者だけ
   assert.equal(inTriageScope("大阪府", sc), true);
-  assert.equal(inTriageScope("", { all: true, prefectures: [] }), true);
+  assert.equal(inTriageScope("", { all: true, prefectures: [], unknown: true }), true);
+  assert.equal(inTriageScope("", triageScope({ settings, myEmail: "u@example.test", isAdmin: false })), true);
+  assert.equal(inTriageScope("東京都", triageScope({ settings, myEmail: "u@example.test", isAdmin: false })), false);
 });
 
 // ---------- 受付通知の2行 ----------
@@ -137,7 +176,15 @@ t("2行（intakeAssignLines）: 伺える方＋振り分け担当／担当あり
   // 県が不明: 伺える方は出さず、振り分け担当（県が不明）
   assert.deepEqual(NT.intakeAssignLines({ prefecture: "", areaUsers: area, triageUsers: [U("111111", "次田")] }), [`🧭 振り分け担当（県が不明）: ${m("111111")}`]);
   assert.deepEqual(NT.intakeAssignLines({ prefecture: "", areaUsers: [], triageUsers: [], assignedName: "職員 一郎" }), ["担当: 職員 一郎さん"]);
-  assert.deepEqual(NT.intakeAssignLines({}), []);
+  // 振り分け担当がだれもいない: 「未設定」（メンションなし）・県が不明なら「県が不明」
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: area, triageUsers: [] }),
+    [`📍 この地域（大阪府）に伺える方: ${m("444444")}`, "🧭 振り分け担当（大阪府）: 未設定"]);
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "", areaUsers: area, triageUsers: [] }), ["🧭 振り分け担当（県が不明）: 未設定"]);
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "東京都" }), ["🧭 振り分け担当（東京都）: 未設定"]);
+  assert.equal(NT.triageUnsetLine(""), "🧭 振り分け担当（県が不明）: 未設定");
+  assert.ok(!NT.triageUnsetLine("東京都").includes("<users/"));
+  // 担当が決まっていれば、振り分け担当が空でも「未設定」は出ない
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "大阪府", triageUsers: [], assignedName: "職員 一郎" }), ["担当: 職員 一郎さん"]);
 });
 t("まとめ（groupIntakeLines）: 全部同じなら1組・違えば案件ごとに見出し付き", () => {
   const a = ["📍 この地域（東京都）に伺える方: x", "🧭 振り分け担当（東京都）: y"];
@@ -149,9 +196,12 @@ t("まとめ（groupIntakeLines）: 全部同じなら1組・違えば案件ご�
   assert.deepEqual(NT.groupIntakeLines([]), []);
   assert.deepEqual(NT.groupIntakeLines(null), []);
 });
-t("既定の人の名前と、notify-text が読む既定のメールは triage-rules と同じ", () => {
-  assert.equal(NT.TRIAGE_DEFAULT_EMAIL, DEF);
-  assert.ok(NT.TRIAGE_DEFAULT_NAME);
+t("隠れた既定の人（次田さん）は無い: 読む側のファイルに既定のメール・名前が残っていない", () => {
+  for (const f of ["admin/js/triage-rules.js", "admin/js/triage-ui.js", "admin/js/triage-wait.js", "admin/js/settings.js", "functions/notify-text.mjs", "functions/triage-rules.mjs"]) {
+    assert.ok(!/TRIAGE_DEFAULT|isTriageDefault|yoshinao-tsukuda/.test(read(f)), f);
+  }
+  assert.equal(NT.TRIAGE_DEFAULT_EMAIL, undefined);
+  assert.equal(NT.TRIAGE_DEFAULT_NAME, undefined);
 });
 
 // ---------- 振り分けた人を書く条件 ----------
@@ -263,6 +313,10 @@ t("結線: ルール・設定・ホーム・案件一覧", () => {
   assert.match(read("firestore.rules"), /allow update: if isEditor\(\) && caseStatusChangeAllowed\(\) && caseTriageUntouched\(\)/);
   const st = read("admin/js/settings.js");
   assert.match(st, /triageAssignees/); assert.match(st, /triageMapForSave/);
+  // 保存前に空の行を止める・一括ボタン
+  assert.match(st, /missingTriageKeys\(triageDraft, PREFECTURES\)[\s\S]{0,200}triageInvalid = true[\s\S]{0,300}振り分け担当が空の県があります：[\s\S]{0,300}return;\s*\}\s*try\{\s*await setDoc\(doc\(db,"appConfig","settings"\)/);
+  assert.match(st, /fillEmptyTriage\(triageDraft, PREFECTURES, picked\)/);
+  assert.match(read("admin/settings.html"), /id="triageBulkBtn"[^>]*>全部の県に同じ人を入れる/);
   assert.match(read("admin/settings.html"), /id="triageList"/);
   const dash = read("admin/js/dashboard.js");
   assert.match(dash, /triageWaitingCases/); assert.match(dash, /triage=wait/);
