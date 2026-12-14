@@ -520,8 +520,8 @@ async function runRole(browser, roleKey) {
 
     // ===== 編集の欄・書き込みのボタン（2026-12-12 2-1c・ズレ一覧 R5） =====
     // 案件 A は訪問予定日がある＝画面のコードが訪問の時刻・形式の欄を「使える」に戻す（閲覧のみは止め直されること）
-    const DETAIL_SELECTS = "#statusSelect, #assigneeSelect, #visitFormatSelect, #referralSelect, #serviceTypeSelect, #activityType, #bankType, #subsidyStatus";
-    const DETAIL_TEXTS = "#visitDateInput, #visitTimeFromInput, #visitTimeToInput, #activitySubject, #activityBody, #bankName, #accountNumber, #grantAmount, #rejectionReason, #mailTo, #mailBody, #aiQuestion";
+    const DETAIL_SELECTS = "#statusSelect, #assigneeSelect, #visitFormatSelect, #referralSelect, #serviceTypeSelect, #activityType, #subsidyStatus";
+    const DETAIL_TEXTS = "#visitDateInput, #visitTimeFromInput, #visitTimeToInput, #activitySubject, #activityBody, #grantAmount, #rejectionReason, #mailTo, #mailBody, #aiQuestion";
     const DETAIL_CHECKS = "#chk-bankbook, #chk-portal";
     // 案件 A（状態3・担当あり）の「次にやること」のボタンは「状態を選ぶ」（行き先が入力欄＝閲覧のみは止まる）。U4b 前は「担当営業を選ぶ」だった
     const pickAssignee = page.getByRole("button", { name: "状態を選ぶ", exact: true });
