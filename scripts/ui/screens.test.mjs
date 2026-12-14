@@ -2276,7 +2276,7 @@ async function runTriageRole(browser, role) {
     await page.waitForFunction(() => document.querySelectorAll("#triageList .triage-row").length === 48, null, { timeout: WAIT });
     const tokyo = await page.locator('#triageList .triage-row[data-pref="東京都"]').innerText();
     assert(tokyo.includes("未設定"), `東京都: ${tokyo}`);
-    const unk = await page.locator('#triageList .triage-row[data-pref="__unknown__"]').innerText();
+    const unk = await page.locator('#triageList .triage-row[data-pref="unknownPref"]').innerText();
     assert(unk.includes("県が分からない問い合わせ") && unk.includes("未設定"), `県が分からない問い合わせ: ${unk}`);
     const osaka = await page.locator('#triageList .triage-row[data-pref="大阪府"]').innerText();
     assert(osaka.includes(USERS[TRIAGE.osakaTriager].name) && !osaka.includes("未設定"), `大阪府（保存済み）: ${osaka}`);
@@ -2321,7 +2321,7 @@ async function runTriageRole(browser, role) {
       assert(JSON.stringify(saved["北海道"]) === JSON.stringify([USERS.admin.email, USERS.staff.email]), `北海道: ${JSON.stringify(saved["北海道"])}`);
       assert(JSON.stringify(saved["大阪府"]) === JSON.stringify([USERS.staff.email]), `大阪府（入っていた行は変えない）: ${JSON.stringify(saved["大阪府"])}`);
       assert(JSON.stringify(saved["東京都"]) === JSON.stringify([USERS.admin.email]), `東京都（空→一括）: ${JSON.stringify(saved["東京都"])}`);
-      assert(JSON.stringify(saved["__unknown__"]) === JSON.stringify([USERS.admin.email]), `県が不明（空→一括）: ${JSON.stringify(saved["__unknown__"])}`);
+      assert(JSON.stringify(saved["unknownPref"]) === JSON.stringify([USERS.admin.email]), `県が不明（空→一括）: ${JSON.stringify(saved["unknownPref"])}`);
     });
     await check(role, S, "設定: 大阪府の人を全員外して決めると、また「未設定」になり、保存できない（保存済みの値は変わらない）", async () => {
       await page.locator('#triageList .triage-row[data-pref="大阪府"] .triage-edit').click();

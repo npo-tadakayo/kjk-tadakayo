@@ -320,9 +320,9 @@ async function resetPractice(){
 }
 
 // ===== 振り分け担当（appConfig/settings.triageAssignees・2026-12-14 第1段・同日 必須化）=====
-// 47県と「県が分からない問い合わせ」（キー "__unknown__"）の48行。各行は（名前・選ばれている人・「変える」）。「変える」で人を選ぶ欄を開き、「決める」で下書きに入れる。保存は画面下の「保存」で、ほかの設定と一緒に。
+// 47県と「県が分からない問い合わせ」（キー "unknownPref"）の48行。各行は（名前・選ばれている人・「変える」）。「変える」で人を選ぶ欄を開き、「決める」で下書きに入れる。保存は画面下の「保存」で、ほかの設定と一緒に。
 // どれか1行でも空なら保存できない（空の行を赤で示して保存全体を止める）。「全部の県に同じ人を入れる」は、空の行だけに入れる（入っている行は変えない）。
-let triageDraft = {};      // { 県 or "__unknown__": [メール] }（人がいる行だけ。無い行は未設定）
+let triageDraft = {};      // { 県 or "unknownPref": [メール] }（人がいる行だけ。無い行は未設定）
 let triageUsers = [];      // users（候補と名前）
 let triageTrainerIds = []; // appConfig/supportTrainers.ids
 let triageMe = "";
@@ -506,7 +506,7 @@ onAuthStateChanged(auth, async (user)=>{
         poMailBody: $("poMailBody").value,
         subsidyDeadline: $("subsidyDeadline").value || "",
         replyWaitDays: rwd.value,
-        triageAssignees: triageMapForSave(triageDraft, PREFECTURES), // 47県＋"__unknown__"（空の行は上で止めてある）
+        triageAssignees: triageMapForSave(triageDraft, PREFECTURES), // 47県＋"unknownPref"（空の行は上で止めてある）
         referralSources,
         invoiceIssuerName: $("invoiceIssuerName").value.trim(),
         invoiceRegNo: $("invoiceRegNo").value.trim(),

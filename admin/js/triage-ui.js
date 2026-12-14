@@ -36,13 +36,13 @@ export function triageNames(emails, users) {
   });
 }
 
-/** 1行（県名・選ばれている人の名前・「変える」ボタン）。key は県名か "__unknown__"。人がいない行は「未設定」を赤で出す。invalid=保存を止められた後（行を赤で囲む） */
+/** 1行（県名・選ばれている人の名前・「変える」ボタン）。key は県名か "unknownPref"。人がいない行は「未設定」を赤で出す。invalid=保存を止められた後（行を赤で囲む） */
 export function triageRowHtml(key, emails, users, invalid = false) {
   const names = triageNames(emails, users).join("、");
   const empty = !(emails && emails.length);
   const bad = empty && invalid;
   return `<div class="triage-row${bad ? " triage-row-bad" : ""}" data-pref="${esc(key)}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--color-line);padding:6px 2px${bad ? ";background:#FDECEC;border:1px solid var(--color-danger);border-radius:6px" : ""}">
-    <div style="width:${key === "__unknown__" ? "12em" : "6.5em"};font-weight:600;font-size:13px">${esc(triageKeyLabel(key))}</div>
+    <div style="width:${key === "unknownPref" ? "12em" : "6.5em"};font-weight:600;font-size:13px">${esc(triageKeyLabel(key))}</div>
     <div class="triage-names" style="flex:1 1 200px;font-size:13px">${esc(names)}${empty ? `<span style="color:var(--color-danger);font-weight:600">未設定（選んでください）</span>` : ""}</div>
     <button class="btn btn-secondary triage-edit" type="button" style="font-size:12px;padding:4px 10px" aria-expanded="false">変える</button>
   </div>`;

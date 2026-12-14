@@ -16,7 +16,7 @@
 #     functions は CommonJS で ESM の admin 側を require できないため、拡張子だけ .mjs にしたバイト単位で同じコピーを置く。
 #   ・functions/reply-wait.mjs … 返事待ちの判定（印を付ける項目・状態が進んだかの判定・日数）。正本は admin/js/reply-wait.js
 #     （2026-12-13 画面の改良 第4弾 U10: ホーム・やりとり・案件詳細の画面と、見積メールの対応記録に印を付ける Functions が同じ項目名・判定を使う）
-#   ・functions/triage-rules.mjs … 振り分け担当の読み方（空の県は空・県が不明は __unknown__ の人たち）。正本は admin/js/triage-rules.js
+#   ・functions/triage-rules.mjs … 振り分け担当の読み方（空の県は空・県が不明は unknownPref の人たち）。正本は admin/js/triage-rules.js
 #     （2026-12-14 第1段: 設定・ホーム・案件一覧の画面と、受付通知の Functions が同じ読み方をする）
 #   ・functions/area.mjs … 案件の県の決め方（areaOf: 事業所の県→事業所の住所→案件の住所）。正本は admin/js/area.js
 #     （2026-12-14 レビュー指摘: 画面の「振り分け待ち」と受付通知の 🧭📍 が同じ県を出す）

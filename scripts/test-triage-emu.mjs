@@ -56,7 +56,7 @@ await db.collection("users").doc(AREA).set({ active: true, role: "staff", displa
 await db.collection("appConfig").doc("settings").set({
   receptionChatWebhookUrl: HOOK, lpLegacyCloseDate: "2099-12-31",
   notifyQuoteChat: true, orderByConsent: false, mitsumoriLegacyCloseDate: "2099-12-31",
-  triageAssignees: { "大阪府": [TRI, STAFF], "東京都": [ADMIN], "__unknown__": [ADMIN] }, // 北海道は空（未設定）
+  triageAssignees: { "大阪府": [TRI, STAFF], "東京都": [ADMIN], "unknownPref": [ADMIN] }, // 北海道は空（未設定）
 });
 
 const cd = (id) => db.collection("cases").doc(id);
