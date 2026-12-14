@@ -180,7 +180,7 @@ t("課題の判定に使うフィールドは実物（support-checklist.js・cas
   assert.match(sc, /\$\{item\.key\}\.status/);
   assert.match(sc, /perf = data\.performance \|\| null;/);
   const cd = src("../admin/js/case-detail.js");
-  const fn = cd.slice(cd.indexOf("function renderDocumentChecklist"), cd.indexOf("if (cl?.bankAccountInfo)"));
+  const fn = cd.slice(cd.indexOf("function renderDocumentChecklist"), cd.indexOf("function renderSubsidy"));
   assert.deepEqual([...fn.matchAll(/"chk-[a-z]+": "([^"]+)"/g)].map((m) => m[1]), DOC_FIELDS);
   assert.match(cd, /visitDate: v, updatedAt/);
   const html = src("../admin/case-detail.html");

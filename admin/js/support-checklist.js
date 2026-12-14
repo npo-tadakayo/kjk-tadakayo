@@ -48,7 +48,7 @@ const PRE_ITEMS = [
   { key: "kjId", label: "電子請求受付システムID（KJ＋12桁）が手元にあるか" },
   { key: "password", label: "パスワードを本パスワードへ変更済か（仮のままでない）" },
   { key: "securityMail", label: "セキュリティ用メールアドレス登録済か（OTP受信に必須）" },
-  { key: "cert", label: "電子証明書（取得済 / 要取得・取得は1か月程度かかる場合あり）" },
+  { key: "cert", label: "電子証明書（取得済 / 要取得）" },
   { key: "network", label: "ネット環境（Wi-Fi/有線・電波の弱い居室を避ける）" },
   { key: "pc", label: "設定用PC（Windows 11＋Microsoft Edge）" },
   { key: "cardReader", label: "カードリーダー（マイナ資格確認アプリ対応・台数）" },

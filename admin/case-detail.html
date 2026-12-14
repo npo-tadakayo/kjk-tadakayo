@@ -177,7 +177,7 @@
           <button class="tab" role="tab" data-tab="onsite" aria-selected="false" data-tip="当日の工程のチェックと、伴走支援の記録（写真・メモ）を残します。">
             <i class="ti ti-checklist" aria-hidden="true"></i> 当日
           </button>
-          <button class="tab" role="tab" data-tab="documents" aria-selected="false" data-tip="申請に要る書類のチェックと、事業所の振込口座を入れます。">
+          <button class="tab" role="tab" data-tab="documents" aria-selected="false" data-tip="申請に要る書類のチェックをします。">
             <i class="ti ti-files" aria-hidden="true"></i> 書類チェック
           </button>
           <button class="tab" role="tab" data-tab="shipping" aria-selected="false" data-tip="この案件の出荷・請求・入金の進み具合を見ます。ここでは金額は動かせません。">
@@ -358,59 +358,6 @@
                 </label>
                 <span class="check-pending" id="status-portal"><i class="ti ti-circle" aria-hidden="true"></i></span>
               </div>
-            </div>
-          </div>
-
-          <!-- 振込口座情報 -->
-          <div class="card">
-            <div class="card-header">
-              <div><span style="font-weight:600;font-size:14px">振込口座情報（事業所側）</span><span class="save-mode-note" style="display:block;font-size:12px;font-weight:400;color:var(--color-ink-muted)">「保存」を押すと保存されます</span><span id="bankUnsaved" class="unsaved-note" role="status" style="display:none;font-size:12px;font-weight:600;color:var(--color-danger)"></span></div>
-              <button class="btn btn-primary" id="saveBankBtn" data-tip="入れた振込口座を保存します。押すまで保存されません。" type="button" style="font-size:12px;padding:6px 12px">
-                <i class="ti ti-device-floppy" aria-hidden="true"></i>保存
-              </button>
-            </div>
-            <div class="card-body">
-              <div class="form-row">
-                <div class="form-group">
-                  <label class="form-label" for="bankType">銀行種別</label>
-                  <select class="form-control" id="bankType">
-                    <option value="bank">銀行</option>
-                    <option value="yucho">ゆうちょ銀行</option>
-                  </select>
-                </div>
-                <div class="form-group" id="bankNameGroup">
-                  <label class="form-label" for="bankName">銀行名</label>
-                  <input class="form-control" type="text" id="bankName" placeholder="○○銀行">
-                </div>
-              </div>
-              <div class="form-row" id="bankCodeRow">
-                <div class="form-group">
-                  <label class="form-label" for="bankCode">銀行コード</label>
-                  <input class="form-control" type="text" id="bankCode" maxlength="4" placeholder="0000">
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="branchName">支店名</label>
-                  <input class="form-control" type="text" id="branchName" placeholder="○○支店">
-                </div>
-              </div>
-              <div class="form-row">
-                <div class="form-group">
-                  <label class="form-label" for="accountType">口座種別</label>
-                  <select class="form-control" id="accountType">
-                    <option value="普通">普通</option>
-                    <option value="当座">当座</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="accountNumber">口座番号（7桁）</label>
-                  <input class="form-control" type="text" id="accountNumber" maxlength="7" placeholder="1234567">
-                </div>
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="accountHolder">口座名義人（全角カタカナ）</label>
-                <input class="form-control" type="text" id="accountHolder" placeholder="シャカイフクシホウジン○○">
-              </div>
-              <p id="bankTypeNote" style="display:none;margin:8px 0 0;font-size:13px;color:#c87a1f"></p>
             </div>
           </div>
         </div>
