@@ -1946,6 +1946,13 @@ async function runReplyWaitRole(browser, role) {
         await waitText(page, "#saveStatus", ["保存できません", "1"]);
         assert((await readReplyWaitDays()) === null, `不正な値 "${bad}" が保存された`);
       }
+      // 振り分け担当が空の行があると設定全体が保存できない（2026-12-14 必須化）。先に空の行を埋める
+      await page.click("#triageBulkBtn");
+      const rwBp = page.locator('#triageBulk .triage-picker');
+      await rwBp.waitFor({ timeout: WAIT });
+      await rwBp.locator(`input.triage-pick[value="${USERS.admin.email}"]`).check();
+      await rwBp.locator(".triage-ok").click();
+      await page.waitForFunction(() => document.querySelectorAll("#triageList .triage-row-bad").length === 0, null, { timeout: WAIT });
       await page.fill("#replyWaitDays", "5");
       await page.click("#saveBtn");
       await page.waitForFunction(() => !(document.getElementById("saveStatus")?.innerText || "").includes("保存できません"), null, { timeout: WAIT });
