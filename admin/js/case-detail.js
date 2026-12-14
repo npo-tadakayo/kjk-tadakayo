@@ -652,8 +652,7 @@ function openActivityRef(refType, refId) {
   if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-// own: 自分の書き込みの通知か（snap.metadata.hasPendingWrites）。未保存の間に他の人が口座情報を変えたかの判定に使う
-function renderDocumentChecklist(cl, own = false) {
+function renderDocumentChecklist(cl) {
   const fields = {
     "chk-bankbook": "bankbookReady",
     "chk-service": "serviceConfirmReady",
@@ -674,73 +673,6 @@ function renderDocumentChecklist(cl, own = false) {
       statusEl.className = "check-pending";
       statusEl.innerHTML = `<i class="ti ti-circle" aria-hidden="true"></i>`;
     }
-  }
-
-  // 入力途中（未保存）の口座情報は、書類チェックの保存などで届いた値で上書きしない。
-  // その間に他の人が口座情報を変えたら「他の人が更新しました」と出す（流し込みは止めたまま）
-  bankUnsaved?.observe(cl?.bankAccountInfo || null, { own });
-  if (bankUnsaved?.isDirty()) { applyBankType(); return; }
-  if (cl?.bankAccountInfo) {
-    const b = cl.bankAccountInfo;
-    document.getElementById("bankType").value = b.bankType || "bank";
-    document.getElementById("bankName").value = b.bankName || "";
-    document.getElementById("bankCode").value = b.bankCode || "";
-    document.getElementById("branchName").value = b.branchName || "";
-    document.getElementById("accountType").value = b.accountType || "普通";
-    document.getElementById("accountNumber").value = b.accountNumber || "";
-    document.getElementById("accountHolder").value = b.accountHolder || "";
-  }
-  applyBankType();
-}
-
-// ゆうちょ銀行は口座の体系が他行と違う（銀行コード＋支店名＋口座番号7桁 ではなく、
-// 通帳の「記号5桁」＋「番号8桁」）。同じ欄のまま入力させると、振り込めない口座情報が
-// 保存されて助成金が事業所に届かない。銀行種別に合わせて欄の意味を切り替える。
-// （HTML に #bankCodeRow の id だけあって切り替えるコードが無かった。2026-08-31 追加）
-function applyBankType() {
-  const type = document.getElementById("bankType").value;
-  const yucho = type === "yucho";
-
-  const bankName = document.getElementById("bankName");
-  const bankCode = document.getElementById("bankCode");
-  const branchName = document.getElementById("branchName");
-  const accountNumber = document.getElementById("accountNumber");
-  if (!bankName || !bankCode || !branchName || !accountNumber) return;
-  const label = (forId, text) => {
-    const el = document.querySelector(`label[for="${forId}"]`);
-    if (el) el.textContent = text;
-  };
-
-  if (yucho) {
-    if (bankName.value !== "ゆうちょ銀行") bankName.value = "ゆうちょ銀行";
-    bankName.readOnly = true;
-    label("bankCode", "記号（5桁）");
-    bankCode.maxLength = 5;
-    bankCode.placeholder = "12345";
-    const g = branchName.closest(".form-group");
-    if (g) g.style.display = "none";
-    label("accountNumber", "番号（8桁）");
-    accountNumber.maxLength = 8;
-    accountNumber.placeholder = "12345678";
-  } else {
-    bankName.readOnly = false;
-    if (bankName.value === "ゆうちょ銀行") bankName.value = "";
-    label("bankCode", "銀行コード");
-    bankCode.maxLength = 4;
-    bankCode.placeholder = "0000";
-    const g = branchName.closest(".form-group");
-    if (g) g.style.display = "";
-    label("accountNumber", "口座番号（7桁）");
-    accountNumber.maxLength = 7;
-    accountNumber.placeholder = "1234567";
-  }
-
-  const note = document.getElementById("bankTypeNote");
-  if (note) {
-    note.textContent = yucho
-      ? "通帳に書かれている「記号」と「番号」をそのまま入れてください（他行から振り込むときの店番・口座番号ではありません）。"
-      : "";
-    note.style.display = yucho ? "block" : "none";
   }
 }
 
@@ -1153,23 +1085,6 @@ function renderNextStep() {
 async function saveChecklistField(field, value) {
   const clRef = doc(db, "documentChecklists", caseId);
   await setDoc(clRef, { [field]: value, updatedAt: serverTimestamp() }, { merge: true });
-}
-
-// 口座情報保存
-async function saveBankInfo() {
-  const bankAccountInfo = {
-    bankType: document.getElementById("bankType").value,
-    bankName: document.getElementById("bankName").value.trim(),
-    bankCode: document.getElementById("bankCode").value.trim(),
-    branchName: document.getElementById("branchName").value.trim(),
-    accountType: document.getElementById("accountType").value,
-    accountNumber: document.getElementById("accountNumber").value.trim(),
-    accountHolder: document.getElementById("accountHolder").value.trim(),
-  };
-  const clRef = doc(db, "documentChecklists", caseId);
-  await setDoc(clRef, { bankAccountInfo, updatedAt: serverTimestamp() }, { merge: true });
-  bankUnsaved?.clean();
-  showToast("口座情報を保存しました");
 }
 
 // 申請情報保存
@@ -1686,7 +1601,7 @@ function showToast(msg) {
 // 誰がいつ直したかは残す（支援の記録なので、黙って書き換わらないようにする）。
 let editingSessionId = null;   // 編集中の記録。null なら全部が表示モード
 // 保存ボタンの欄の「未保存の変更があります」とページを離れるときの確認（save-mode.js）。init で作る
-let sessionUnsaved = null, sessionEditUnsaved = null, bankUnsaved = null, subsidyUnsaved = null;
+let sessionUnsaved = null, sessionEditUnsaved = null, subsidyUnsaved = null;
 let sessionsCache = [];        // 編集の保存後に描画し直すため保持
 
 function renderSessions(sessions) {
@@ -2451,11 +2366,10 @@ onAuthStateChanged(auth, async (user) => {
 
   // 伴走支援セッション追加
   document.getElementById("addSessionBtn").addEventListener("click", () => addSession(user.uid, user.displayName || user.email));
-  // 保存ボタンの欄（伴走支援の記録・その編集・振込口座・申請情報）の未保存の表示と、ページを離れるときの確認
+  // 保存ボタンの欄（伴走支援の記録・その編集・申請情報）の未保存の表示と、ページを離れるときの確認
   sessionUnsaved = trackUnsaved("session", document.getElementById("addSessionBtn").closest(".card"), "sessionUnsaved");
   sessionEditUnsaved = trackUnsaved("sessionEdit", document.getElementById("sessionsEl"), "sessEditUnsaved",
     { match: (t) => !!(t && t.closest && t.closest("#sessEditDate, #sessEditSummary, #sessEditAdd")) });
-  bankUnsaved = trackUnsaved("bank", document.getElementById("saveBankBtn").closest(".card"), "bankUnsaved");
   subsidyUnsaved = trackUnsaved("subsidy", document.getElementById("saveSubsidyBtn").closest(".card"), "subsidyUnsaved");
 
   // 写真: カメラ撮影 / 選択
@@ -2493,9 +2407,6 @@ onAuthStateChanged(auth, async (user) => {
     });
   });
 
-  document.getElementById("saveBankBtn").addEventListener("click", saveBankInfo);
-  document.getElementById("bankType").addEventListener("change", applyBankType);
-
   // 申請情報
   document.getElementById("applicationDate").addEventListener("change", updateExpectedDeposit);
   document.getElementById("subsidyStatus").addEventListener("change", toggleRejectionField);
@@ -2506,7 +2417,7 @@ onAuthStateChanged(auth, async (user) => {
   onSnapshot(doc(db, "documentChecklists", caseId), (snap) => {
     documentsCache = snap.exists() ? snap.data() : {};
     renderNextStep(); // 段階バー（申請の書類6点）
-    renderDocumentChecklist(snap.exists() ? snap.data() : null, !!snap.metadata?.hasPendingWrites);
+    renderDocumentChecklist(snap.exists() ? snap.data() : null);
   });
 
   // 申請情報購読

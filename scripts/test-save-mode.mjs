@@ -119,9 +119,9 @@ t("実施の記録・トレーニング評価は保存ボタンの説明と未�
 // --- 案件詳細（case-detail.js / case-detail.html）の配線 ---
 const cd = src("../admin/js/case-detail.js");
 const html = src("../admin/case-detail.html");
-t("伴走支援の記録・振込口座・申請情報は「保存」を押す説明と未保存の表示がある", () => {
+t("伴走支援の記録・申請情報は「保存」を押す説明と未保存の表示がある", () => {
   for (const [title, btn, id] of [["伴走支援セッションを記録", "伴走支援を記録", "sessionUnsaved"],
-    ["振込口座情報（事業所側）", "保存", "bankUnsaved"], ["補助金申請ステータス", "保存", "subsidyUnsaved"]]) {
+    ["補助金申請ステータス", "保存", "subsidyUnsaved"]]) {
     const i = html.indexOf(`<span style="font-weight:600;font-size:14px">${title}</span>`);
     assert.ok(i >= 0, title);
     const head = html.slice(i, html.indexOf("</div>", i));
@@ -133,12 +133,11 @@ t("伴走支援の記録・振込口座・申請情報は「保存」を押す�
 });
 t("案件詳細の保存ボタンの欄を見張り、保存に成功したら消す・入力途中を上書きしない", () => {
   assert.match(cd, /import \{ trackUnsaved, unsavedSpanHtml, discardUnsaved \} from "\/js\/save-mode\.js";/);
-  for (const k of ['"session"', '"sessionEdit"', '"bank"', '"subsidy"']) assert.ok(cd.includes(`trackUnsaved(${k},`), k);
-  assert.match(cd, /merge: true \}\);\n\s+bankUnsaved\?\.clean\(\);\n\s+showToast\("口座情報を保存しました"\)/);
+  for (const k of ['"session"', '"sessionEdit"', '"subsidy"']) assert.ok(cd.includes(`trackUnsaved(${k},`), k);
+  assert.ok(!/bankAccountInfo|bankUnsaved|saveBankBtn/.test(cd), "事業所の振込口座は預からない（2026-12-14）");
   assert.match(cd, /\}, \{ merge: true \}\);\n\s+subsidyUnsaved\?\.clean\(\);\n\s+showToast\("申請情報を保存しました"\)/);
   assert.match(cd, /sessionUnsaved\?\.clean\(\);\n\s+showToast\("伴走支援セッションを記録しました"\)/);
   assert.match(cd, /sessionEditUnsaved\?\.clean\(\);\n\s+showToast\("伴走支援の記録を更新しました"\)/);
-  assert.match(cd, /if \(bankUnsaved\?\.isDirty\(\)\) \{ applyBankType\(\); return; \}/);
   assert.match(cd, /if \(subsidyUnsaved\?\.isDirty\(\)\) return;/);
 });
 
@@ -219,10 +218,9 @@ t("指摘3: 未保存の間に他の人の更新で値が変わったら知ら�
   assert.equal(status.textContent, "");
   assert.equal(stableKey({ b: 1, a: [1, { d: 2, c: 3 }] }), stableKey({ a: [1, { c: 3, d: 2 }], b: 1 }));
 });
-t("指摘3: 口座・申請情報・実施の記録・評価で hasPendingWrites を渡して observe している", () => {
-  assert.match(cd, /bankUnsaved\?\.observe\(cl\?\.bankAccountInfo \|\| null, \{ own \}\);\n\s+if \(bankUnsaved\?\.isDirty\(\)\)/);
+t("指摘3: 申請情報・実施の記録・評価で hasPendingWrites を渡して observe している", () => {
   assert.match(cd, /subsidyUnsaved\?\.observe\(sa \|\| null, \{ own \}\);/);
-  assert.match(cd, /renderDocumentChecklist\(snap\.exists\(\) \? snap\.data\(\) : null, !!snap\.metadata\?\.hasPendingWrites\)/);
+  assert.match(cd, /renderDocumentChecklist\(snap\.exists\(\) \? snap\.data\(\) : null\)/);
   assert.match(cd, /renderSubsidy\(subsidyCache, !!snap\.metadata\?\.hasPendingWrites\)/);
   assert.match(sc, /perfUnsaved\.observe\(perf, \{ own: !!\(snap\.metadata && snap\.metadata\.hasPendingWrites\) \}\)/);
   assert.match(sc, /evalsOwn = !!\(snap\.metadata && snap\.metadata\.hasPendingWrites\)/);
