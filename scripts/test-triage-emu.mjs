@@ -34,7 +34,6 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FN_DIR = path.join(REPO, "functions");
 const require = createRequire(path.join(FN_DIR, "index.js"));
 const fns = require(path.join(FN_DIR, "index.js"));
-const { TRIAGE_DEFAULT_EMAIL } = await import(path.join(FN_DIR, "triage-rules.mjs"));
 const admin = require("firebase-admin");
 const db = admin.firestore();
 const TS = admin.firestore.Timestamp;
@@ -47,7 +46,7 @@ function check(label, cond, detail = "") {
 }
 function section(t) { results.push(`\n## ${t}`); console.error(`... ${t}`); }
 
-const ADMIN = TRIAGE_DEFAULT_EMAIL; // 既定の振り分け担当（管理者）
+const ADMIN = "admin@example.test"; // 管理者（東京都と「県が分からない問い合わせ」の振り分け担当）
 const STAFF = "staff@example.test", OTHER = "other@example.test", TRI = "triager@example.test", AREA = "area@example.test";
 await db.collection("users").doc(ADMIN).set({ active: true, role: "admin", displayName: "管理 太郎", chatUserId: "111111" });
 await db.collection("users").doc(STAFF).set({ active: true, role: "staff", displayName: "職員 一郎", chatUserId: "222222" });
@@ -57,7 +56,7 @@ await db.collection("users").doc(AREA).set({ active: true, role: "staff", displa
 await db.collection("appConfig").doc("settings").set({
   receptionChatWebhookUrl: HOOK, lpLegacyCloseDate: "2099-12-31",
   notifyQuoteChat: true, orderByConsent: false, mitsumoriLegacyCloseDate: "2099-12-31",
-  triageAssignees: { "大阪府": [TRI, STAFF] },
+  triageAssignees: { "大阪府": [TRI, STAFF], "東京都": [ADMIN], "unknownPref": [ADMIN] }, // 北海道は空（未設定）
 });
 
 const cd = (id) => db.collection("cases").doc(id);
@@ -166,7 +165,7 @@ const NOCHAT = "（Chat の投稿が控えられていません）";
   chats.length = 0;
   await http("webhookLpInquiry", lp({ prefecture: "北海道", city: "札幌市", postalCode: "060-0001" }));
   const t = chats[0] || NOCHAT;
-  check("設定が無い県: 振り分け担当は既定の人（管理者）", t.includes("🧭 振り分け担当（北海道）: <users/111111>"), t);
+  check("空の県: 隠れた既定の人はいない・「未設定」と出てメンションは付かない", t.includes("🧭 振り分け担当（北海道）: 未設定") && !t.includes("<users/111111>"), t);
   check("  伺える方がいなければ 📍 の行は出ない", !t.includes("📍"), t);
 }
 {
@@ -177,7 +176,7 @@ const NOCHAT = "（Chat の投稿が控えられていません）";
   const r2 = await http("webhookLpInquiry", { ...body });
   const t2 = chats[0] || NOCHAT;
   check("【追記】は既存の案件に付く", r2.body.existing === true && t2.includes("【追記】"), t2);
-  check("  担当がまだいなければ 🧭（東京都は未設定＝既定の人）", t2.includes("🧭 振り分け担当（東京都）: <users/111111>"), t2);
+  check("  担当がまだいなければ 🧭（東京都は設定した管理者）", t2.includes("🧭 振り分け担当（東京都）: <users/111111>"), t2);
   await cd(r1.body.caseId).update({ assignedUserId: STAFF, assignedUserName: "職員 一郎" });
   chats.length = 0;
   await http("webhookLpInquiry", { ...body });

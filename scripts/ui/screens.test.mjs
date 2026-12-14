@@ -16,7 +16,6 @@ import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
 import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, PREFO, putPrefOffices, deletePrefOffices, readActivities, putMissingCaseReply, MISSING_CASE_ACT, putGroupReplyMarks, deleteReplyWaitData, readReplyWaitDays, TRIAGE, putTriageData, deleteTriageData, readTriageSettings, readRewardRates, deleteRewardRates } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
-import { TRIAGE_DEFAULT_EMAIL } from "../../admin/js/triage-rules.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
 
@@ -1947,6 +1946,13 @@ async function runReplyWaitRole(browser, role) {
         await waitText(page, "#saveStatus", ["保存できません", "1"]);
         assert((await readReplyWaitDays()) === null, `不正な値 "${bad}" が保存された`);
       }
+      // 振り分け担当が空の行があると設定全体が保存できない（2026-12-14 必須化）。先に空の行を埋める
+      await page.click("#triageBulkBtn");
+      const rwBp = page.locator('#triageBulk .triage-picker');
+      await rwBp.waitFor({ timeout: WAIT });
+      await rwBp.locator(`input.triage-pick[value="${USERS.admin.email}"]`).check();
+      await rwBp.locator(".triage-ok").click();
+      await page.waitForFunction(() => document.querySelectorAll("#triageList .triage-row-bad").length === 0, null, { timeout: WAIT });
       await page.fill("#replyWaitDays", "5");
       await page.click("#saveBtn");
       await page.waitForFunction(() => !(document.getElementById("saveStatus")?.innerText || "").includes("保存できません"), null, { timeout: WAIT });
@@ -2267,16 +2273,18 @@ async function runTriageRole(browser, role) {
     });
   }
   // 設定: 管理者だけ（ほかのロールは画面に入れない）
-  await check(role, S, role === "admin" ? "設定: 「振り分け担当」が47県の行で出る（未設定の県は「未設定」）" : "設定: 管理者でないと「振り分け担当」を見られない", async () => {
+  await check(role, S, role === "admin" ? "設定: 「振り分け担当」が47県＋「県が分からない問い合わせ」の48行で出る（空の行は「未設定」）" : "設定: 管理者でないと「振り分け担当」を見られない", async () => {
     await page.goto(`${BASE}/settings.html?emu=1`);
     if (role !== "admin") {
       await page.waitForFunction(() => (document.body.innerText || "").includes("管理者のみ"), null, { timeout: WAIT });
       assert((await page.locator("#triageList .triage-row").count()) === 0, "管理者でないのに行が出ている");
       return;
     }
-    await page.waitForFunction(() => document.querySelectorAll("#triageList .triage-row").length === 47, null, { timeout: WAIT });
+    await page.waitForFunction(() => document.querySelectorAll("#triageList .triage-row").length === 48, null, { timeout: WAIT });
     const tokyo = await page.locator('#triageList .triage-row[data-pref="東京都"]').innerText();
     assert(tokyo.includes("未設定"), `東京都: ${tokyo}`);
+    const unk = await page.locator('#triageList .triage-row[data-pref="unknownPref"]').innerText();
+    assert(unk.includes("県が分からない問い合わせ") && unk.includes("未設定"), `県が分からない問い合わせ: ${unk}`);
     const osaka = await page.locator('#triageList .triage-row[data-pref="大阪府"]').innerText();
     assert(osaka.includes(USERS[TRIAGE.osakaTriager].name) && !osaka.includes("未設定"), `大阪府（保存済み）: ${osaka}`);
   });
@@ -2290,24 +2298,39 @@ async function runTriageRole(browser, role) {
       assert(!t.includes(USERS.trainee.name) && !t.includes(USERS.viewer.name), "練習生・閲覧のみが候補に出ている");
       assert(t.indexOf("トレーナーの人") >= 0 && (t.indexOf("スタッフ・管理者") < 0 || t.indexOf("トレーナーの人") < t.indexOf("スタッフ・管理者")), "トレーナーが先頭でない");
     });
-    await check(role, S, "設定: 北海道に2人選んで保存すると、全県が保存され（空の県なし）、選んだ2人と、未設定の県は既定の人になる", async () => {
+    await check(role, S, "設定: 北海道に2人選んでも、空の行が残っていれば保存できない（理由を出し・空の行を赤にし・何も保存されない）", async () => {
       const pk = page.locator('.triage-picker[data-pref="北海道"]');
       await pk.locator(`input.triage-pick[value="${USERS.admin.email}"]`).check();
       await pk.locator(`input.triage-pick[value="${USERS.staff.email}"]`).check();
       await pk.locator(".triage-ok").click();
       await page.waitForFunction((n) => document.querySelector('#triageList .triage-row[data-pref="北海道"]')?.innerText.includes(n), USERS.admin.name, { timeout: WAIT });
       await page.click("#saveBtn");
+      await page.waitForFunction(() => (document.getElementById("saveStatus")?.innerText || "").includes("振り分け担当が空の県があります"), null, { timeout: WAIT });
+      const msg = await page.locator("#saveStatus").innerText();
+      assert(msg.includes("東京都") && msg.includes("県が分からない問い合わせ") && !msg.includes("北海道"), `メッセージ: ${msg}`);
+      assert((await page.locator("#triageList .triage-row-bad").count()) === 46, `赤い行 ${await page.locator("#triageList .triage-row-bad").count()}`); // 47県のうち北海道・大阪府以外の45＋県が不明
+      await page.waitForTimeout(800);
+      const saved = await readTriageSettings();
+      assert(Object.keys(saved || {}).length === 1 && saved["大阪府"], `保存されてしまった: ${JSON.stringify(Object.keys(saved || {}))}`);
+    });
+    await check(role, S, "設定: 「全部の県に同じ人を入れる」は空の行だけに入れる（入っている北海道・大阪府は変えない）→ 保存すると48行になる", async () => {
+      await page.click("#triageBulkBtn");
+      const bp = page.locator('#triageBulk .triage-picker');
+      await bp.waitFor({ timeout: WAIT });
+      await bp.locator(`input.triage-pick[value="${USERS.admin.email}"]`).check();
+      await bp.locator(".triage-ok").click();
+      await page.waitForFunction(() => document.querySelectorAll("#triageList .triage-row-bad").length === 0 && !(document.getElementById("triageList").innerText || "").includes("未設定"), null, { timeout: WAIT });
+      await page.click("#saveBtn");
       const t0 = Date.now();
       let saved = null;
-      while (Object.keys((saved = await readTriageSettings()) || {}).length !== 47) { if (Date.now() - t0 > WAIT) throw new Error(`保存されない（県の数 ${Object.keys(saved || {}).length}）`); await page.waitForTimeout(200); }
-      const keys = Object.keys(saved);
-      assert(keys.length === 47, `県の数 ${keys.length}`);
-      assert(keys.every((k) => saved[k].length >= 1 && saved[k].every((e) => e)), "空の県がある");
+      while (Object.keys((saved = await readTriageSettings()) || {}).length !== 48) { if (Date.now() - t0 > WAIT) throw new Error(`保存されない（行の数 ${Object.keys(saved || {}).length}）`); await page.waitForTimeout(200); }
+      assert(Object.values(saved).every((v) => v.length >= 1 && v.every((e) => e)), "空の行がある");
       assert(JSON.stringify(saved["北海道"]) === JSON.stringify([USERS.admin.email, USERS.staff.email]), `北海道: ${JSON.stringify(saved["北海道"])}`);
-      assert(JSON.stringify(saved["大阪府"]) === JSON.stringify([USERS.staff.email]), `大阪府: ${JSON.stringify(saved["大阪府"])}`);
-      assert(saved["東京都"].length === 1 && saved["東京都"][0] === TRIAGE_DEFAULT_EMAIL, `東京都（未設定→既定）: ${JSON.stringify(saved["東京都"])}`);
+      assert(JSON.stringify(saved["大阪府"]) === JSON.stringify([USERS.staff.email]), `大阪府（入っていた行は変えない）: ${JSON.stringify(saved["大阪府"])}`);
+      assert(JSON.stringify(saved["東京都"]) === JSON.stringify([USERS.admin.email]), `東京都（空→一括）: ${JSON.stringify(saved["東京都"])}`);
+      assert(JSON.stringify(saved["unknownPref"]) === JSON.stringify([USERS.admin.email]), `県が不明（空→一括）: ${JSON.stringify(saved["unknownPref"])}`);
     });
-    await check(role, S, "設定: 大阪府の人を全員外して決めると、未設定に戻り、保存すると既定の人が入る（空の県は作らない）", async () => {
+    await check(role, S, "設定: 大阪府の人を全員外して決めると、また「未設定」になり、保存できない（保存済みの値は変わらない）", async () => {
       await page.locator('#triageList .triage-row[data-pref="大阪府"] .triage-edit').click();
       const pk = page.locator('.triage-picker[data-pref="大阪府"]');
       await pk.waitFor({ timeout: WAIT });
@@ -2315,8 +2338,10 @@ async function runTriageRole(browser, role) {
       await pk.locator(".triage-ok").click();
       await page.waitForFunction(() => document.querySelector('#triageList .triage-row[data-pref="大阪府"]')?.innerText.includes("未設定"), null, { timeout: WAIT });
       await page.click("#saveBtn");
-      const t0 = Date.now();
-      while ((await readTriageSettings())?.["大阪府"]?.[0] !== TRIAGE_DEFAULT_EMAIL) { if (Date.now() - t0 > WAIT) throw new Error(`大阪府が既定にならない: ${JSON.stringify((await readTriageSettings())?.["大阪府"])}`); await page.waitForTimeout(200); }
+      await page.waitForFunction(() => (document.getElementById("saveStatus")?.innerText || "").includes("振り分け担当が空の県があります：大阪府"), null, { timeout: WAIT });
+      assert((await page.locator('#triageList .triage-row-bad[data-pref="大阪府"]').count()) === 1, "大阪府の行が赤くならない");
+      await page.waitForTimeout(500);
+      assert(JSON.stringify((await readTriageSettings())?.["大阪府"]) === JSON.stringify([USERS.staff.email]), "保存済みの大阪府が変わった");
     });
   }
   await check(role, S, "ページのエラーが0件", () => { assert(errs.length === 0, errs.join(" / ").slice(0, 160)); });

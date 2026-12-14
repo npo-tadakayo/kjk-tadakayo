@@ -487,7 +487,7 @@ function visibleCases(f, now = new Date()) {
     && (!f.staleFilter || (!c.archived && staleFilterMatch(progressOf(c, now).level, f.staleFilter)))
     && (!f.triageFilter || triageIds().has(c._id)));
 }
-// 振り分け待ち（担当がいない・終わっていない案件。範囲はホームのカードと同じ＝自分が受け持つ県の分・管理者と次田さんは全部）。選んだときだけ数える
+// 振り分け待ち（担当がいない・終わっていない案件。範囲はホームのカードと同じ＝自分が受け持つ県の分・管理者は全部）。選んだときだけ数える
 let triageIdsCache = null;
 function triageIds() {
   if (!triageIdsCache || triageIdsCache.src !== allCases || triageIdsCache.settings !== appSettings || triageIdsCache.offices !== officesById) {

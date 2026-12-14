@@ -4367,7 +4367,7 @@ const WAREHOUSE_URL = `${CRM_BASE_URL}/warehouse`;
 // 以前の長い文面（shipmentChatMessage・pickupChatMessage：宛名・電話・番地・品目を全部載せていた）は使わなくなったので外した（送6）。
 // 受付通知に足す行（2026-12-14 第1段・決定2）。【新規】【新規・ご発注】【追記】【見積】【受注】の5種類で同じ作りを使う。
 //   📍 伺える方（users.serviceAreas にその都道府県を選んでいるスタッフ・2026-12-04）＋
-//   🧭 振り分け担当（settings.triageAssignees・未設定の県と県が不明は次田さん）／担当が決まっていれば「担当: ◯◯さん」。
+//   🧭 振り分け担当（settings.triageAssignees・県が不明なら「県が分からない問い合わせ」の人たち・だれもいなければ「未設定」）／担当が決まっていれば「担当: ◯◯さん」。
 // 伺える方は array-contains の単一項目の条件なので複合インデックスは要らない。対象の絞り込み（有効・ロール）は notify-text の canTakeArea。
 // 読めなかったときは行を足さない（受付通知そのものは今までどおり送る）。県は、渡された県 → 事業所の都道府県 → 事業所の住所からの推定の順。
 // 県の決め方は画面（admin/js/area.js の areaOf）と同じ関数（functions/area.mjs＝バイト単位で同じコピー）を使う:
@@ -4417,7 +4417,7 @@ async function intakeLinesOf(nt, tr, item) {
     triageUsers = await Promise.all(tr.triageEmailsFor(settings.triageAssignees, pref).map(async (e) => {
       const u = await userDocByEmail(e).catch(() => null);
       if (u) return u;
-      return { email: e, displayName: String(e).toLowerCase() === tr.TRIAGE_DEFAULT_EMAIL.toLowerCase() ? nt.TRIAGE_DEFAULT_NAME : "" };
+      return { email: e, displayName: "" };
     }));
   }
   return nt.intakeAssignLines({ prefecture: pref, areaUsers, triageUsers, assignedName });

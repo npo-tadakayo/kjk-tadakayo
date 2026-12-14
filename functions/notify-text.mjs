@@ -9,7 +9,6 @@
 // 初期連絡の判定は ./first-contact.mjs（admin/js/first-contact.js とバイト単位で同じ。scripts/check-shared-sync.sh で検査）。
 
 import { countBusinessDaysOver, JP_HOLIDAYS, jstDateString } from "./first-contact.mjs";
-import { TRIAGE_DEFAULT_EMAIL } from "./triage-rules.mjs";
 
 // ===== 定数（admin/js/constants.js と一致させる。test-notify-text.mjs が検査）=====
 export const STATUS_LABELS = {
@@ -241,7 +240,7 @@ export function buildAssigneeDigest(user, bucket, { regionOf, deadlineDays } = {
 }
 
 /**
- * 自分で自分を担当にしたか（設定した人のメール＝担当のメール）。true なら Chat に送らない（2026-11-30 次田さん決定）。
+ * 自分で自分を担当にしたか（設定した人のメール＝担当のメール）。true なら Chat に送らない（2026-11-30 決定）。
  * 設定した人が分からない（assignedBy が無い・メールが無い）ときは false（＝送る。誰が割り当てたか分からないので知らせる）
  */
 export function isSelfAssign(assignee, assignedBy) {
@@ -300,7 +299,7 @@ export function holidaysCover(day, holidays = JP_HOLIDAYS) {
   return (holidays || []).some((h) => Number(String(h).slice(0, 4)) === y);
 }
 
-// ===== 伺える地域のスタッフへのメンション（2026-12-04 次田さん決定）=====
+// ===== 伺える地域のスタッフへのメンション（2026-12-04 決定）=====
 // 新しい案件の受付通知（【新規】【新規・ご発注】）に、その都道府県を「伺える地域」（users.serviceAreas）に
 // 選んでいるスタッフを @メンションする1行を足す。対象は本番の操作ができる人（有効・管理者／スタッフ／ロール未設定）。
 // 練習生・閲覧のみ・倉庫・無効は外す（accept-flow.js の roleAllows(user,"editor") と同じ考え方）。
@@ -335,7 +334,8 @@ export function areaMentionLine(users, prefecture, { max = AREA_MENTION_MAX } = 
 //   📍 この地域（◯◯県）に伺える方: @…        … 県が分かり、伺える人がいるときだけ（areaMentionLine）
 //   🧭 振り分け担当（◯◯県）: @…              … 担当がまだいない案件
 //   担当: ◯◯さん                             … 担当がすでに決まっている案件（🧭 の行の代わり）
-//   🧭 振り分け担当（県が不明）: @次田さん     … 県が分からない案件（伺える方の行は出さない）
+//   🧭 振り分け担当（県が不明）: @…            … 県が分からない案件（「県が分からない問い合わせ」の担当。伺える方の行は出さない）
+//   🧭 振り分け担当（◯◯県）: 未設定            … 担当がだれも入っていないとき（メンションは付けない）
 /** 「🧭 振り分け担当（◯◯県）: <users/1> …」。県が空なら「県が不明」。担当の人（users の文書。無ければ {email}）が空なら "" */
 export function triageMentionLine(triageUsers, prefecture, { max = AREA_MENTION_MAX } = {}) {
   const list = (triageUsers || []).filter(Boolean);
@@ -344,6 +344,11 @@ export function triageMentionLine(triageUsers, prefecture, { max = AREA_MENTION_
   const shown = list.slice(0, Math.max(1, max)).map((u) => mentionOf(u));
   const rest = list.length - shown.length;
   return `🧭 振り分け担当（${p || "県が不明"}）: ${shown.join(" ")}${rest > 0 ? ` ほか${rest}名` : ""}`;
+}
+
+/** 振り分け担当がだれも入っていないとき: 「🧭 振り分け担当（◯◯県）: 未設定」（メンションは付けない）。県が空なら「県が不明」 */
+export function triageUnsetLine(prefecture) {
+  return `🧭 振り分け担当（${cleanText(prefecture) || "県が不明"}）: 未設定`;
 }
 
 /** 「担当: ◯◯さん」。名前が無ければ "" */
@@ -356,7 +361,7 @@ export function assignedLine(name) {
  * 受付通知に足す行（配列）。
  * @param {{prefecture?:string, areaUsers?:object[], triageUsers?:object[], assignedName?:string}} p
  *   areaUsers    … 伺える地域にその県を選んでいる人（users の文書・email 付き）
- *   triageUsers  … その県の振り分け担当（settings.triageAssignees → users の文書。未設定の県・県が不明は次田さん）
+ *   triageUsers  … その県の振り分け担当（settings.triageAssignees → users の文書。県が不明なら「県が分からない問い合わせ」の人たち。だれもいなければ空＝「未設定」と出す）
  *   assignedName … すでに決まっている担当の名前（無ければ振り分け担当の行を出す）
  */
 export function intakeAssignLines({ prefecture, areaUsers, triageUsers, assignedName } = {}) {
@@ -364,7 +369,7 @@ export function intakeAssignLines({ prefecture, areaUsers, triageUsers, assigned
   const lines = [];
   if (p) { const a = areaMentionLine(areaUsers, p); if (a) lines.push(a); }
   const who = assignedLine(assignedName);
-  lines.push(who || triageMentionLine(triageUsers, p));
+  lines.push(who || triageMentionLine(triageUsers, p) || triageUnsetLine(p));
   return lines.filter(Boolean);
 }
 
@@ -381,7 +386,3 @@ export function groupIntakeLines(items) {
   if (list.every((i) => key(i) === key(list[0]))) return list[0].lines.slice();
   return list.flatMap((i) => [`案件 #${cleanText(i.caseNumber) || "?"}`, ...i.lines]);
 }
-
-/** 次田さんの表示名（users に文書が無いときの代わり）。triage-rules の既定のメールのときだけ使う */
-export const TRIAGE_DEFAULT_NAME = "次田";
-export { TRIAGE_DEFAULT_EMAIL };
