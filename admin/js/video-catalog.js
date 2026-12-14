@@ -3,7 +3,7 @@
 // 正本（mp4/srt）は共有ドライブ「TM_介護情報基盤を広め隊/02_マニュアル・ガイドブック/研修動画/」
 //   CRM: CRM操作説明_全7単元/（フォルダ名は変えていない・中身は単元11まで） ／ 伴走支援: 研修動画/ 直下のガイドブック PART0〜3（ご案内動画は制作フォルダ。sync スクリプト参照）。
 // 差し替え手順: scripts/sync-training-videos.py（字幕→vtt 変換とアップロードをまとめて行う）→ ここの version/duration を直す。
-// group: "learn"＝はじめての方（L-*）／"guide"＝伴走支援の手順（G*）／"crm"＝CRMの使い方／"notice"＝改修のお知らせ（notice: true。U11「12月の改修」。U9 は 2026-11-01 に退役）。label は画面の見出し（「単元1」「PART0」）、mark は一覧の丸の中の文字。
+// group: "learn"＝はじめての方（L-*）／"guide"＝伴走支援の手順（G*）／"crm"＝CRMの使い方／"notice"＝改修のお知らせ（notice: true。U11「12月の改修のまとめ」。U9 は 2026-11-01 に退役）。label は画面の見出し（「単元1」「PART0」）、mark は一覧の丸の中の文字。
 // note は再生欄の下の注記（無ければ区分ごとの決まり文句）。notice: true は「改修のお知らせ」（新人の必修にしない。2026-10-24 育成コース）。
 export const VIDEO_STORAGE_PREFIX = "training/";
 
@@ -83,7 +83,7 @@ const CRM = [
   { id: "U10", no: 10, title: "事業所の編集と統合", duration: "4分40秒", version: "v1.0", updated: "2026-10-24",
     desc: "2026-10-24 の改修。事業所画面の「…」から事業所名・法人名・住所を直す、重複した事業所を統合する（取り消し・続きの実行もできる）、重複の候補。伴走支援承諾書の表示（未依頼 → 依頼方法未決定 → 依頼済み・署名待ち → 署名済み）", file: "crm-u10",
     roles: ["全員"] },
-  { id: "U11", no: 11, title: "12月の改修", duration: "5分55秒", version: "v1.0", updated: "2026-12-15",
+  { id: "U11", no: 11, title: "12月の改修のまとめ", duration: "6分55秒", version: "v2.0", updated: "2026-12-15",
     desc: "2026-12 の改修。左メニュー（業務の順）・ホーム（自分の分・止まっている案件・振り分け待ち・返事待ち）・案件詳細の段階バーと「次にやること」・見積の確認画面・まとめ見積もり・返事待ち・事業所の都道府県未入力・振り分け担当・伴走実績・報酬・月の締め", file: "crm-u11",
     roles: ["全員"], notice: true },
 ].map((v) => ({ ...v, group: v.notice ? "notice" : "crm", label: `単元${v.no}`, mark: String(v.no) }));
