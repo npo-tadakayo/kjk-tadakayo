@@ -46,7 +46,7 @@ t("checkWebOrderConsentInput: 同意・版・名前", () => {
 });
 t("改版（1.2 → 1.3・2026-11-16）: 1.2 を見せたままのページからの同意は、いまの版と違うので拒否する", () => {
   const p = { consent: { agreed: true, version: "1.2" }, signedName: "山田 花子", documentVersion: CD.ORDER_CONSENT_DOCUMENT.version };
-  assert.equal(CD.ORDER_CONSENT_DOCUMENT.version, "1.4"); // 1.3 → 1.4（2026-12-13）でも同じ仕組みで拒否される
+  assert.equal(CD.ORDER_CONSENT_DOCUMENT.version, "1.5"); // 1.3 → 1.4（2026-12-13）・1.4 → 1.5（2026-12-15）でも同じ仕組みで拒否される
   assert.equal(R.checkWebOrderConsentInput(p).code, "consent_version_mismatch");
   assert.deepStrictEqual(E.checkWebOrderConsentInput(p), R.checkWebOrderConsentInput(p));
   assert.equal(R.checkWebOrderConsentInput({ ...p, consent: { agreed: true, version: CD.ORDER_CONSENT_DOCUMENT.version } }).ok, true);
@@ -129,14 +129,14 @@ vm.createContext(ctx);
 vm.runInContext(read("js/order-consent-page.js"), ctx);
 const P = ctx.window.OrderConsentPage;
 const escH = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-t("公開ページ: 条文（サーバーの正本＝現行 v1.4）を全部そのまま出す", () => {
+t("公開ページ: 条文（サーバーの正本＝現行 v1.5）を全部そのまま出す", () => {
   const html = P.documentHtml(plain(CD.ORDER_CONSENT_DOCUMENT));
   const d = CD.ORDER_CONSENT_DOCUMENT;
-  assert.equal(d.version, "1.4");
+  assert.equal(d.version, "1.5");
   for (const s of [d.title, d.preamble, d.consent_statement, d.issuer, d.issuer_detail, d.terms_url, d.privacy_url, ...d.sections.flatMap((x) => [x.title, x.body])]) {
     assert.ok(html.includes(escH(s)), `出ていない: ${s.slice(0, 30)}`);
   }
-  assert.ok(html.includes("条文の版 1.4"));
+  assert.ok(html.includes("条文の版 1.5"));
   assert.ok(html.includes("050-8894-9502") && !html.includes("050-1808-2999"), "連絡先の電話はサポートデスク");
   assert.equal(P.documentHtml({ version: "1.2" }), null);
   assert.equal(P.documentHtml(null), null);
