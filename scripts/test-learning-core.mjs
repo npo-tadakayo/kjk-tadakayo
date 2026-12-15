@@ -638,9 +638,9 @@ t("「画面が新しくなりました」のお知らせは出さない（動�
   assert.equal(V.SCREEN_CHANGE_NOTICE, undefined); assert.equal(V.screenChangeNoticeHtml, undefined);
   for (const f of ["../admin/js/learning.js", "../admin/js/videos.js", "../admin/js/video-catalog.js"]) assert.doesNotMatch(src(f), /screenChangeNotice|SCREEN_CHANGE_NOTICE/, f);
   assert.doesNotMatch(src("../admin/videos.html"), /id="screenNotice"/);
-  // 動画の版: U1・U2 は v1.5、U5・U7 は v1.4、U11「12月の改修」は改修のお知らせ
+  // 動画の版: U1・U2・U7 は v1.5、U5 は v1.4、U11「12月の改修」は改修のお知らせ
   assert.equal(V.findVideo("U1").version, "v1.5"); assert.equal(V.findVideo("U2").version, "v1.5");
-  assert.equal(V.findVideo("U5").version, "v1.4"); assert.equal(V.findVideo("U7").version, "v1.4");
+  assert.equal(V.findVideo("U5").version, "v1.4"); assert.equal(V.findVideo("U7").version, "v1.5");
   assert.doesNotMatch(V.findVideo("U5").title, /旧称/);
   const u11 = V.findVideo("U11"); assert.equal(u11.file, "crm-u11"); assert.equal(u11.notice, true); assert.equal(u11.group, "notice");
   assert.ok(V.GROUPS.some((g) => g.id === "notice"));
