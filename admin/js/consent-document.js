@@ -130,13 +130,31 @@ const CONSENT_V1_3 = {
 //   ほかの文言は 1.1 と同じ。1.1 で発行・署名済みの依頼は、発行時の文面（1.1）のまま表示する（1.1 は下の凍結庫に残す）。
 // 1.3 → 1.4（2026-12-13 次田さん決定・画面の改良 U3）: 前文の最後に「伴走支援に関する条項は、伴走支援を申し込んだ場合にだけ適用します。」を足しただけ。
 //   ほかの文言は 1.3 と同じ。1.3 で署名済みの承諾書は、署名時の文面（1.3）のまま記録に残る。
-export const CONSENT_DOCUMENT = {
+// 1.4 → 1.5 ／ 1.1.1 → 1.1.2（2026-12-15 次田さん決定「当方は、口座情報は収集しない」）: §6 から
+//   「助成金の振込先となる事業所の口座情報は…適切に管理します。」の1文を消しただけ。ほかの文言は同じ。
+//   1.4・1.1.1 で署名済みの承諾書は、署名時の文面のまま記録に残る（1.4 は下の凍結庫に入れる）。
+const CONSENT_V1_4 = {
   ...CONSENT_V1_3,
   version: "1.4",
   preamble: CONSENT_V1_3.preamble + "伴走支援に関する条項は、伴走支援を申し込んだ場合にだけ適用します。",
 };
 
+// functions/consent-document.js の同名の関数と同じ（test-order-consent.mjs が確かめる）
+export const BANK_ACCOUNT_SENTENCE =
+  "助成金の振込先となる事業所の口座情報は、申請書類の確認支援のために必要な範囲でお預かりし、" +
+  "当法人が管理する記録システムで適切に管理します。";
+function withoutBankAccountSentence(doc, version) {
+  return {
+    ...doc,
+    version,
+    sections: doc.sections.map((s) => (s.body.includes(BANK_ACCOUNT_SENTENCE) ? { ...s, body: s.body.replace(BANK_ACCOUNT_SENTENCE, "") } : s)),
+  };
+}
+
+export const CONSENT_DOCUMENT = withoutBankAccountSentence(CONSENT_V1_4, "1.5");
+
 export const CONSENT_ARCHIVE = [
+  CONSENT_V1_4,
   CONSENT_V1_3,
   {
     version: "1.2",
@@ -389,15 +407,16 @@ export const CONSENT_ARCHIVE = [
   },
 ];
 
-// 伴走支援だけの承諾書（事前確認タブの「署名を依頼する」「紙で取得済みを記録」）に焼き込む版＝1.1.1。
-// 1.1 の電話だけを替えた（functions/consent-document.js の CONSENT_V1_1_1 と一字一句同じ）。
-// 発注の承諾書（v1.3・CONSENT_DOCUMENT）はサーバーが作る（functions/consent-document.js が正本）。
+// 伴走支援だけの承諾書（事前確認タブの「署名を依頼する」「紙で取得済みを記録」）に焼き込む版＝1.1.2。
+// 1.1 の電話だけを替えた 1.1.1 から、§6 の口座の1文を消した（functions/consent-document.js の CONSENT_V1_1_2 と一字一句同じ）。
+// 発注の承諾書（v1.5・CONSENT_DOCUMENT）はサーバーが作る（functions/consent-document.js が正本）。
 const SUPPORT_V1_1 = CONSENT_ARCHIVE.find((d) => d.version === "1.1");
-export const SUPPORT_CONSENT_DOCUMENT = {
+export const SUPPORT_V1_1_1 = {
   ...SUPPORT_V1_1,
   version: "1.1.1",
   issuer_detail: SUPPORT_V1_1.issuer_detail.replace("電話 050-1808-2999", "電話 050-8894-9502"),
 };
+export const SUPPORT_CONSENT_DOCUMENT = withoutBankAccountSentence(SUPPORT_V1_1_1, "1.1.2");
 
 // 依頼ドキュメントに焼き込まれた条文を安全に読む（欠けは現行版で補わない＝
 // 署名対象の文面を勝手に差し替えないため、壊れていたら null を返して呼び出し側で止める）

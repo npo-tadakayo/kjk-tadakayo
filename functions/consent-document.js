@@ -11,6 +11,8 @@
 //          受付時間（平日10:00〜17:00）の記載は変えていない。v1.2 で署名済みの記録は発行時の文面（v1.2）のまま
 //   v1.1.1 … 伴走支援だけの承諾書の現行。v1.1 と同じ文面で、発行者の連絡先の電話だけを 050-1808-2999 → 050-8894-9502 に替えた
 //          （2026-12-05 次田さん決定・v1.3 と同じ理由）。v1.1 で発行・署名済みの依頼は発行時の文面（v1.1）のまま
+//   v1.5 / v1.1.2 … §6 から「助成金の振込先となる事業所の口座情報は…適切に管理します。」の1文を消しただけ
+//          （2026-12-15 次田さん決定「当方は、口座情報は収集しない」）。v1.4・v1.1.1 で署名済みの記録は署名時の文面のまま
 "use strict";
 
 const CONSENT_V1_1 = {
@@ -304,8 +306,26 @@ const CONSENT_V1_4 = {
   preamble: CONSENT_V1_3.preamble + "伴走支援に関する条項は、伴走支援を申し込んだ場合にだけ適用します。",
 };
 
-// 発注の承諾書（kind:"order"）に焼き込む版 ／ 伴走支援だけの承諾書に焼き込む版
-const ORDER_CONSENT_DOCUMENT = CONSENT_V1_4;
-const SUPPORT_CONSENT_DOCUMENT = CONSENT_V1_1_1;
+// v1.5 / v1.1.2（2026-12-15 次田さん決定「当方は、口座情報は収集しない」）: §6 から口座の1文を消しただけ。
+//   ほかは一字一句 v1.4 / v1.1.1 と同じ（test-order-consent.mjs が確かめる）。admin/js/consent-document.js にも同じ関数がある
+const BANK_ACCOUNT_SENTENCE =
+  "助成金の振込先となる事業所の口座情報は、申請書類の確認支援のために必要な範囲でお預かりし、" +
+  "当法人が管理する記録システムで適切に管理します。";
+function withoutBankAccountSentence(doc, version) {
+  return {
+    ...doc,
+    version,
+    sections: doc.sections.map((s) => (s.body.includes(BANK_ACCOUNT_SENTENCE) ? { ...s, body: s.body.replace(BANK_ACCOUNT_SENTENCE, "") } : s)),
+  };
+}
+const CONSENT_V1_5 = withoutBankAccountSentence(CONSENT_V1_4, "1.5");
+const CONSENT_V1_1_2 = withoutBankAccountSentence(CONSENT_V1_1_1, "1.1.2");
 
-module.exports = { CONSENT_V1_1, CONSENT_V1_1_1, CONSENT_V1_2, CONSENT_V1_3, CONSENT_V1_4, ORDER_CONSENT_DOCUMENT, SUPPORT_CONSENT_DOCUMENT };
+// 発注の承諾書（kind:"order"）に焼き込む版 ／ 伴走支援だけの承諾書に焼き込む版
+const ORDER_CONSENT_DOCUMENT = CONSENT_V1_5;
+const SUPPORT_CONSENT_DOCUMENT = CONSENT_V1_1_2;
+
+module.exports = {
+  CONSENT_V1_1, CONSENT_V1_1_1, CONSENT_V1_1_2, CONSENT_V1_2, CONSENT_V1_3, CONSENT_V1_4, CONSENT_V1_5,
+  BANK_ACCOUNT_SENTENCE, ORDER_CONSENT_DOCUMENT, SUPPORT_CONSENT_DOCUMENT,
+};

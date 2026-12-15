@@ -31,10 +31,45 @@ const t = (name, fn) => { try { fn(); n++; } catch (e) { console.error(`NG ${nam
 const plain = (o) => JSON.parse(JSON.stringify(o));
 
 // ===== ① 条文 =====
-t("条文 v1.4（現行）: サーバーの正本と画面の写しが一字一句同じ", () => {
-  assert.deepStrictEqual(plain(AD.CONSENT_DOCUMENT), plain(CD.CONSENT_V1_4));
-  assert.equal(CD.ORDER_CONSENT_DOCUMENT, CD.CONSENT_V1_4);
-  assert.equal(AD.CONSENT_DOCUMENT.version, "1.4");
+t("条文 v1.5（現行）: サーバーの正本と画面の写しが一字一句同じ", () => {
+  assert.deepStrictEqual(plain(AD.CONSENT_DOCUMENT), plain(CD.CONSENT_V1_5));
+  assert.equal(CD.ORDER_CONSENT_DOCUMENT, CD.CONSENT_V1_5);
+  assert.equal(AD.CONSENT_DOCUMENT.version, "1.5");
+  assert.equal(AD.BANK_ACCOUNT_SENTENCE, CD.BANK_ACCOUNT_SENTENCE);
+});
+// 口座の1文を消した版（2026-12-15 次田さん「当方は、口座情報は収集しない」）。変えたのは版と §6 の1文だけ
+const onlyBankSentenceRemoved = (a, b, ver) => {
+  assert.equal(b.version, ver);
+  assert.equal(a.sections.length, b.sections.length);
+  let changed = 0;
+  a.sections.forEach((s, i) => {
+    if (s.body.includes(CD.BANK_ACCOUNT_SENTENCE)) {
+      changed++;
+      assert.equal(s.key, "purchase");
+      assert.deepStrictEqual(plain(b.sections[i]), { ...plain(s), body: s.body.replace(CD.BANK_ACCOUNT_SENTENCE, "") });
+    } else assert.deepStrictEqual(plain(b.sections[i]), plain(s));
+  });
+  assert.equal(changed, 1, "口座の1文は §6 に1か所だけ");
+  assert.deepStrictEqual({ ...plain(b), version: a.version, sections: a.sections }, plain(a));
+  assert.ok(!JSON.stringify(b).includes("口座"), "現行の承諾書に口座の文が残っている");
+  assert.ok(!new RegExp("特定非営利活動法人" + "タダカヨ").test(JSON.stringify(b)), "法人名は NPO法人タダカヨ");
+};
+t("条文 v1.5: v1.4 から変えたのは版と、§6 の口座の1文を消したことだけ", () => {
+  onlyBankSentenceRemoved(CD.CONSENT_V1_4, CD.CONSENT_V1_5, "1.5");
+  assert.equal(AD.parseEmbeddedDocument(plain(CD.CONSENT_V1_5)).version, "1.5"); // 焼き込んだ後に読み戻せる
+});
+t("条文 v1.1.2（伴走支援だけの承諾書の現行）: サーバーと画面が一字一句同じ・v1.1.1 から §6 の口座の1文を消しただけ", () => {
+  assert.deepStrictEqual(plain(AD.SUPPORT_CONSENT_DOCUMENT), plain(CD.CONSENT_V1_1_2));
+  assert.equal(CD.SUPPORT_CONSENT_DOCUMENT, CD.CONSENT_V1_1_2);
+  assert.deepStrictEqual(plain(AD.SUPPORT_V1_1_1), plain(CD.CONSENT_V1_1_1));
+  onlyBankSentenceRemoved(CD.CONSENT_V1_1_1, CD.CONSENT_V1_1_2, "1.1.2");
+  assert.equal(AD.parseEmbeddedDocument(plain(CD.CONSENT_V1_1_2)).version, "1.1.2");
+});
+t("条文 v1.4: サーバーの写しと画面の凍結庫が一字一句同じ（v1.4 で署名済みの記録はそのまま読める）", () => {
+  const v14 = AD.CONSENT_ARCHIVE.find((d) => d.version === "1.4");
+  assert.ok(v14, "凍結庫に v1.4 が無い");
+  assert.deepStrictEqual(plain(v14), plain(CD.CONSENT_V1_4));
+  assert.equal(AD.parseEmbeddedDocument(plain(CD.CONSENT_V1_4)).version, "1.4");
 });
 t("条文 v1.3: サーバーの写しと画面の凍結庫が一字一句同じ（過去版として引ける）", () => {
   const v13 = AD.CONSENT_ARCHIVE.find((d) => d.version === "1.3");
@@ -72,15 +107,13 @@ t("条文 v1.1: サーバーの写しと画面の凍結庫が一字一句同じ�
   const v11 = AD.CONSENT_ARCHIVE.find((d) => d.version === "1.1");
   assert.deepStrictEqual(plain(v11), plain(CD.CONSENT_V1_1));
   assert.match(v11.issuer_detail, /電話 050-1808-2999（平日10:00〜17:00）/);
-  assert.deepEqual(AD.CONSENT_ARCHIVE.map((d) => d.version), ["1.3", "1.2", "1.1", "1.0"]);
+  assert.deepEqual(AD.CONSENT_ARCHIVE.map((d) => d.version), ["1.4", "1.3", "1.2", "1.1", "1.0"]);
   const parsed = AD.parseEmbeddedDocument(plain(CD.CONSENT_V1_1)); // v1.1 で署名済みの記録はそのまま読める
   assert.equal(parsed.version, "1.1");
   assert.equal(parsed.issuer_detail, CD.CONSENT_V1_1.issuer_detail);
 });
-t("条文 v1.1.1（伴走支援だけの承諾書の現行）: サーバーと画面が一字一句同じ・v1.1 から変えたのは版と電話だけ", () => {
+t("条文 v1.1.1（伴走支援だけの承諾書の前の版）: v1.1 から変えたのは版と電話だけ", () => {
   const a = CD.CONSENT_V1_1, b = CD.CONSENT_V1_1_1;
-  assert.deepStrictEqual(plain(AD.SUPPORT_CONSENT_DOCUMENT), plain(b));
-  assert.equal(CD.SUPPORT_CONSENT_DOCUMENT, b);
   assert.equal(b.version, "1.1.1");
   assert.equal(b.issuer_detail, a.issuer_detail.replace("電話 050-1808-2999", "電話 050-8894-9502"));
   assert.match(b.issuer_detail, /電話 050-8894-9502（平日10:00〜17:00）／メール info@tadakayo\.jp$/);
