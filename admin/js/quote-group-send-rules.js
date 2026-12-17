@@ -22,6 +22,7 @@ export const REASONS = {
   not_member: "このまとめの事業所の最新の見積書ではありません。画面を開き直してください",
   not_issued: "発行中の見積書ではありません（申し込み済みなど）。画面を開き直してください",
   expired: "有効期限が切れています",
+  group_expired: "有効期限を過ぎた事業所があるため、まとめては送れません。その事業所の案件で「内容を変更する」から新しい版を作ってから、送り直してください",
   bad_recipient: "宛先は、まとめの事業所の連絡先のメールから選んでください",
   no_recipient: "宛先にできる連絡先のメールがありません。案件詳細の『連絡先を直す』で入れてください",
 };
@@ -100,6 +101,18 @@ export function sendBlockCode(quote, nowMs) {
 }
 
 /**
+ * まとめの中の、有効期限が切れている事業所（発行中で validUntil が今以前の最新の見積もりを持つ事業所）。groupIndex の順。
+ * 1事業所でもあれば、まとめ全体を送らない（2026-12-17。以前は期限切れの事業所だけ外して残りを送っていた）。
+ * @returns {{office:object, ymd:string}[]} ymd は有効期限の日付（JST の YYYY-MM-DD）
+ */
+export function expiredOffices(offices, nowMs) {
+  const gi = (o) => (o.groupIndex == null || !Number.isFinite(Number(o.groupIndex)) ? 9999 : Number(o.groupIndex));
+  return (Array.isArray(offices) ? offices : []).filter((o) => o && o.quote && sendBlockCode(o.quote, nowMs) === "expired" && o.quote.status === "issued")
+    .sort((a, b) => gi(a) - gi(b))
+    .map((o) => ({ office: o, ymd: new Date(tsMs(o.quote.validUntil) + 9 * 3600 * 1000).toISOString().slice(0, 10) }));
+}
+
+/**
  * 事業所を「送る」と「送らない（理由つき）」に分ける。送る事業所は groupIndex の順（無ければ最後）。
  * @param {object[]} offices 事業所の材料（quote を持たないものは送らない側）
  * @param {number} [nowMs] 期限の判定に使う現在時刻（省略は今）
@@ -175,6 +188,12 @@ export function checkSendRequest({ members, quoteIds, to, norm, nowMs } = {}) {
   if (ids.length > MAX_OFFICES_PER_MAIL) return ng("too_many");
   if (new Set(ids).size !== ids.length) return ng("duplicate");
   const ms = (Array.isArray(members) ? members : []).filter(Boolean);
+  // 1事業所でも期限切れがあれば、渡された見積書に入っていなくても、まとめ全体を断る（2026-12-17）
+  const exp = expiredOffices(ms, nowMs);
+  if (exp.length) {
+    return { ok: false, code: "group_expired", reason: `${REASONS.group_expired}（${exp.map((e) => `${e.office.officeName || "事業所名未登録"}・有効期限 ${e.ymd}`).join("、")}）`,
+      expired: exp.map((e) => ({ caseId: e.office.caseId, officeName: e.office.officeName || "", ymd: e.ymd })) };
+  }
   const offices = [];
   for (const id of ids) {
     const o = ms.find((m) => m.quote && String(m.quote.id) === id);

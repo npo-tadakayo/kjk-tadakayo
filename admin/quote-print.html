@@ -54,6 +54,9 @@
     import { getFunctions, httpsCallable } from "/js/fn.js";
     import { gateRole } from "/js/role.js";
     import { QUOTE_DOC_STYLE, renderQuoteDocHtml, loadQuoteDocData, quoteDocPrintableClone, installPrintFit } from "/js/quote-doc.js";
+    import { isQuoteExpired, validUntilYmd, EXPIRED_LINE, SUPERSEDED_LINE } from "/js/quote-expiry.js"; // 期限切れの見積もりは送らない（2026-12-17）
+    import { openExpiredModal, openSupersededModal } from "/js/quote-expired-modal.js";
+    import { collection, query, where, getDocs } from "/js/fs.js";
     import { confirmSummary, openSendConfirm } from "/js/quote-send-confirm.js"; // 送る前の確認画面（見積もりカードの「事業所へ送付」と共通・2026-12-13 U8）
     installPrintFit(".qdoc");
 
@@ -110,7 +113,10 @@
         const r = await staffSaveQuotePdfFn({ quoteId, pdfBase64, mail: !!mail });
         const d = r.data || {};
         if (d.status === "already" || (mail && d.mailed)) data.quote.mailedAt = data.quote.mailedAt || new Date(); // 同じ画面でもう一度押しても、確認を出し直さない（送付済みの扱い）
-        if (d.status === "already") {
+        if (d.status === "expired" || d.status === "superseded") {
+          // サーバーも期限切れと判断した（画面の時計とずれたとき）。PDFは保存したが、メールは送っていない
+          setInfo(`PDFは保存しましたが、${d.message || "有効期限を過ぎているためメールは送っていません"}`, "error");
+        } else if (d.status === "already") {
           setInfo("この見積もりはすでに送付済みです（再送は見積もりカードの「事業所へ再送」から行えます）。", "ok");
         } else if (mail) {
           setInfo(d.mailed ? "PDFを保存し、事業所へメールで送付しました。" : "PDFは保存しましたが、メール送付はできませんでした（宛先メールアドレスをご確認ください）。", d.mailed ? "ok" : "error");
@@ -128,8 +134,36 @@
 
     // 「PDFを保存して事業所へ送付」: すぐ送らず、宛先・件名・添付・見積の要点を見せてから送る（2026-12-13 U8）。
     // すでに送付済みの見積もりは、サーバーが送らずPDFを保存するだけなので（status "already"）、確認は出さずそのまま進める
+    // 古い版か: status が superseded、または同じ案件にもっと大きい version の見積もりがある（読めなければ status だけで判定）
+    let newerExists = false;
+    const isSuperseded = () => !!data && (data.quote.status === "superseded" || newerExists);
+    async function checkNewer() {
+      try {
+        if (!data.quote.caseId) return;
+        const snap = await getDocs(query(collection(db, "quotes"), where("caseId", "==", data.quote.caseId)));
+        const v = Number(data.quote.version) || 0;
+        newerExists = snap.docs.some((d) => d.id !== data.quote._id && (Number(d.data().version) || 0) > v);
+      } catch (_) { /* 読めなくても status で判定する（サーバーも断る） */ }
+    }
+
     function confirmThenSend() {
       if (!data) return;
+      // 期限切れは送らずに直し方の窓。「内容を変更する」はこの画面からは開けないので、案件の見積もりを開き、そこで改版の窓を自動で開く
+      // 古い版（新しい版ができた見積もり）は、期限切れより先に止める（2026-12-17 次田さん決定）
+      if (isSuperseded()) {
+        const cid0 = data.quote.caseId;
+        openSupersededModal({ openHref: cid0 ? `/case-detail.html?id=${encodeURIComponent(cid0)}` : "" });
+        return;
+      }
+      if (isQuoteExpired(data.quote)) {
+        const cid = data.quote.caseId;
+        openExpiredModal({
+          ymd: validUntilYmd(data.quote),
+          reviseLabel: "案件の見積もりを開く",
+          reviseHref: cid ? `/case-detail.html?id=${encodeURIComponent(cid)}&reviseQuote=${encodeURIComponent(quoteId)}` : "",
+        });
+        return;
+      }
       if (data.quote.mailedAt) { saveOrSend(true); return; }
       const summary = confirmSummary(data.quote, data.kase, { flow: "pdf" });
       openSendConfirm({
@@ -186,6 +220,20 @@
       document.getElementById("printBtn").addEventListener("click", () => window.print());
       document.getElementById("saveOnlyBtn").addEventListener("click", () => saveOrSend(false));
       document.getElementById("sendBtn").addEventListener("click", confirmThenSend);
+      await checkNewer();
+      if (isSuperseded()) { // 古い版: ボタンは残し、横に1行（押すと窓。サーバーも断る）
+        const note = document.createElement("span");
+        note.id = "supersededLine";
+        note.textContent = SUPERSEDED_LINE;
+        note.style.cssText = "font-size:12px;color:#8a5a1f;align-self:center";
+        document.getElementById("sendBtn").after(note);
+      } else if (isQuoteExpired(data.quote)) { // ボタンは残し、横に1行（押すと直し方の窓・「PDFを保存のみ」は今までどおり）
+        const note = document.createElement("span");
+        note.id = "expiredLine";
+        note.textContent = EXPIRED_LINE;
+        note.style.cssText = "font-size:12px;color:#8a5a1f;align-self:center";
+        document.getElementById("sendBtn").after(note);
+      }
 
       if (data.quote.pdfPath) {
         setInfo(data.quote.mailedAt ? "この版のPDFは保存済み・送付済みです。もう一度送ると再送になります。" : "この版のPDFは保存済みです。");

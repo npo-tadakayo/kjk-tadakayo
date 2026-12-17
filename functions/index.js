@@ -50,6 +50,9 @@ const loadQuoteGroupJoin = () => (_qgj ||= import("./quote-group-join-rules.mjs"
 // 合計見積書から「まとめて事業所へ送付」するときの判定（純粋 ESM・正本 admin/js/quote-group-send-rules.js のコピー・2026-12-13 U9c）
 let _qgs;
 const loadQuoteGroupSend = () => (_qgs ||= import("./quote-group-send-rules.mjs"));
+// 見積もりの有効期限の判定（純粋 ESM・正本 admin/js/quote-expiry.js のコピー・2026-12-17）。期限切れの見積もりは事業所へ送らない
+let _qex;
+const loadQuoteExpiry = () => (_qex ||= import("./quote-expiry.mjs"));
 // 返事待ちの印の判定（純粋 ESM・正本 admin/js/reply-wait.js のコピー・2026-12-13 U10）
 let _rw;
 const loadReplyWait = () => (_rw ||= import("./reply-wait.mjs"));
@@ -2816,6 +2819,11 @@ exports.resendQuoteMail = onCall(
     if (!snap.exists) throw new HttpsError("not-found", "見積もりが見つかりません");
     const q = { id: snap.id, ...snap.data() };
     if (flow === "resend" && !q.pdfPath) throw new HttpsError("failed-precondition", "この見積もりのPDFは保存されていません（事業所側でPDF作成が完了していない可能性）");
+    // 古い版（superseded）と期限切れ（発行中で validUntil が今以前）の見積もりは、本送信も dryRun の下見も断る（画面は送れないとき下見を呼ばない。2026-12-17）。
+    // 期限切れの見積書を送ると、先方が承諾書を返しても受注確定が期限切れで止まるため。古い版は新しい版をお送りいただく（次田さん決定・古い版を先に見る）
+    const QE = await loadQuoteExpiry();
+    const blockMsg = QE.sendBlockMessage(q);
+    if (blockMsg) throw new HttpsError("failed-precondition", blockMsg);
     const plan = await quoteMailPlan(q, { flow, toOverride });
     const to = plan.to;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new HttpsError("invalid-argument", "宛先メールアドレスが不正です");
@@ -2898,6 +2906,7 @@ exports.staffSendQuoteGroupMail = onCall(
       return { caseId: e.caseId, officeName: e.officeName, groupIndex: latest ? latest.groupIndex : null,
         contactEmail: k.contactEmail || "", quote: latest ? { ...latest, id: latest.id } : null };
     });
+    // 1事業所でも期限切れ（発行中で validUntil が今以前）があれば、まとめ全体を送らない（checkSendRequest の group_expired・2026-12-17）
     const chk = R.checkSendRequest({ members, quoteIds: pdfs.map((p) => p.quoteId), to: toIn, norm: normalizeEmail });
     if (!chk.ok) throw new HttpsError(chk.code === "bad_recipient" ? "invalid-argument" : "failed-precondition", chk.reason);
     const to = QuoteGuard.quoteMailRecipient(chk.to);
@@ -3428,6 +3437,16 @@ exports.saveQuotePdf = onCall(
     const filename = `${q.estNo}-v${q.version}.pdf`;
     const saved = await storeQuotePdfFile(q.caseId, filename, pdfBase64);
     const wantsMail = mail !== false;
+
+    // 期限切れの見積もりはメールを送らない（PDFの保存だけはする。「PDFを保存のみ」は今までどおり期限切れでもできる。2026-12-17）
+    if (wantsMail) {
+      const QE = await loadQuoteExpiry();
+      const blockCode = QE.sendBlockOf(q);
+      if (blockCode) { // "superseded"（古い版・先に見る）か "expired"
+        await ref.update({ pdfPath: saved.path, pdfUrl: saved.url });
+        return { ok: true, status: blockCode, code: blockCode, message: QE.sendBlockMessage(q), pdfUrl: saved.url, mailed: false };
+      }
+    }
 
     if (wantsMail && q.mailedAt) {
       await ref.update({ pdfPath: saved.path, pdfUrl: saved.url });

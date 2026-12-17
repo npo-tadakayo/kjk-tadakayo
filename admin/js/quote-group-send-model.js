@@ -4,7 +4,7 @@
 import { esc } from "./html-escape.js";
 import { yen } from "./money-format.js";
 import { normalizeEmail } from "./normalize.js"; // 宛先の整え方はサーバーと同じ
-import { splitSendable, splitParts, recipientCandidates, groupMailSubject, isResendMail, REASONS } from "./quote-group-send-rules.js";
+import { splitSendable, splitParts, recipientCandidates, groupMailSubject, isResendMail, expiredOffices, REASONS } from "./quote-group-send-rules.js";
 
 /**
  * 合計見積書の画面のデータ（loadQuoteGroupData の rows）から、事業所の材料を作る。
@@ -51,12 +51,14 @@ export function totalPdfName(offices) {
 
 /**
  * 送る計画。送る事業所と送らない事業所（理由つき）に分け、送る事業所を1通10事業所までに分ける（nowMs は期限の判定の現在時刻。fit があれば10MB超の通をさらに分ける）。
- * @returns {{ send:object[], skipped:object[], parts:{part:number, parts:number, offices:object[], resend:boolean, subject:string, attachmentNames:string[], total:number}[],
+ * @returns {{ send:object[], skipped:object[], expired:{office:object, ymd:string}[], parts:{part:number, parts:number, offices:object[], resend:boolean, subject:string, attachmentNames:string[], total:number}[],
  *   candidates:{email:string, officeNames:string[], isDefault:boolean}[], totalName:string, grandTotal:number, count:number }}
  */
 export function buildSendPlan(offices, nowMs, fit) {
   const list = (Array.isArray(offices) ? offices : []).filter(Boolean);
   const { send, skipped } = splitSendable(list, nowMs);
+  // 1事業所でも期限切れがあれば、まとめ全体を送らない（2026-12-17）。画面は計画の expired を見て直し方の窓を出し、PDFも作らない
+  const expired = expiredOffices(list, nowMs);
   let chunks = splitParts(send);
   // PDFを作ったあとは、10MBを超える通を自動で分け直す（fit = { sizeOf, totalLen, limit? }）
   if (fit && typeof fit.sizeOf === "function") chunks = fitParts(chunks, fit.sizeOf, fit.totalLen, fit.limit);
@@ -72,7 +74,7 @@ export function buildSendPlan(offices, nowMs, fit) {
     };
   });
   return {
-    send, skipped, parts, totalName,
+    send, skipped, parts, totalName, expired,
     candidates: recipientCandidates(list, normalizeEmail),
     grandTotal: parts.reduce((a, p) => a + p.total, 0),
     count: send.length,

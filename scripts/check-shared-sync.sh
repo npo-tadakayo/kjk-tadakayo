@@ -22,6 +22,8 @@
 #     （2026-12-14 レビュー指摘: 画面の「振り分け待ち」と受付通知の 🧭📍 が同じ県を出す）
 #   ・functions/reward-core.mjs … 伴走実績と報酬の数え方（完了の判定・報酬の行・月次の報告）。正本は admin/js/reward-core.js
 #     （2026-12-14 第2段: 第3段の Callable と画面が同じ数え方を使う）
+#   ・functions/quote-expiry.mjs … 見積もりの有効期限の判定（発行中で validUntil が今以前＝期限切れ）。正本は admin/js/quote-expiry.js
+#     （2026-12-17: 画面の送付・再送・承諾書の印刷の止め方と、Functions の resendQuoteMail・saveQuotePdf が同じ判定を使う）
 # 違っていたら正本（admin 側）からコピーし直して揃える。
 cd "$(dirname "$0")/.."
 ok=1
@@ -107,6 +109,12 @@ if cmp -s admin/js/reward-core.js functions/reward-core.mjs; then
   echo "OK: admin/js/reward-core.js と functions/reward-core.mjs は一致"
 else
   echo "NG: admin/js/reward-core.js と functions/reward-core.mjs が違う。cp admin/js/reward-core.js functions/reward-core.mjs"
+  ok=0
+fi
+if cmp -s admin/js/quote-expiry.js functions/quote-expiry.mjs; then
+  echo "OK: admin/js/quote-expiry.js と functions/quote-expiry.mjs は一致"
+else
+  echo "NG: admin/js/quote-expiry.js と functions/quote-expiry.mjs が違う。cp admin/js/quote-expiry.js functions/quote-expiry.mjs"
   ok=0
 fi
 [ "$ok" = "1" ] && exit 0 || exit 1
