@@ -103,6 +103,7 @@
 | D-ORDER-10 | 申込・見積の公開ページ: LP フォームの「ご希望」は必須ラジオ（consult／quote／order）。「正式に申込みたい」は見積もりツールへ誘導し、発行後すぐ申込モーダル | 2026-09-14 | H:772-776 | 守れている：index.html／functions `webhookLpInquiry` | ○ |
 | D-ORDER-11 | 見積書メールの送信数の上限: 同じ宛先30通／全体150通（`_rateLimit`・管理者だけ読み誰も書けない）。見積書メールの宛先は「見積もりに保存したアドレス」（案件のアドレスに固定しない） | 2026-11-18〜19 | H:127,137／E §C18,§C19 | 守れている：functions `sendQuotePdf` | ○ |
 | D-ORDER-12 | 書類の人名は設定（`appConfig/settings`）から読む: 発注書の代表者・発注者・印（`poIssuerRep`・`poOrderers`・`poSealText`）／見積書の担当（担当営業が未割当のとき・`quoteDefaultStaff`）／認定パートナー向け説明資料の連絡先（`partnerContactName`・`partnerContactEmail`・`partnerContactPhone`）。設定が空なら書類を作らず、作れない旨を知らせる（直書きの人名を代わりに出さない） | 2026-12-13 | 2-6c・次田さん「推奨どおり」 | 守れている（2-6c）：admin/js/doc-people.js。設定画面で変えられる。公開の見積もりページは担当の行を置かず「TEL: 050-8894-9502（介護情報基盤伴走支援サポートデスク）」 | ○（見張り doc-people-from-settings） |
+| D-ORDER-13 | 期限切れ（status が issued のまま validUntil が今以前）の見積もりは事業所へ送らない: 見積もりカードの「事業所へ送付／再送」・見積書の画面の「PDFを保存して事業所へ送付」・「承諾書を印刷」は、横に「有効期限を過ぎています」を出し、押すと送らずに直し方の窓（「内容を変更する」で台数・金額そのままの改版）。合計見積書の「まとめて事業所へ送付」は1事業所でも期限切れがあればまとめ全体を送らない。サーバー（resendQuoteMail・saveQuotePdf の mail:true・staffSendQuoteGroupMail）も同じ判定で断る。「PDFを保存のみ」・取り直しの承諾書印刷・受注確定は今のまま。古い版（superseded）も送らない（行にボタンを出さず、見積書の画面は窓、サーバーは断る・古い版を期限切れより先に判定。次田さん決定 2026-12-17） | 2026-12-17 | 次田さん決定（10/31 発行の期限切れ見積もりを12/14に再送し、承諾書が期限切れで止まった件） | 守れている：admin/js/quote-expiry.js（functions/quote-expiry.mjs と同一）・quote-expired-modal.js・quote-admin.js・functions/index.js | ○（test-quote-expiry・test-quote-send-preview-emu・test-quote-group-send-emu） |
 
 ## 5. 出荷・倉庫
 

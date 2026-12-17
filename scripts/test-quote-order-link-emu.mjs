@@ -232,8 +232,10 @@ section("E. 期限切れ");
   const pair = { quoteId: q.id, quoteToken: q.accessToken };
   const g = await http("getQuoteForOrder", { quotes: [pair] });
   check("getQuoteForOrder: ng expired", g.body.status === "ng" && g.body.code === "expired", JSON.stringify(g.body));
-  await call("saveQuotePdf", { quoteId: q.id, pdfBase64: PDF64 });
-  check("期限切れの見積もりのメールにはアドレスを載せない", !linkOf(lastText()));
+  // 2026-12-17: 期限切れの見積もりは事業所へ送らない（PDFは保存し、メールは送らずに status:"expired" を返す）
+  const before = sentMails.length;
+  const sv = await call("saveQuotePdf", { quoteId: q.id, pdfBase64: PDF64 });
+  check("期限切れの見積もりはメールを送らない（status expired・mailed false）", sv.ok && sv.r.status === "expired" && sv.r.mailed === false && sentMails.length === before, JSON.stringify(sv));
   const a = await http("acceptQuote", acceptBody(pair));
   check("acceptQuote: 断る（409 expired）", a.status === 409 && a.body.code === "expired", JSON.stringify(a.body));
 }

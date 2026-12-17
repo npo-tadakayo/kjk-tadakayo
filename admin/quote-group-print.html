@@ -127,10 +127,13 @@
       if (canEdit(myRole)) {
         const sendBtn = document.getElementById("sendGroupBtn");
         sendBtn.style.display = "";
-        sendBtn.addEventListener("click", () => startGroupSend({
+        const sendCtx = {
           db, data, groupId, button: sendBtn, setInfo, send: sendGroupMailFn, makeGroupPdf,
           fixHref: backCase ? `/case-detail.html?id=${encodeURIComponent(backCase)}` : "",
-        }));
+          // 送る前にまとめを読み直したら、合計見積書の表示も最新に描き直す（2026-12-17）
+          onRefresh: (fresh) => { data = fresh; host.innerHTML = renderQuoteGroupDocHtml(fresh); },
+        };
+        sendBtn.addEventListener("click", () => startGroupSend(sendCtx));
       }
       setInfo(`${data.rows.length}事業所の最新版をまとめています。各事業所の見積書はそれぞれの案件の見積もりカードから開けます。`);
     });

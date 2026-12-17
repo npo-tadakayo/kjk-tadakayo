@@ -18,6 +18,7 @@ import { stepOf, finalConfirmOn, requestMissing, requestMissingText, validateAcc
   completeBlockedText, sortByDesired, PACK_TYPES, packTypeOf, readerQty, ACCEPT_DECISIONS, isNewFlow } from "/js/ship-steps-rules.js";
 import { validatePatch, composeOfficeAddress, resolveKeep, buildAliases, checkMerge, pickRestorable, canRestoreTo, shipmentSyncPlan, shipmentSyncActivity, shipmentSyncActivityId } from "/js/office-merge.js";
 import { groupOf as joinGroupOf, pickLatest as joinPickLatest, checkJoinCandidates, planGroupAssignment, planLeave, canLeaveState, MAX_GROUP_SIZE as JOIN_MAX, TOO_MANY as JOIN_TOO_MANY, checkCreateCandidates, groupSizeAfterCreate, planCreateAssignment, carryGroupFields, isStamped as joinIsStamped } from "/js/quote-group-join-rules.js"; // まとめ見積もりに入れる・外す（2026-12-13 U9a・本物は functions/index.js の staffJoinQuoteGroup / staffLeaveQuoteGroup）
+import { sendBlockOf, sendBlockMessage } from "/js/quote-expiry.js"; // 期限切れの見積もりは送らない（2026-12-17・本物は functions/index.js の resendQuoteMail・saveQuotePdf）
 import { checkSendRequest as sendCheckRequest, groupMailSubject as sendGroupSubject, isResendMail as sendIsResend } from "/js/quote-group-send-rules.js"; // まとめて事業所へ送付の判定（2026-12-13 U9c・本物は functions/index.js の staffSendQuoteGroupMail）
 import { ratesFrom as rewardRatesFrom, buildMonthlyReport as buildRewardReport } from "/js/reward-core.js"; // 伴走実績・報酬の数え方（本物の getRewardReport と同じ正本・2026-12-14）
 import { replyMarkForSend } from "/js/reply-wait.js";
@@ -747,6 +748,7 @@ export const PRACTICE_STUBS = {
     const snap = await getDoc(ref);
     if (!snap.exists()) throw fail("見積もりが見つかりません");
     const q = snap.data();
+    if (sendBlockOf(q)) throw fail(sendBlockMessage(q)); // 本物と同じ: 本送信も dryRun の下見も断る（2026-12-17）
     // 送付前の確認の「詳細を見る」（2026-12-13 U8）: 本物と同じく、送らない・記録を書かない。件名・宛先は本物と同じ決まり。
     // 本文の全文は本番のサーバーだけが作るので、練習では要点だけを出す
     if (dryRun === true) {
@@ -777,6 +779,10 @@ export const PRACTICE_STUBS = {
     const q = snap.data();
     const path = "(practice)";
     const wantsMail = mail !== false;
+    if (wantsMail && sendBlockOf(q)) { // 本物と同じ: PDFは保存して、メールは送らない（古い版 superseded が先・期限切れ expired・2026-12-17）
+      await updateDoc(ref, { pdfPath: path, pdfUrl: null });
+      return { ok: true, status: sendBlockOf(q), code: sendBlockOf(q), message: sendBlockMessage(q), pdfUrl: null, mailed: false };
+    }
     if (wantsMail && q.mailedAt) {
       await updateDoc(ref, { pdfPath: path, pdfUrl: null });
       return { ok: true, status: "already", pdfUrl: null, mailed: false };

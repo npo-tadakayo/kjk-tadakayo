@@ -111,10 +111,16 @@ t("期限切れ: status が issued のままでも validUntil が今以前なら
   assert.deepEqual(send.map((o) => o.caseId), ["c1"]);
   assert.deepEqual(skipped.map((s) => [s.office.caseId, s.code]), [["c0", "expired"]]);
   const members = [exp(0, NOW - 1000), exp(1, NOW + 86400000)];
+  // 2026-12-17: 1事業所でも期限切れがあれば、渡された見積書に入っていなくても、まとめ全体を断る（以前は期限切れだけ外して送っていた）
   const bad = R.checkSendRequest({ members, quoteIds: ["q0"], to: "office0@example.test", nowMs: NOW });
-  assert.equal(bad.ok, false); assert.equal(bad.code, "expired"); assert.equal(bad.reason, "有効期限が切れています");
-  assert.equal(R.checkSendRequest({ members, quoteIds: ["q1"], to: "office1@example.test", nowMs: NOW }).ok, true);
-  assert.equal(R.checkSendRequest({ members, quoteIds: ["q0", "q1"], to: "office1@example.test", nowMs: NOW }).code, "expired", "1つでも期限切れならその通は送らない");
+  assert.equal(bad.ok, false); assert.equal(bad.code, "group_expired"); assert.match(bad.reason, /事業所0/);
+  assert.equal(R.checkSendRequest({ members, quoteIds: ["q1"], to: "office1@example.test", nowMs: NOW }).code, "group_expired", "期限切れの事業所を外した依頼でも断る");
+  assert.equal(R.checkSendRequest({ members, quoteIds: ["q0", "q1"], to: "office1@example.test", nowMs: NOW }).code, "group_expired");
+  assert.equal(R.checkSendRequest({ members: [exp(0, NOW + 1000), exp(1, NOW + 86400000)], quoteIds: ["q0", "q1"], to: "office1@example.test", nowMs: NOW }).ok, true, "期限内ならそのまま送れる");
+  assert.deepEqual(RF.checkSendRequest({ members, quoteIds: ["q1"], to: "office1@example.test", nowMs: NOW }).code, "group_expired", "functions 側のコピーも同じ");
+  assert.deepEqual(R.expiredOffices(members, NOW).map((e) => e.office.caseId), ["c0"]);
+  assert.equal(R.expiredOffices([office(0, { quote: { ...office(0).quote, status: "accepted", validUntil: NOW - 1 } })], NOW).length, 0, "申し込み済みは期限切れに数えない");
+  assert.equal(M.buildSendPlan(members, NOW).expired.length, 1);
   assert.equal(M.buildSendPlan([exp(0, NOW - 1000), exp(1, NOW + 1000)], NOW).count, 1);
 });
 

@@ -88,7 +88,7 @@ const STYLE = `
 .qsc-note{margin:0;font-size:12.5px;color:#6a5e48}
 `;
 
-function ensureStyle() {
+export function ensureStyle() {
   if (typeof document === "undefined" || document.getElementById("qscStyle")) return;
   const el = document.createElement("style");
   el.id = "qscStyle";

@@ -7,7 +7,9 @@
 import { getDocs, collection } from "/js/fs.js";
 import { renderQuoteDocHtml, quoteDocPrintableClone } from "/js/quote-doc.js";
 import { openSendConfirm } from "/js/quote-send-confirm.js";
+import { loadQuoteGroupData } from "/js/quote-group-doc.js"; // 送る前に読み直す（別のタブで改版して戻ったときも最新で判定する・2026-12-17）
 import { buildSendPlan, groupConfirmSummary, officesFromRows } from "/js/quote-group-send-model.js";
+import { openGroupExpiredModal } from "/js/quote-expired-modal.js"; // 期限切れの事業所があるとき、送らずに直し方の窓を出す（2026-12-17）
 
 const PDF_OPT = { margin: 0, image: { type: "jpeg", quality: 0.95 }, html2canvas: { scale: 2, useCORS: true },
   jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }, pagebreak: { mode: ["avoid-all", "css"] } };
@@ -50,8 +52,17 @@ async function officePdf(row, products, settings, settingsError) {
  *   ctx.makeGroupPdf … 合計見積書のPDFを作る関数（画面の #docHost から）
  */
 export async function startGroupSend(ctx) {
-  const { data, button, setInfo } = ctx;
+  const { button, setInfo } = ctx;
   if (button.dataset.busy === "1") return; // 二重に押されない
+  // まとめを読み直す。別のタブで改版して戻ってきても、最新の版で判定する。画面（合計見積書の表示）も描き直す（ctx.onRefresh）。
+  // 読み直せなかったときは、いま持っているデータで進む（サーバーが最終判断する）
+  button.dataset.busy = "1"; button.disabled = true;
+  try {
+    const fresh = await loadQuoteGroupData(ctx.db, ctx.groupId);
+    if (fresh && fresh.rows && fresh.rows.length) { ctx.data = fresh; if (typeof ctx.onRefresh === "function") ctx.onRefresh(fresh); }
+  } catch (_) { /* 古いデータのまま進む */ }
+  button.dataset.busy = ""; button.disabled = false;
+  const data = ctx.data;
   const offices = officesFromRows(data.rows);
   const rowOf = new Map(data.rows.filter((r) => r && r.quote).map((r) => [r.quote._id || r.quote.id, r]));
   let plan = buildSendPlan(offices);
@@ -62,7 +73,18 @@ export async function startGroupSend(ctx) {
     button.innerHTML = on ? `<i class="ti ti-loader-2 ti-spin" aria-hidden="true"></i> ${label}` : orig;
   };
   setInfo("");
-  if (!plan.count) { setInfo("送れる見積書がありません（申し込み済み・期限切れの事業所は送りません）。", "error"); return; }
+  // 1事業所でも期限切れがあれば、まとめ全体を送らない。PDFも作らずに、期限切れの事業所の一覧と直し方を出す
+  if (plan.expired.length) {
+    openGroupExpiredModal({
+      offices: plan.expired.map((e) => ({
+        name: e.office.officeName, ymd: e.ymd,
+        href: e.office.caseId ? `/case-detail.html?id=${encodeURIComponent(e.office.caseId)}&reviseQuote=${encodeURIComponent(e.office.quote.id)}` : "",
+      })),
+    });
+    setInfo("有効期限を過ぎた事業所があるため、送っていません。", "error");
+    return;
+  }
+  if (!plan.count) { setInfo("送れる見積書がありません（申し込み済みなどの事業所は送りません）。", "error"); return; }
 
   setBusy(true, "PDFを作っています");
   let pdfs = [], totalPdf = "";

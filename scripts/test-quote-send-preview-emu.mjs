@@ -6,6 +6,8 @@
 //   B. 再送の下見（PDF 保存済み・送付済み）: 件名に【再送】。宛先は to の指定（案件のいまのメール）が優先。本物の resendQuoteMail が送る内容と同じ
 //   C. 守り: PDF 未保存の再送の下見は本物と同じく断る・宛先の形が不正は断る・閲覧のみ・未登録は下見も使えない
 //   D. 発注のアドレス（スイッチオン）が入る見積もりも、下見と本物の本文が同じ（読むだけの判定を共有している）
+//   E. 期限切れ（status は issued のまま validUntil が今以前・2026-12-17）: resendQuoteMail は本送信も下見も断る。saveQuotePdf は mail:true だと
+//      PDF は保存してメールは送らず status:"expired"・mailed:false を返す。mail:false（保存のみ）は今までどおり。期限内・延ばしたあとは送れる
 //
 // 実行: firebase emulators:exec --only firestore,storage --project demo-quote-send-preview-test "node scripts/test-quote-send-preview-emu.mjs"
 //   （bash scripts/test-all.sh の2段目でも動く）
@@ -226,6 +228,53 @@ await setSwitch(true);
   check("下見の本文に発注のアドレスが入る", d.ok && /https:\/\/kjk\.tadakayo\.jp\/mitsumori\.html#order=/.test(d.r.text), String(d.r && d.r.text).slice(-300));
   const real = await call("saveQuotePdf", { quoteId: q.id, pdfBase64: PDF64 });
   check("本物の本文＝下見の本文（アドレスも同じ）", real.ok && lastText() === d.r.text);
+}
+
+// ---------- E ----------
+section("E. 期限切れの見積もりは送らない（resendQuoteMail・saveQuotePdf）");
+await setSwitch(false);
+{
+  await seed([[cd("P4"), caseDoc(9104)]]);
+  const q = await create("P4");
+  const PAST = TS.fromMillis(Date.now() - 3600000), FUT = TS.fromMillis(Date.now() + 10 * 86400000);
+  await qd(q.id).update({ validUntil: PAST, pdfPath: "quotes/P4/dummy.pdf" }); // status は issued のまま
+  const n0 = sentMails.length, acts0 = await count("activities");
+  const real = await call("resendQuoteMail", { quoteId: q.id });
+  check("本送信は断る（failed-precondition・有効期限（YYYY-MM-DD）を過ぎている・「内容を変更する」）", !real.ok && real.code === "failed-precondition" && /有効期限（\d{4}-\d{2}-\d{2}）を過ぎているため送れません/.test(real.msg) && /内容を変更する/.test(real.msg), JSON.stringify(real));
+  const dry = await call("resendQuoteMail", { quoteId: q.id, dryRun: true });
+  check("下見も断る", !dry.ok && dry.code === "failed-precondition", JSON.stringify(dry));
+  const dryPdf = await call("resendQuoteMail", { quoteId: q.id, dryRun: true, flow: "pdf" });
+  check("初回の流れの下見も断る", !dryPdf.ok && dryPdf.code === "failed-precondition", JSON.stringify(dryPdf));
+  check("断ったあと何も送らず・書いていない", sentMails.length === n0 && (await count("activities")) === acts0 && !(await get(qd(q.id))).mailedAt);
+  const mailTrue = await call("saveQuotePdf", { quoteId: q.id, pdfBase64: PDF64 });
+  check("saveQuotePdf mail:true: PDFは保存・メールは送らない（status expired・code expired・mailed false・理由の文）",
+    mailTrue.ok && mailTrue.r.status === "expired" && mailTrue.r.code === "expired" && mailTrue.r.mailed === false && /有効期限（\d{4}-\d{2}-\d{2}）を過ぎている/.test(mailTrue.r.message) && !!mailTrue.r.pdfUrl, JSON.stringify(mailTrue));
+  const after = await get(qd(q.id));
+  check("PDFの保存先は書いた・送付済みの印は付けない・メール0通・対応記録0件", !!after.pdfPath && after.pdfPath !== "quotes/P4/dummy.pdf" && !after.mailedAt && sentMails.length === n0 && (await count("activities")) === acts0, JSON.stringify(after));
+  const saveOnly = await call("saveQuotePdf", { quoteId: q.id, pdfBase64: PDF64, mail: false });
+  check("saveQuotePdf mail:false（保存のみ）は期限切れでも今までどおり", saveOnly.ok && saveOnly.r.status === "ok" && saveOnly.r.mailed === false, JSON.stringify(saveOnly));
+  // 申し込み済み（accepted）は期限切れに数えない（再送の道は今のまま）
+  await qd(q.id).update({ status: "accepted" });
+  const acc = await call("resendQuoteMail", { quoteId: q.id, dryRun: true });
+  check("申し込み済みは期限が過ぎていても断らない", acc.ok, JSON.stringify(acc));
+  // 新しい版（期限を延ばした）なら送れる
+  await qd(q.id).update({ status: "issued", validUntil: FUT });
+  const ok = await call("saveQuotePdf", { quoteId: q.id, pdfBase64: PDF64 });
+  check("期限内なら saveQuotePdf は送る", ok.ok && ok.r.mailed === true && sentMails.length === n0 + 1, JSON.stringify(ok));
+  const ok2 = await call("resendQuoteMail", { quoteId: q.id, dryRun: true });
+  check("期限内なら下見も返る", ok2.ok && ok2.r.dryRun === true, JSON.stringify(ok2));
+  // 古い版（superseded・2026-12-17 次田さん決定）: 送らない。期限切れでも「新しい版があります」を先に出す
+  const SUP = "新しい版があります。新しい版をお送りください（この見積もりは古い版です）";
+  await qd(q.id).update({ status: "superseded", mailedAt: null, validUntil: PAST });
+  const m1 = sentMails.length, a1 = await count("activities");
+  const sReal = await call("resendQuoteMail", { quoteId: q.id });
+  const sDry = await call("resendQuoteMail", { quoteId: q.id, dryRun: true });
+  check("古い版は本送信も下見も断る（期限切れでも古い版の文）", !sReal.ok && sReal.code === "failed-precondition" && sReal.msg === SUP && !sDry.ok && sDry.msg === SUP, JSON.stringify([sReal, sDry]));
+  const sMail = await call("saveQuotePdf", { quoteId: q.id, pdfBase64: PDF64 });
+  check("古い版の saveQuotePdf mail:true: PDFは保存・メールは送らない（status・code superseded・文）", sMail.ok && sMail.r.status === "superseded" && sMail.r.code === "superseded" && sMail.r.mailed === false && sMail.r.message === SUP, JSON.stringify(sMail));
+  check("古い版: 何も送らず・対応記録も送付済みの印も無い", sentMails.length === m1 && (await count("activities")) === a1 && !(await get(qd(q.id))).mailedAt);
+  const sOnly = await call("saveQuotePdf", { quoteId: q.id, pdfBase64: PDF64, mail: false });
+  check("古い版でも「PDFを保存のみ」はできる", sOnly.ok && sOnly.r.status === "ok", JSON.stringify(sOnly));
 }
 
 console.log(results.join("\n"));

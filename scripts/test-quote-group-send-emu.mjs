@@ -265,18 +265,22 @@ await seedGroup("big", 12);
 }
 
 // ---------- E ----------
-section("E. 有効期限が切れた見積書は送らない（status が issued のままでも validUntil で断る）");
+section("E. 有効期限が切れた事業所が1つでもあれば、まとめ全体を送らない（status が issued のままでも validUntil で断る・2026-12-17）");
 {
   await seedGroup("e", 3);
   await qd("eq1").update({ validUntil: TS.fromMillis(Date.now() - 3600000) }); // status は "issued" のまま・期限だけ過ぎている
   const b3 = await snapshotState();
   const bad = await send({ groupId: "e", to: "eoffice0@example.test", part: 1, parts: 1, pdfs: pdfsOf("e", 0, 3), groupPdfBase64: PDF64 });
-  check("期限切れを含む通は断る（failed-precondition・有効期限）", !bad.ok && bad.code === "failed-precondition" && /有効期限が切れています/.test(bad.msg), JSON.stringify(bad));
+  check("期限切れを含む通は断る（failed-precondition・有効期限を過ぎた事業所）", !bad.ok && bad.code === "failed-precondition" && /有効期限を過ぎた事業所/.test(bad.msg) && /事業所1/.test(bad.msg), JSON.stringify(bad));
   const dry = await send({ groupId: "e", to: "eoffice0@example.test", part: 1, parts: 1, pdfs: [{ quoteId: "eq1" }], dryRun: true });
-  check("下見も同じ理由で断る", !dry.ok && /有効期限が切れています/.test(dry.msg), JSON.stringify(dry));
+  check("下見も同じ理由で断る", !dry.ok && /有効期限を過ぎた事業所/.test(dry.msg), JSON.stringify(dry));
   check("断ったあと何も送らず・書いていない", (await snapshotState()) === b3);
-  const ok = await send({ groupId: "e", to: "eoffice0@example.test", part: 1, parts: 1, pdfs: [pdfsOf("e", 0, 1)[0], pdfsOf("e", 2, 3)[0]], groupPdfBase64: PDF64 });
-  check("期限内の事業所だけの通は送れる", ok.ok && ok.r.count === 2, JSON.stringify(ok));
+  const rest = await send({ groupId: "e", to: "eoffice0@example.test", part: 1, parts: 1, pdfs: [pdfsOf("e", 0, 1)[0], pdfsOf("e", 2, 3)[0]], groupPdfBase64: PDF64 });
+  check("期限切れの事業所を外した依頼でも断る（まとめ全体を送らない）", !rest.ok && rest.code === "failed-precondition" && /有効期限を過ぎた事業所/.test(rest.msg), JSON.stringify(rest));
+  check("やはり何も送らず・書いていない", (await snapshotState()) === b3);
+  await qd("eq1").update({ validUntil: FUTURE }); // 新しい版を作った（期限が延びた）想定
+  const ok = await send({ groupId: "e", to: "eoffice0@example.test", part: 1, parts: 1, pdfs: pdfsOf("e", 0, 3), groupPdfBase64: PDF64 });
+  check("期限内に直ったら送れる", ok.ok && ok.r.count === 3, JSON.stringify(ok));
 }
 
 console.log(results.join("\n"));

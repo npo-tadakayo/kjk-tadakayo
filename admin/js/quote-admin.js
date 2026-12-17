@@ -24,6 +24,9 @@ import { esc } from "./html-escape.js"; // HTML の文字の置き換えの正�
 import { normalizeEmail } from "/js/normalize.js";
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
 import { confirmSummary, openSendConfirm } from "./quote-send-confirm.js"; // 送る前の確認画面（2026-12-13 U8・見積書の画面と共通）
+// 期限切れの見積もりは事業所へ送らない（2026-12-17）。判定は quote-expiry.js（サーバーも同じ）、直し方の窓は quote-expired-modal.js
+import { isQuoteExpired, validUntilYmd, EXPIRED_LINE, EXPIRED_REVISE_REASON } from "./quote-expiry.js";
+import { openExpiredModal, openGroupExpiredModal } from "./quote-expired-modal.js";
 // 1件ずつ作った見積もりを「まとめ見積もり」に入れる・外す（2026-12-13 U9a）。判定は quote-group-join-rules.js（サーバーも同じ）
 import { judgeQuoteState, judgeCreateState, canLeaveState, groupOf } from "./quote-group-join-rules.js";
 import { hasSameCorpCases, loadGroupMates, openJoinModal, openLeaveConfirm, JOIN_BUTTON_LABEL, LEAVE_BUTTON_LABEL } from "./quote-group-join-ui.js";
@@ -168,7 +171,9 @@ function pmDiscountLine(q) {
 }
 
 // 事業所へ送付する操作。PDFが無いと送りようがないので、無いときは「見積書を表示」へ誘導する
-function resendBtn(q) {
+// 古い版（最新でない行・status "superseded"）には送付の導線を出さない（2026-12-17 次田さん決定）。見積書を開く・PDFを開くは今までどおり
+function resendBtn(q, isLatest = true) {
+  if (!isLatest || q.status === "superseded") return "";
   if (!q.pdfPath) {
     return `<a class="btn btn-secondary" href="/quote-print.html?quote=${esc(q._id)}" target="_blank" rel="noopener" data-tip="見積書を新しいタブで開きます。PDF の保存と事業所への送付は、その画面で行います。">
       <i class="ti ti-send" aria-hidden="true"></i> 見積書を表示してPDFを送付
@@ -178,11 +183,25 @@ function resendBtn(q) {
   const label = q.mailedAt ? "事業所へ再送" : "事業所へ送付";
   return `<button class="btn btn-secondary" data-resend-id="${esc(q._id)}" data-viewer-lock data-tip="保存済みの見積書 PDF を、案件のメール宛てに事務局から送ります。送った記録は対応記録に残り、取り消せません。" ${busy ? "disabled" : ""}>
     <i class="ti ti-send" aria-hidden="true"></i> ${busy ? "送信中..." : label}
-  </button>`;
+  </button>${expiredLineHtml(q)}`;
 }
 
 // スイッチ（appConfig/settings.orderByConsent）。練習モードでは練習DBの設定（case-detail.js が読んだ appSettings）
 function orderOn() { return !!(ctx && typeof ctx.orderByConsent === "function" && ctx.orderByConsent()); }
+
+// 期限切れ（発行中で有効期限が今以前）の見積もりのボタンの横に出す1行。押すと送らずに直し方の窓を出す（2026-12-17）
+function expiredLineHtml(q) {
+  return isQuoteExpired(q) ? `<span data-expired-line style="font-size:12px;color:#8a5a1f">${esc(EXPIRED_LINE)}</span>` : "";
+}
+// 直し方の窓。「内容を変更する」で、その見積もりの改版の窓を開く（理由の欄は EXPIRED_REVISE_REASON を入れる。空文字なら入れない）
+// mode … "send"（送付・再送）／"print"（承諾書を印刷。窓の見出しと手順3が印刷向けになる）
+function showExpiredModal(q, mode = "send") {
+  openExpiredModal({
+    mode,
+    ymd: validUntilYmd(q),
+    onRevise: () => openRevise(q._id, { reason: EXPIRED_REVISE_REASON }),
+  });
+}
 
 function isExpired(q) {
   const d = q.validUntil?.toDate ? q.validUntil.toDate() : (q.validUntil ? new Date(q.validUntil) : null);
@@ -256,7 +275,7 @@ function rowHtml(q, isLatest) {
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         ${quoteDocBtn(q)}
         ${pdfCell(q)}
-        ${resendBtn(q)}
+        ${resendBtn(q, isLatest)}
         ${reviseBtn(q, isLatest)}
         ${pmDiscountBtn(q, isLatest)}
         ${acceptBtn(q, isLatest)}
@@ -555,6 +574,8 @@ function confirmResend(quoteId) {
   if (!quoteId || sendingIds.has(quoteId)) return;
   const q = quotes.find((x) => x._id === quoteId);
   if (!q) return;
+  if (q.status === "superseded") return; // 古い版は送らない（ボタンも出さないが、念のため）
+  if (isQuoteExpired(q)) { showExpiredModal(q); return; } // 期限切れは確認画面を出さず、直し方の窓（2026-12-17）
   const kase = ctx.getCase ? ctx.getCase() : {};
   const summary = confirmSummary(q, kase, { flow: "resend" });
   openSendConfirm({
@@ -585,7 +606,9 @@ async function resend(quoteId) {
     await resendQuoteMail(to ? { quoteId, to } : { quoteId });
     ctx.toast("見積書を送りました");
   } catch (e) {
-    alert(`送信できませんでした。通信を確かめて、もう一度押してください。（${e.message || e}）`);
+    // サーバーが断った（期限切れなど・failed-precondition）ときは、通信の問題ではないので、その理由をそのまま出す
+    if (e && /failed-precondition$/.test(String(e.code || "")) && e.message) alert(e.message);
+    else alert(`送信できませんでした。通信を確かめて、もう一度押してください。（${e.message || e}）`);
   } finally {
     sendingIds.delete(quoteId);
     render();
@@ -724,7 +747,8 @@ function ownReaderAmountOf(prefix) {
 }
 
 
-function openRevise(quoteId) {
+// opts.reason … 理由の欄に最初から入れる文字（期限切れの直し方の窓から来たとき。空なら入れない）
+function openRevise(quoteId, opts = {}) {
   const q = quotes.find((x) => x._id === quoteId);
   if (!q) return;
   revising = q;
@@ -786,7 +810,7 @@ function openRevise(quoteId) {
           </div>
           <div>
             <label class="form-label" for="rvReason">変更の理由<span style="color:var(--color-primary-dark)">必須</span></label>
-            <input class="form-control" id="rvReason" placeholder="例: 支援日程の相談でUSB Type-Cへ変更（〇月〇日 電話）">
+            <input class="form-control" id="rvReason" placeholder="例: 支援日程の相談でUSB Type-Cへ変更（〇月〇日 電話）" value="${esc(opts.reason || "")}">
           </div>
           <label style="display:flex;align-items:center;gap:8px;font-size:13px;min-height:44px">
             <input type="checkbox" id="rvMail" checked> 変更後の内容を事業所へメールで知らせる
@@ -1400,6 +1424,7 @@ async function openPaperAccept(q) {
 async function printConsent(quoteId, reconsent = false) {
   const q = quotes.find((x) => x._id === quoteId);
   if (!q) return;
+  if (!reconsent && isQuoteExpired(q)) { showExpiredModal(q, "print"); return; } // 期限切れの承諾書は印刷しない（取り直しは承諾済みの版なので対象外・2026-12-17）
   const w = window.open("", "_blank"); // ポップアップを止められないよう、押したその場で開く
   if (!w) { alert("新しいタブを開けませんでした。ブラウザでこのサイトのポップアップを許可して、もう一度押してください。"); return; }
   let list = [q];
@@ -1409,6 +1434,19 @@ async function printConsent(quoteId, reconsent = false) {
       const others = buildGroupChoices(snap.docs.map((d) => ({ _id: d.id, ...d.data() })), q).map((c) => c.quoteId);
       const byId = new Map(snap.docs.map((d) => [d.id, { _id: d.id, ...d.data() }]));
       list = [q, ...others.map((id) => byId.get(id)).filter(Boolean)];
+      // まとめの他の事業所に期限切れが1つでもあれば、印刷せずにまとめ用の窓（決定2と同じ・2026-12-17）
+      const expiredOthers = list.slice(1).filter((x) => isQuoteExpired(x));
+      if (expiredOthers.length) {
+        w.close();
+        openGroupExpiredModal({
+          mode: "print",
+          offices: expiredOthers.map((x) => ({
+            name: x.officeName, ymd: validUntilYmd(x),
+            href: x.caseId ? `/case-detail.html?id=${encodeURIComponent(x.caseId)}&reviseQuote=${encodeURIComponent(x._id)}` : "",
+          })),
+        });
+        return;
+      }
     } catch (e) { console.warn("quote card: group quotes for consent print failed", e.message); }
   }
   const nameOf = (sku) => { const p = findProduct(sku, products); return (p && p.name) || sku; };
@@ -1591,10 +1629,21 @@ export async function initQuoteCard(options) {
 
   if (unsub) { unsub(); unsub = null; }
   const q = query(collection(ctx.db, "quotes"), where("caseId", "==", ctx.caseId));
+  // 見積書の画面（quote-print.html）の期限切れの窓から来たとき（?reviseQuote=<見積もりID>）、最初の読み込みで改版の窓を開く（2026-12-17）
+  let pendingRevise = new URLSearchParams(location.search).get("reviseQuote") || "";
   unsub = onSnapshot(q, (qs) => {
     quotes = qs.docs
       .map((d) => ({ _id: d.id, ...d.data() }))
       .sort((a, b) => (Number(b.version) || 0) - (Number(a.version) || 0));
     render();
+    if (pendingRevise) {
+      const target = quotes.find((x) => x._id === pendingRevise);
+      pendingRevise = "";
+      try { // 使ったら URL から消す（再読み込みで窓がまた開かないように）
+        const u = new URL(location.href); u.searchParams.delete("reviseQuote");
+        history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+      } catch (_) { /* 消せなくても動作に影響しない */ }
+      if (target && isQuoteExpired(target) && quotes[0] && quotes[0]._id === target._id) openRevise(target._id, { reason: EXPIRED_REVISE_REASON });
+    }
   }, (e) => console.warn("quote card: onSnapshot error", e.message));
 }
