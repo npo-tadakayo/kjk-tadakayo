@@ -167,7 +167,15 @@ function openPicker(btn, ctx, choose) {
     if (i !== state.active) setActive(state, i);
   };
   const onDocDown = (e) => { if (!pop.contains(e.target) && !btn.contains(e.target)) closePicker(false); };
-  const onScroll = (e) => { if (!pop.contains(e.target)) closePicker(false); }; // ポップアップの中の送りでは閉じない
+  // 画面や表が送られたら、閉じずにボタンの位置へ付け直す（開いた直後の焦点の移動などで閉じてしまわないように）。
+  // ボタンが消えたとき・見えなくなったときだけ閉じる。ポップアップの中の送りでは何もしない
+  const onScroll = (e) => {
+    if (pop.contains(e.target)) return;
+    if (!btn.isConnected) { closePicker(false); return; }
+    const r = btn.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight) { closePicker(false); return; }
+    placePopover(btn, pop);
+  };
   const onResize = () => closePicker(false);
 
   input.addEventListener("input", onInput);
@@ -192,7 +200,7 @@ function openPicker(btn, ctx, choose) {
   renderRows(state);
   placePopover(btn, pop);
   // いまの人の行を見える位置に（先頭の行が既定の選びなので、動かすのは見えるようにするだけ）
-  input.focus();
+  input.focus({ preventScroll: true });
 }
 
 /**
