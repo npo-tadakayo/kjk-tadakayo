@@ -28,7 +28,9 @@ import { buildContactUpdate, contactChangeActivity, quoteNeedsEmailFix } from "/
 import { initSupportChecklist } from "/js/support-checklist.js";
 import { dateDefault, resolveTab, activityRefLink, sessionAnchorId } from "/js/onsite-record.js";
 import { trackUnsaved, unsavedSpanHtml, discardUnsaved } from "/js/save-mode.js";
-import { PURPOSE, peopleOptionsHtml } from "/js/people-pick.js"; // 人を選ぶ候補の決まり（2026-12-13 2-4a）
+import { PURPOSE, peopleChoices } from "/js/people-pick.js"; // 人を選ぶ候補の決まり（2026-12-13 2-4a）
+import { attachAssigneePicker, setAssigneePickerButton } from "/js/assignee-picker.js"; // 担当営業を打って絞り込んで選ぶ（2026-12-20）
+import { saveAssigneeToCase, assigneeToastText, practiceUsers } from "/js/assignee-save.js"; // 担当営業の保存の正本（2026-12-20）
 import { initConsentCard, refreshConsentCard } from "/js/consent-admin.js";
 import { initPreGuideCard } from "/js/pre-guide.js";
 import { shouldAskSupportDone, supportDoneAskText, SUPPORT_DONE_STATUS } from "/js/record-gaps-case.js";
@@ -292,43 +294,29 @@ async function saveVisitExtras() {
 // ===== 担当営業（assignedUserId / assignedUserName） =====
 // users コレクション（doc id = メールアドレス）から候補を作る。だれを出すかは people-pick.js の ASSIGNEE（有効なスタッフ・管理者だけ・2026-12-13 2-4a）。
 // 一覧・カンバンは assignedUserName を表示するため、保存時は必ず ID と 氏名 の両方を書く。
-function userDisplayName(u) { return (u && (u.name || u._id)) || ""; }
+// 担当営業のボタン（打って絞り込んで選ぶ部品・assignee-picker.js）。候補の決まりは people-pick.js の ASSIGNEE
+// （有効なスタッフ・管理者だけ・練習生・閲覧のみ・倉庫は出さない＝D-ROLE-03）・自分→名前順。
+// いまの担当が候補から外れていても（練習生・無効・削除済み）、勝手に別の人や「未割当」に化けないよう印を付けて残す
+function assigneeChoices() {
+  return peopleChoices(usersList, PURPOSE.ASSIGNEE, {
+    myId: currentUser?.email || "", practice: isPracticeMode(), selectedId: currentCase?.assignedUserId || "",
+    fallbackName: currentCase?.assignedUserName || "",
+  });
+}
 
 function renderAssigneeSelect() {
-  const sel = document.getElementById("assigneeSelect");
-  if (!sel) return;
-  const cur = currentCase?.assignedUserId || "";
-  // 候補の決まりは people-pick.js：有効なスタッフ・管理者だけ（練習生・閲覧のみ・倉庫は出さない＝D-ROLE-03）・自分→名前順。
-  // いまの担当が候補から外れていても（練習生・無効・削除済み）、勝手に別の人や「未割当」に化けないよう印を付けて残す
-  sel.innerHTML = peopleOptionsHtml(usersList, PURPOSE.ASSIGNEE, {
-    myId: currentUser?.email || "", practice: isPracticeMode(), selectedId: cur,
-    fallbackName: currentCase?.assignedUserName || "", blankLabel: "未割当",
-  });
-  sel.value = cur;
+  const btn = document.getElementById("assigneeSelect");
+  if (!btn || !currentCase) return;
+  setAssigneePickerButton(btn, assigneeLabel(currentCase, userNameMap(usersList)), currentCase.assignedUserId || "");
 }
 
 async function saveAssignee(value) {
-  const prevName = assigneeLabel(currentCase, userNameMap(usersList)); // 変更前の表示名（ID からユーザー一覧で引く・2026-12-13 U2a）
-  const id = value || null;
-  let name = null;
-  if (id) {
-    const u = usersList.find((x) => x._id === id);
-    // users から引けないとき（削除済みなど）は、いま案件に入っている氏名を保つ
-    name = userDisplayName(u) || currentCase.assignedUserName || id;
-  }
-  // assignedBy / assignedAt は「誰が担当を決めたか」。Functions（onCaseAssigned）がこれで
-  // 画面からの割り当てを見分け、自分で自分を担当にしたときはメンションしない（設計 §3 N1）。
-  // ⚠️ 統合（mergeInto）で担当を書き換えるときは assignedBy を書かない（通知を出さないため）。
-  await updateDoc(doc(db, "cases", caseId), {
-    assignedUserId: id, assignedUserName: name, updatedAt: serverTimestamp(),
-    assignedBy: currentUser?.email || null, assignedAt: serverTimestamp(),
+  // 保存の書き方は一覧と共通（assignee-save.js）。assignedBy / assignedAt の意味もそちらに書いてある
+  const r = await saveAssigneeToCase({
+    db, caseId, case: currentCase, users: usersList, currentUser, value,
+    onSaved: () => renderNextStep(), // 段階バー（担当営業が決まった）を描き直す
   });
-  currentCase.assignedUserId = id;
-  currentCase.assignedUserName = name;
-  renderNextStep(); // 段階バー（担当営業が決まった）を描き直す
-  // 誰がいつ担当を変えたか追えるようにタイムラインへ記録
-  await logActivity(`担当営業変更 → ${name || "未割当"}`, `変更前: ${prevName}`);
-  showToast(name ? `担当営業を「${name}」にしました` : "担当営業を未割当にしました");
+  showToast(assigneeToastText(r.name));
 }
 
 // ===== 紹介元（referralSource） =====
@@ -2134,11 +2122,7 @@ onAuthStateChanged(auth, async (user) => {
   // 練習モードでは、自分と架空の担当者（初期データの「練習 太郎」「練習 花子」）を候補にする
   // （練習DBに users は置かない。本番の職員名簿を練習に出さない）
   if (isPracticeMode()) {
-    usersList = [
-      { _id: currentUser.email, name: currentUser.displayName || currentUser.email, active: true },
-      { _id: "practice-taro@example.jp", name: "練習 太郎", active: true },
-      { _id: "practice-hanako@example.jp", name: "練習 花子", active: true },
-    ];
+    usersList = practiceUsers(currentUser);
   } else try {
     const us = await getDocs(collection(db, "users"));
     usersList = us.docs.map((d) => ({ _id: d.id, ...d.data() }));
@@ -2194,20 +2178,18 @@ onAuthStateChanged(auth, async (user) => {
   renderCaseActions();
   renderDuplicateCandidates();
 
-  // 担当営業の変更（ID と 氏名 の両方を保存＋タイムラインに記録）
-  document.getElementById("assigneeSelect")?.addEventListener("change", async (e) => {
-    const sel = e.target;
-    const prev = currentCase.assignedUserId || "";
-    sel.disabled = true;
-    try {
-      await saveAssignee(sel.value);
-      renderAssigneeSelect();   // 無効ユーザーから外れた場合に選択肢を作り直す
-    } catch (err) {
-      sel.value = prev;
-      alert(`担当営業を保存できませんでした。通信を確かめて、もう一度選んでください。（${err.message || err}）`);
-    } finally {
-      sel.disabled = false;
-    }
+  // 担当営業の変更（ID と 氏名 の両方を保存＋タイムラインに記録）。選んだらすぐ保存（確認は出さない）
+  attachAssigneePicker(document, {
+    getContext: (btn) => (btn.id === "assigneeSelect" && currentCase ? { choices: assigneeChoices(), currentId: currentCase.assignedUserId || "" } : null),
+    onChoose: async (btn, id) => {
+      try {
+        await saveAssignee(id);
+      } catch (err) {
+        alert(`担当営業を保存できませんでした。通信を確かめて、もう一度選んでください。（${err.message || err}）`);
+      } finally {
+        renderAssigneeSelect(); // 失敗したときは元の表示のまま。成功したときは新しい担当に
+      }
+    },
   });
 
   // 訪問予定日の変更（保存＋タイムラインに記録）
