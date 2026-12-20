@@ -408,7 +408,7 @@ async function runRole(browser, roleKey) {
     });
     await check(role, "案件詳細", "練習用の案件は一覧から開ける（タイトルに事業所名）", async () => {
       await waitText(page, "#casesBody", ["【練習】あなたの担当 A"]);
-      await page.locator("#casesBody tr[data-href]", { hasText: "【練習】あなたの担当 A" }).click();
+      await page.locator("#casesBody tr[data-href]", { hasText: "【練習】あなたの担当 A" }).locator("td", { hasText: "【練習】あなたの担当 A" }).first().click();
       await page.waitForURL(/case-detail\.html\?id=practice-mine-/, { timeout: WAIT });
       await waitText(page, "#caseTitle", ["【練習】あなたの担当 A"]);
       assert((await page.title()).includes("【練習】あなたの担当 A"), `タイトル: ${await page.title()}`);
@@ -435,7 +435,8 @@ async function runRole(browser, roleKey) {
     await check(role, "案件詳細", "一覧の行から開ける（タイトルに事業所名）", async () => {
       await page.goto(`${BASE}/cases.html?emu=1`);
       await waitText(page, "#casesBody", [OFFICES.A.officeName]);
-      await page.locator("#casesBody tr[data-href]", { hasText: OFFICES.A.officeName }).click();
+      // 行のまん中は担当営業の窓のボタンに当たることがある（列の並び 2026-12-21）＝事業所名のセルを押す
+      await page.locator("#casesBody tr[data-href]", { hasText: OFFICES.A.officeName }).locator("td", { hasText: OFFICES.A.officeName }).first().click();
       await page.waitForURL(new RegExp(`case-detail\\.html\\?id=${CASES.A.id}`), { timeout: WAIT });
       await waitText(page, "#caseTitle", [OFFICES.A.officeName]);
       assert((await page.title()).includes(OFFICES.A.officeName), `タイトル: ${await page.title()}`);

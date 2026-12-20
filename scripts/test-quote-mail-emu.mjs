@@ -263,6 +263,7 @@ section("G. 継続リンクでメール欄を書き換えた見積もり（R1）
   const lp = await http("webhookLpInquiry", {
     officeName: "継続事業所", corpName: "継続法人", name: "問合 太郎", email: "a-lp@example.test", phone: "03-1111-2222",
     postalCode: "100-0001", prefecture: "東京都", city: "千代田区", addressDetail: "2-2", message: "テスト",
+    serviceCode: "11", serviceType: "訪問介護", // 12/21 から種別なしの古い LP は受けない
   });
   check("LP の問い合わせで継続トークンが返る", lp.status === 200 && /^[0-9a-f]{32}$/.test(lp.body.token || ""), JSON.stringify(lp.body).slice(0, 160));
   if (lp.body.token) {
