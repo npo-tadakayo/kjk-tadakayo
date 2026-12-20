@@ -304,8 +304,9 @@ t("結線: Functions（index.js）", () => {
     /acceptChatSupplyLine\(newly\) \+ intakeA/,
     /acceptChatSupplyLine\(\[acc\]\) \+ intakeAq/,
   ]) assert.match(idx, re, String(re));
-  // 【見積】の通知のオン・オフ（notifyQuoteChat）は今までどおり
-  assert.equal((idx.match(/notifySettings\.notifyQuoteChat === true/g) || []).length, 2);
+  // 【見積】の通知: 設定 notifyQuoteChat がオフでも、新しい案件ができたときは送る（2026-12-20）
+  assert.match(idx, /if \(notifySettings\.notifyQuoteChat === true \|\| r\.created === true\) \{/);
+  assert.match(idx, /const quoteNotifyAll = notifySettings\.notifyQuoteChat === true;\n\s*const toNotify = oks\.filter\(\(r\) => !r\.duplicate && \(quoteNotifyAll \|\| r\.created === true\)\);\n\s*if \(toNotify\.length > 0\) \{/);
   assert.match(idx, /loadTriage = \(\) => \(_tr \|\|= import\("\.\/triage-rules\.mjs"\)\)/);
 });
 t("結線: ルール・設定・ホーム・案件一覧", () => {
