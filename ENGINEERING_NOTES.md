@@ -1337,7 +1337,7 @@ PM への提案（標準額＝上限−機器代・PM 判断で値引き可）�
 |---|---|---|---|
 | LP問い合わせ（新規の案件） | `webhookLpInquiry` | 【新規】（ご希望が申込なら【新規・ご発注】）。ご希望は本文に | reception |
 | LP問い合わせ（既存の案件に追記） | `webhookLpInquiry` | 【追記】 | reception |
-| 見積もり作成（設定 `notifyQuoteChat` のときだけ・既定は送らない） | `webhookMitsumori` | 【見積】 | reception |
+| 見積もり作成（設定 `notifyQuoteChat` のとき。オフでも**新しい案件ができたときは送る**・2026-12-20） | `webhookMitsumori` | 【見積】 | reception |
 | 担当が決まった（**他の人が割り当てたときだけ**） | `onCaseAssigned` | 【担当】 | reception |
 | ご発注（承諾書への同意）・受注確認メールが出せなかった知らせ | `acceptQuote` → `acceptQuoteByConsent` | 【受注】 | **order** |
 | お申し込み（スイッチ orderByConsent がオフの道） | `acceptQuote` | 【受注】 | **order** |

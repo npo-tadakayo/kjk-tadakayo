@@ -1014,20 +1014,22 @@ exports.webhookMitsumori = onRequest(
         const oks = results.filter((r) => r.ok);
         const allDuplicate = oks.length > 0 && oks.every((r) => r.duplicate) && oks.length === results.length;
 
-        // Chat 通知はグループで1通（設定 notifyQuoteChat が true のときだけ・新規作成分のみ対象に整理）
+        // Chat 通知はグループで1通。設定 notifyQuoteChat が true なら作った分すべて、
+        // オフでも「新しい案件ができた事業所」があればその分だけ送る（振り分け担当へのメンションを届けるため・2026-12-20 次田さん決定）
         const notifySettings = await getSettings();
-        if (notifySettings.notifyQuoteChat === true && oks.some((r) => !r.duplicate)) {
-          const created = oks.filter((r) => !r.duplicate);
+        const quoteNotifyAll = notifySettings.notifyQuoteChat === true;
+        const toNotify = oks.filter((r) => !r.duplicate && (quoteNotifyAll || r.created === true));
+        if (toNotify.length > 0) {
           const chatWebhook = await getWebhook("reception");
-          const regions = await Promise.all(created.map((r) => officeRegionLabel(r)));
+          const regions = await Promise.all(toNotify.map((r) => officeRegionLabel(r)));
           // 事業所ごとに県・担当が違うことがあるので、行は案件ごとに作る（全部同じなら1組にまとめる・2026-12-14）
-          const intakeG = await intakeLinesFor(created.map((r) => ({ prefecture: r.prefecture, officeId: r.officeId, caseId: r.caseId, caseNumber: r.caseNumber })));
+          const intakeG = await intakeLinesFor(toNotify.map((r) => ({ prefecture: r.prefecture, officeId: r.officeId, caseId: r.caseId, caseNumber: r.caseNumber })));
           await notifyChat(
             chatWebhook,
-            `${NOTIFY_HEADS.quote}見積もり作成（${created.length}事業所・${body.corpName || ""}）\n`
-            + created.map((r, i) => `・${r.estNo} ${regions[i]}${r.officeName}（${r.serviceType ? `${r.serviceType}・` : ""}${r.calc.plan.label}）${yen(r.calc.totalIncl)}${r.legacyNoService ? "　⚠ サービス種別なし（古い画面）" : ""}`).join("\n")
+            `${NOTIFY_HEADS.quote}見積もり作成（${toNotify.length}事業所・${body.corpName || ""}）\n`
+            + toNotify.map((r, i) => `・${r.estNo} ${regions[i]}${r.officeName}（${r.serviceType ? `${r.serviceType}・` : ""}${r.calc.plan.label}）${yen(r.calc.totalIncl)}${r.legacyNoService ? "　⚠ サービス種別なし（古い画面）" : ""}`).join("\n")
             + intakeG,
-            { threadKey: threadKeyFor(created.map((r) => r.caseId), groupId) }
+            { threadKey: threadKeyFor(toNotify.map((r) => r.caseId), groupId) }
           );
         }
 
@@ -1076,9 +1078,11 @@ exports.webhookMitsumori = onRequest(
 
       // 見積もりを受け取っただけの段階では Chat に流さない（2026-09-11 次田さん判断・藤田副理事長の改修提案 REQ-03）。
       // 設定画面の「見積もりが作られたときも Chat に通知する」を入れたときだけ送る。**既定は送らない**。
+      // ただし、この見積もりで**新しい案件ができたとき**は設定に関係なく送る。担当のいない案件を振り分け担当に知らせるため
+      // （作り直し・同じ案件への2通目は今までどおり設定に従う・2026-12-20 次田さん決定）。
       // 相談・お申し込みの通知（webhookLpInquiry・acceptQuote）はこの設定に関係なく従来どおり送る。
       const notifySettings = await getSettings();
-      if (notifySettings.notifyQuoteChat === true) {
+      if (notifySettings.notifyQuoteChat === true || r.created === true) {
         const chatWebhook = await getWebhook("reception");
         const regionQ = await officeRegionLabel(r);
         const intakeQ = await intakeLinesFor({ prefecture: r.prefecture, officeId: r.officeId, caseId: r.caseId, caseNumber: r.caseNumber });
