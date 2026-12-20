@@ -310,7 +310,7 @@ t("結線: Functions（index.js）", () => {
   assert.match(idx, /loadTriage = \(\) => \(_tr \|\|= import\("\.\/triage-rules\.mjs"\)\)/);
 });
 t("結線: ルール・設定・ホーム・案件一覧", () => {
-  assert.match(read("firestore.rules"), /caseTriageUntouched\(\)[\s\S]*affectedKeys\(\)\.hasAny\(\['triagedBy', 'triagedByName', 'triagedAt'\]\)/);
+  assert.match(read("firestore.rules"), /caseTriageUntouched\(\)[\s\S]*affectedKeys\(\)\.hasAny\(\['triagedBy', 'triagedByName', 'triagedAt', 'triageChangedAt', 'triageChangedBy', 'triageChangedByName'\]\)/);
   assert.match(read("firestore.rules"), /allow update: if isEditor\(\) && caseStatusChangeAllowed\(\) && caseTriageUntouched\(\)/);
   const st = read("admin/js/settings.js");
   assert.match(st, /triageAssignees/); assert.match(st, /triageMapForSave/);

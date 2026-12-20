@@ -83,10 +83,19 @@
               </select>
               <span id="lostReasonInfo" style="display:none;font-size:13px;color:var(--color-ink-muted)"></span>
             </div>
-            <div style="display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap">
-              <label style="font-size:13px;font-weight:500;color:var(--color-ink-muted)" id="assigneeLabel">担当営業</label>
-              <button type="button" class="assignee-picker-btn" id="assigneeSelect" data-assignee-picker aria-labelledby="assigneeLabel assigneeSelect" aria-haspopup="listbox" aria-expanded="false" aria-describedby="assigneeHint" data-viewer-lock data-tip="選ぶとすぐ保存され、対応記録に残ります。担当を決めると、Chat（受付通知）に担当のお知らせが出ます。名前やローマ字を打って探せます。" style="min-width:180px"><span class="assignee-picker-label">未割当</span><span class="assignee-picker-caret" aria-hidden="true">▾</span></button>
-              <span class="field-hint" id="assigneeHint">選ぶとすぐ保存されます。ほかの人を担当にすると、その人に Chat でお知らせが届きます（練習では届きません）。</span>
+            <!-- 担当営業と、その下に振り分けた人（2026-12-21 決定2。変えられる人だけボタン・ほかは名前だけ。case-detail.js renderTriageRow） -->
+            <div style="display:flex;flex-direction:column;gap:var(--space-1)">
+              <div style="display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap">
+                <label style="font-size:13px;font-weight:500;color:var(--color-ink-muted)" id="assigneeLabel">担当営業</label>
+                <button type="button" class="assignee-picker-btn" id="assigneeSelect" data-assignee-picker aria-labelledby="assigneeLabel assigneeSelect" aria-haspopup="listbox" aria-expanded="false" aria-describedby="assigneeHint" data-viewer-lock data-tip="選ぶとすぐ保存され、対応記録に残ります。担当を決めると、Chat（受付通知）に担当のお知らせが出ます。名前やローマ字を打って探せます。" style="min-width:180px"><span class="assignee-picker-label">未割当</span><span class="assignee-picker-caret" aria-hidden="true">▾</span></button>
+                <span class="field-hint" id="assigneeHint">選ぶとすぐ保存されます。ほかの人を担当にすると、その人に Chat でお知らせが届きます（練習では届きません）。</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap" id="triageRow">
+                <span style="font-size:13px;font-weight:500;color:var(--color-ink-muted)" id="triageLabel">振り分けた人</span>
+                <button type="button" class="assignee-picker-btn" id="triageSelect" data-assignee-picker aria-labelledby="triageLabel triageSelect" aria-haspopup="listbox" aria-expanded="false" data-viewer-lock data-tip="最初に担当を決めた人です（報酬の「振り分け」はこの人に付きます）。選ぶとすぐ保存され、対応記録に残ります。その月の報酬を締めたあとは、管理者が理由を入れたときだけ変えられます。" style="display:none;min-width:180px"><span class="assignee-picker-label">—</span><span class="assignee-picker-caret" aria-hidden="true">▾</span></button>
+                <span id="triageText" style="font-size:14px">—</span>
+                <span class="field-hint" id="triageDate"></span>
+              </div>
             </div>
             <div style="display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap">
               <label style="font-size:13px;font-weight:500;color:var(--color-ink-muted)" for="visitDateInput">訪問予定日</label>

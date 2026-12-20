@@ -51,3 +51,16 @@ console.log(`assignee-label: ${n} 件 OK`);
   if (!sel.innerHTML.includes("担当：旧い名前")) throw new Error("一覧が無いときに写しの名前に戻らない");
   console.log("OK 担当の選択欄の名前");
 }
+
+// ===== 振り分けた人の名前（2026-12-21 決定2）=====
+{
+  const L = await import("../admin/js/assignee-label.js");
+  const names = L.userNameMap([{ _id: "tri@example.jp", name: "振分 花子" }]);
+  const eq = (a, b, m) => { if (a !== b) throw new Error(`${m}: ${JSON.stringify(a)} !== ${JSON.stringify(b)}`); };
+  eq(L.triagedLabel({}, names), "", "振り分けた人がいない → 空");
+  eq(L.triagedLabel({ triagedBy: "TRI@example.jp", triagedByName: "旧い名前" }, names), "振分 花子", "ユーザー一覧の名前を優先");
+  eq(L.triagedLabel({ triagedBy: "x@example.jp", triagedByName: "写しの名前" }, names), "写しの名前", "一覧に無ければ写し");
+  eq(L.triagedLabel({ triagedBy: "x@example.jp", triagedByName: "x@example.jp" }, names), "（不明）", "写しがメールなら（不明）");
+  eq(L.triagedLabel({ triagedBy: "x@example.jp" }, null), "（不明）", "一覧も写しも無い");
+  console.log("OK 振り分けた人の名前");
+}
