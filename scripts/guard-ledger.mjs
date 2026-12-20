@@ -305,7 +305,7 @@ bool("badge-role-watch", "P4", "バッジの作成をサーバーが見張り、
 // 2026-12-13 2-4a: 絞り込みは人を選ぶ部品 people-pick.js の PURPOSE.ASSIGNEE に移した。
 // 緑の条件: renderAssigneeSelect が PURPOSE.ASSIGNEE で選択肢を作り、その決まりが練習生・閲覧のみ・倉庫・無効を出さない（部品を import して実際に呼ぶ）。
 bool("assignee-role-filter", "P1", "担当営業の候補をロールで絞っている（renderAssigneeSelect → people-pick.js の ASSIGNEE）", async () => {
-  const f = "admin/js/case-detail.js"; const fb = functionBody(read(f), "renderAssigneeSelect");
+  const f = "admin/js/case-detail.js"; const fb = functionBody(read(f), "assigneeChoices");
   if (!fb) return { ok: false, detail: "関数が見つからない", hits: [] };
   const uses = /PURPOSE\.ASSIGNEE/.test(fb.body) && /(peopleOptionsHtml|peopleChoices)\(/.test(fb.body);
   let rule = false;
@@ -317,7 +317,7 @@ bool("assignee-role-filter", "P1", "担当営業の候補をロールで絞っ�
     rule = got === "admin@x,staff@x";
   } catch (_) { rule = false; }
   const ok = uses && rule;
-  return { ok, detail: !uses ? "renderAssigneeSelect が部品の ASSIGNEE を使っていない" : !rule ? "ASSIGNEE の候補に練習生・閲覧のみ・倉庫・無効が入る" : "部品の ASSIGNEE で絞っている", hits: [{ file: f, line: fb.line }] };
+  return { ok, detail: !uses ? "assigneeChoices が部品の ASSIGNEE を使っていない" : !rule ? "ASSIGNEE の候補に練習生・閲覧のみ・倉庫・無効が入る" : "部品の ASSIGNEE で絞っている", hits: [{ file: f, line: fb.line }] };
 });
 
 // 決め事: 人を選ぶプルダウン（担当営業・実施者・トレーナー・持ち出す人・担当トレーナー）は people-pick.js の決まり1つで作る。
@@ -325,7 +325,7 @@ bool("assignee-role-filter", "P1", "担当営業の候補をロールで絞っ�
 // 緑の条件: 各画面の関数が部品を使い、その場で localeCompare で並べ替えていない。
 bool("people-pick-single", "P2/P7", "人を選ぶ候補を people-pick.js で作っている（案件詳細・実施の記録・持ち出す人・担当トレーナー）", async () => {
   const spots = [
-    ["admin/js/case-detail.js", "renderAssigneeSelect", /PURPOSE\.ASSIGNEE/],
+    ["admin/js/case-detail.js", "assigneeChoices", /PURPOSE\.ASSIGNEE/],
     ["admin/js/support-checklist.js", "fillPerfOptions", /PURPOSE\.PERFORMER[\s\S]*mode\s*:\s*currentPerfMode\(\)[\s\S]*PURPOSE\.TRAINER/],
     ["admin/js/supply.js", "loadPickupUsers", /PURPOSE\.PICKUP/],
     ["admin/js/learning.js", "trainerOptions", /sortPeople\(/],

@@ -4,9 +4,9 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, collection, query, orderBy, onSnapshot,
-  addDoc, setDoc, serverTimestamp, doc, getDoc, getDocs, runTransaction }
+  addDoc, setDoc, serverTimestamp, doc, getDoc, getDocs, runTransaction, isPracticeMode }
   from "/js/fs.js";
-import { gateRole, applyViewerMode, isAdmin as isAdminRole } from "/js/role.js";
+import { gateRole, applyViewerMode, isAdmin as isAdminRole, isViewer } from "/js/role.js";
 import { triageWaitingCases } from "/js/triage-wait.js"; // 振り分け待ち（2026-12-14 第1段）
 import {
   STATUS_LABELS, SOURCE_LABELS, PHASES, LOST, ENGAGED_STATUSES,
@@ -18,6 +18,9 @@ import {
 import { matchWork, workInfo } from "/js/work-filters.js";
 import { matchAssignee, fillAssigneeSelect, bindPrefSelect, savePref, loadPref } from "/js/assignee-filter.js";
 import { assigneeLabel, userNameMap } from "/js/assignee-label.js"; // 担当の名前は ID からユーザー一覧で引く（2026-12-13 U2a）
+import { PURPOSE, peopleChoices } from "/js/people-pick.js"; // 担当営業の候補の決まり（案件の画面と同じ・2026-12-20）
+import { attachAssigneePicker, assigneePickerButtonHtml } from "/js/assignee-picker.js"; // 担当営業を打って絞り込んで選ぶ（2026-12-20）
+import { saveAssigneeToCase, assigneeToastText, practiceUsers } from "/js/assignee-save.js"; // 担当営業の保存の正本（案件の画面と共通）
 import { areaOf, REGIONS, PREFECTURES } from "/js/area.js";
 import { validateNewCaseInput, newCaseOfficeAddress } from "/js/case-copy.js"; // 新規案件登録の入力の確かめ（2026-12-13 P1）
 import { visitFull, FORMAT_LABELS } from "/js/schedule-core.js";
@@ -128,6 +131,9 @@ let sortState = { field: "receivedAt", dir: "desc" };
 let myEmail = ""; // 「担当：自分」の照合に使う（ログイン中の人のアドレス）
 let amAdmin = false; // 振り分け待ちの範囲（管理者は全部）に使う
 let userNames = new Map(); // 担当の表示名（users から。読めなければ空で、案件の写しの名前を使う）
+let usersList = []; // 担当営業の候補の元（users。練習モードは練習用の名簿）
+let canChangeAssignee = false; // 一覧から担当を変えられるか（閲覧のみは名前を見るだけ・案件の画面と同じ）
+let currentAuthUser = null; // 保存の assignedBy などに使うログイン中の人
 
 // URLパラメータでの初期絞り込み（ダッシュボード「今日やること」からの遷移用）。
 // ?status=N は既存の statusFilter セレクトへそのまま反映（init 内）。
@@ -376,12 +382,18 @@ function renderCases() {
       <td>${SOURCE_LABELS[c.source] || c.source || "—"}${intentBadge(c)}</td>
       <td>${escHtml(referralLabel(c.referralSource, appSettings)) || "—"}</td>
       <td><span class="badge badge-${c.status}"${Number(c.status) === LOST ? ` title="失注の理由: ${escHtml(lostReasonLabel(c))}${c.lostReasonNote ? `（${escHtml(c.lostReasonNote)}）` : ""}"` : ""}>${STATUS_LABELS[c.status] || "—"}</span>${Number(c.status) === LOST ? `<div style="font-size:11px;color:var(--color-ink-muted);margin-top:2px">${escHtml(lostReasonLabel(c))}</div>` : ""}${over > 0 ? ` <span style="display:inline-block;font-size:11px;font-weight:700;color:#fff;background:#c02828;border-radius:10px;padding:1px 8px;white-space:nowrap" title="申込から${FIRST_CONTACT_LIMIT}営業日を超えています">初期連絡 超過${over}日</span>` : ""}${progressDotsHtml(pg.p, pg.days, pg.level, pg.cfg)}</td>
-      <td>${escHtml(assigneeLabel(c, userNames))}</td>
+      <td class="col-assignee">${assigneeCellHtml(c)}</td>
       <td>${c.visitDate ? escHtml(visitFull(c.visitDate, c.visitTimeFrom)) : "—"}</td>
       <td>${formatDate(c.receivedAt)}</td>
       <td>${formatDate(c.updatedAt)}</td>
     </tr>
   `; }).join("");
+}
+
+// 担当営業のセル。変えられる人には打って絞り込めるボタン、閲覧のみには名前だけ（案件の画面と同じ決まり・2026-12-20）
+function assigneeCellHtml(c) {
+  const label = assigneeLabel(c, userNames);
+  return canChangeAssignee ? assigneePickerButtonHtml(c._id, label, c.assignedUserId || "") : escHtml(label);
 }
 
 // 住所が事業所に登録されていないと空になる。「—」だけだと項目自体が無いように見えるので、
@@ -469,16 +481,37 @@ async function markNotDuplicate(ids) {
 
 
 // 案件行（tr[data-href]）をマウス／キーボード両方で開けるように（WCAG 2.1.1 キーボード操作）
+// 担当営業の選び（[data-assignee-picker]）を押したときは案件を開かない
 document.addEventListener("click", (e) => {
+  if (e.target.closest('[data-assignee-picker]')) return;
   const tr = e.target.closest('tr[data-href]');
   if (tr) location.href = tr.dataset.href;
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" || e.key === " ") {
+    if (e.target.closest('[data-assignee-picker]')) return;
     const tr = e.target.closest('tr[data-href]');
     if (tr && document.activeElement === tr) { e.preventDefault(); location.href = tr.dataset.href; }
   }
 });
+
+// 一覧から担当営業を選んだとき。確認は出さずすぐ保存し、そのセルだけ描き直す（失敗したら知らせて元のまま）
+async function saveAssigneeFromList(btn, id) {
+  const caseId = btn.dataset.caseId;
+  const c = allCases.find((x) => x._id === caseId);
+  if (!c) return;
+  const td = btn.closest("td");
+  try {
+    const r = await saveAssigneeToCase({ db, caseId, case: c, users: usersList, currentUser: currentAuthUser, value: id });
+    toast(assigneeToastText(r.name));
+  } catch (err) {
+    alert(`担当営業を保存できませんでした。通信を確かめて、もう一度選んでください。（${err.message || err}）`);
+  } finally {
+    // 保存すると一覧がすぐ描き直される（onSnapshot）ので、ボタンは探し直してから焦点を戻す（レビュー重3）
+    if (td && td.isConnected) td.innerHTML = assigneeCellHtml(c);
+    document.querySelector(`#casesBody [data-assignee-picker][data-case-id="${CSS.escape(caseId)}"]`)?.focus();
+  }
+}
 
 // 画面に出す案件（絞り込みの帯・URL の ?work= ?assigned= ?stale=・超過のみ表示を含む）。CSV も同じ範囲を出す（2026-12-13 U1 レビュー）
 function visibleCases(f, now = new Date()) {
@@ -635,6 +668,19 @@ onAuthStateChanged(auth, async (user) => {
   if (!myRole) return;
   applyViewerMode(myRole);
   amAdmin = isAdminRole(myRole);
+  canChangeAssignee = !isViewer(myRole);
+  currentAuthUser = user;
+  // 練習モードでは、自分と架空の担当者を候補にする（練習DBに users は置かない・案件の画面と同じ）
+  if (isPracticeMode()) usersList = practiceUsers(user);
+  attachAssigneePicker(document.getElementById("casesBody"), {
+    getContext: (btn) => {
+      const c = allCases.find((x) => x._id === btn.dataset.caseId);
+      if (!c) return null;
+      return { currentId: c.assignedUserId || "", choices: peopleChoices(usersList, PURPOSE.ASSIGNEE, {
+        myId: myEmail, practice: isPracticeMode(), selectedId: c.assignedUserId || "", fallbackName: c.assignedUserName || "" }) };
+    },
+    onChoose: saveAssigneeFromList,
+  });
 
   document.getElementById("userEmail").textContent = user.displayName || user.email;
   // 全角で入れたメール・電話は、欄を離れたときに半角へ直して見せる（保存時にも直す）
@@ -758,7 +804,9 @@ onAuthStateChanged(auth, async (user) => {
   // 担当の表示名（users は登録職員なら読める。練習モードの DB には無いので、その間は案件の写しの名前を使う）
   // 一覧の表示を待たせないよう、待たずに読んで届いたら描き直す
   getDocs(collection(db, "users")).then((s) => {
-    userNames = userNameMap(s.docs.map((d) => ({ _id: d.id, ...d.data() })));
+    const list = s.docs.map((d) => ({ _id: d.id, ...d.data() }));
+    userNames = userNameMap(list);
+    if (!isPracticeMode()) usersList = list;
     if (allCases.length) { fillAssigneeSelect(document.getElementById("assigneeFilter"), allCases, myEmail, userNames); renderCases(); }
   }).catch(() => { userNames = new Map(); });
 

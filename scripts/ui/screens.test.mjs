@@ -183,6 +183,29 @@ async function runRole(browser, roleKey) {
     await check(role, "案件一覧", "練習モードの帯は出ない（本番のデータ）", async () => {
       assert(await page.locator("#practiceBanner").count() === 0, "帯が出ている");
     });
+    // 担当営業を一覧から打って絞り込んで選ぶ（2026-12-20）。閲覧のみは名前だけ・ほかはボタン。開いても案件の画面へ移らない
+    if (role === "viewer") {
+      await check(role, "案件一覧", "担当営業の列に選ぶボタンが出ない（名前だけ）", async () => {
+        assert(await page.locator("#casesBody [data-assignee-picker]").count() === 0, "ボタンが出ている");
+      });
+    } else {
+      await check(role, "案件一覧", "担当営業のボタンで窓が開き、ローマ字で絞れる。案件の画面へは移らない", async () => {
+        const before = page.url();
+        await page.locator("#casesBody [data-assignee-picker]").first().click();
+        await page.waitForSelector(".assignee-picker-input", { timeout: WAIT });
+        assert(page.url() === before, `移った: ${page.url()}`);
+        await page.locator(".assignee-picker-input").fill("uitest-staff");
+        await page.waitForFunction((n) => {
+          const t = [...document.querySelectorAll(".assignee-picker-opt")].map((x) => x.textContent);
+          return t.length === 1 && t[0].includes(n);
+        }, USERS.staff.name, { timeout: WAIT });
+        await page.locator(".assignee-picker-input").fill("該当しない名前xyz");
+        await waitText(page, ".assignee-picker-pop", ["該当する人がいません"]);
+        await page.keyboard.press("Escape");
+        assert(await page.locator(".assignee-picker-pop").count() === 0, "窓が閉じない");
+        assert(page.url() === before, `移った: ${page.url()}`);
+      });
+    }
   }
   // 新規案件の入力欄（モーダル）。閲覧のみなら全部止まる・スタッフ・管理者は使える（2026-12-12 2-1c）
   const NEW_CASE_TEXT = "#corpName, #officeName, #contactName, #contactPhone, #contactEmail, #newCaseMemo, #newCity";
@@ -392,9 +415,11 @@ async function runRole(browser, roleKey) {
     });
     // 練習モードでは、練習用の名簿（自分と架空の人）から担当営業を選べる＝練習生が自分を担当にして練習できる（2026-12-13 2-4a）
     await check(role, "案件詳細", "練習モード: 担当営業の候補の先頭が自分（練習生でも自分を選べる）", async () => {
-      await page.waitForFunction(() => (document.getElementById("assigneeSelect")?.options.length || 0) > 2, null, { timeout: WAIT });
-      const v = await page.locator("#assigneeSelect option").nth(1).getAttribute("value");
-      assert(v === user.email, `2行目（未割当の次）: ${v}`);
+      await page.locator("#assigneeSelect").click();
+      await page.waitForFunction(() => document.querySelectorAll(".assignee-picker-opt").length > 2, null, { timeout: WAIT });
+      const v = await page.locator(".assignee-picker-opt").nth(1).textContent();
+      await page.keyboard.press("Escape");
+      assert(v.includes(user.name), `2行目（未割当の次）: ${v}`);
     });
     // 練習用の名簿にはロールもトレーナー名簿も無い。練習モードの印が無いと、トレーナーの候補が空になる（2-4a レビュー低4）
     await check(role, "案件詳細", "練習モード: トレーナーの候補は練習用の名簿の全員（自分が先頭）", async () => {
@@ -553,10 +578,21 @@ async function runRole(browser, roleKey) {
       });
     }
     // ===== 人を選ぶ候補（2026-12-13 2-4a・ズレ一覧 P1・P2・P7／決定32）: 決まりは people-pick.js =====
-    const optTexts = (sel) => page.locator(`${sel} option`).allTextContents();
+    // 担当営業は <select> でなく、打って絞り込むボタン（assignee-picker.js）。開いて候補を読み、Escape で閉じる
+    const optTexts = async (sel) => {
+      if (sel === "#assigneeSelect") {
+        await page.locator(sel).click();
+        await page.waitForFunction(() => document.querySelectorAll(".assignee-picker-opt").length > 0, null, { timeout: WAIT });
+        const t = (await page.locator(".assignee-picker-opt").allTextContents()).map((x) => x.replace(/（いま）$/, ""));
+        await page.keyboard.press("Escape");
+        return t;
+      }
+      return page.locator(`${sel} option`).allTextContents();
+    };
     const NOT_PICKABLE = [USERS.trainee.name, USERS.viewer.name, STOPPED_USERS.inactive.name, STOPPED_USERS.noactive.name];
-    await check(role, "案件詳細", "担当営業の候補: 有効なスタッフ・管理者だけ（練習生・閲覧のみ・停止中は出ない）。自分がいれば先頭", async () => {
-      await page.waitForFunction(() => (document.getElementById("assigneeSelect")?.options.length || 0) > 2, null, { timeout: WAIT });
+    // 閲覧のみは担当営業のボタンが止まっていて開けない（候補は読めない）。止まっていることだけ確かめる（2026-12-20）
+    if (role === "viewer") await check(role, "案件詳細", "担当営業のボタンが止まっている（開けない）", () => waitDisabled(page.locator("#assigneeSelect")));
+    if (role !== "viewer") await check(role, "案件詳細", "担当営業の候補: 有効なスタッフ・管理者だけ（練習生・閲覧のみ・停止中は出ない）。自分がいれば先頭", async () => {
       const t = await optTexts("#assigneeSelect");
       assert(t[0] === "未割当", `1行目: ${t[0]}`);
       const names = t.slice(1);

@@ -178,8 +178,8 @@ await t("選択欄: 一度作った欄で、わざと空にした選択は、作
 await t("案件詳細: 担当営業の選択肢をこの部品（ASSIGNEE）で作る。自分の先頭・練習モードを渡す", () => {
   const src = read("admin/js/case-detail.js");
   assert.match(src, /from "\/js\/people-pick\.js"/, "people-pick.js を読み込んでいない");
-  const b = bodyOf(src, "function renderAssigneeSelect(");
-  assert.match(b, /peopleOptionsHtml\(\s*usersList\s*,\s*PURPOSE\.ASSIGNEE/, "ASSIGNEE で作っていない");
+  const b = bodyOf(src, "function assigneeChoices(");
+  assert.match(b, /peopleChoices\(\s*usersList\s*,\s*PURPOSE\.ASSIGNEE/, "ASSIGNEE で作っていない");
   assert.match(b, /myId\s*:/); assert.match(b, /practice\s*:\s*isPracticeMode\(\)/);
   assert.ok(!/localeCompare/.test(b), "画面の中で別に並べ替えている");
 });
