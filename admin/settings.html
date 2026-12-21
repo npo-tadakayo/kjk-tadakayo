@@ -21,12 +21,50 @@
     </aside>
     <main class="main-content">
       <div class="page-header"><h1 class="page-title">設定</h1></div>
-      <p class="page-intro">通知・メール・請求書の発行元など、システム全体の設定です。保存すると次回から反映されます。</p>
+      <p class="page-intro">通知・メール・請求書の発行元など、システム全体の設定です。画面を「受付・振り分け」「通知」などのタブに分けています。どのタブで変えても、画面の下の「保存」で全部まとめて保存します。</p>
 
       <div class="card" style="max-width:720px">
         <div class="card-header"><span style="font-weight:600;font-size:14px">通知・送信の設定</span></div>
         <div class="card-body" id="loadingEl"><i class="ti ti-loader-2 ti-spin" aria-hidden="true"></i> 読み込み中...</div>
         <div class="card-body" id="form" style="display:none">
+          <div class="tabs settings-tabs" role="tablist" id="settingsTabs" aria-label="設定の分類">
+            <button class="tab settings-tab active" type="button" role="tab" id="tabbtn-uketsuke" data-tab="uketsuke" aria-selected="true" aria-controls="tabpanel-uketsuke" tabindex="0"><span class="tab-label">受付・振り分け</span><span class="tab-dirty" aria-hidden="true" hidden></span></button>
+            <button class="tab settings-tab" type="button" role="tab" id="tabbtn-tsuchi" data-tab="tsuchi" aria-selected="false" aria-controls="tabpanel-tsuchi" tabindex="-1"><span class="tab-label">通知（Chat）</span><span class="tab-dirty" aria-hidden="true" hidden></span></button>
+            <button class="tab settings-tab" type="button" role="tab" id="tabbtn-mitsumori" data-tab="mitsumori" aria-selected="false" aria-controls="tabpanel-mitsumori" tabindex="-1"><span class="tab-label">見積・書類</span><span class="tab-dirty" aria-hidden="true" hidden></span></button>
+            <button class="tab settings-tab" type="button" role="tab" id="tabbtn-hacchu" data-tab="hacchu" aria-selected="false" aria-controls="tabpanel-hacchu" tabindex="-1"><span class="tab-label">発注・仕入</span><span class="tab-dirty" aria-hidden="true" hidden></span></button>
+            <button class="tab settings-tab" type="button" role="tab" id="tabbtn-seikyu" data-tab="seikyu" aria-selected="false" aria-controls="tabpanel-seikyu" tabindex="-1"><span class="tab-label">請求・経理</span><span class="tab-dirty" aria-hidden="true" hidden></span></button>
+            <button class="tab settings-tab" type="button" role="tab" id="tabbtn-sonota" data-tab="sonota" aria-selected="false" aria-controls="tabpanel-sonota" tabindex="-1"><span class="tab-label">その他</span><span class="tab-dirty" aria-hidden="true" hidden></span></button>
+          </div>
+          <div class="settings-panel" role="tabpanel" id="tabpanel-uketsuke" data-tab="uketsuke" aria-labelledby="tabbtn-uketsuke" tabindex="0">
+          <div id="triageSection" style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
+            <div style="font-weight:600;font-size:13px;margin-bottom:4px">振り分け担当（都道府県ごと）</div>
+            <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">新しい問い合わせが来たとき、<strong>最初に担当の営業を決める人</strong>を県ごとに選びます（何人でも選べます）。受付の通知に「振り分け担当」として名前が出て、ホームの「振り分け待ち」には、自分が受け持つ県の分だけが出ます（管理者は全部）。<strong>47県と「県が分からない問い合わせ」のすべてに、必ず1人以上入れます。</strong>空の行があると保存できません。</p>
+            <div id="triageBulk" style="margin:0 0 10px"><button class="btn btn-secondary" id="triageBulkBtn" type="button" style="font-size:12px;padding:4px 12px">全部の県に同じ人を入れる</button></div>
+            <div id="triageList"></div>
+          </div>
+          <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
+            <div style="font-weight:600;font-size:13px;margin-bottom:4px">紹介元の種類（案件の「紹介元」の選択肢）</div>
+            <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 8px">案件が<strong>どこからの紹介で来たか</strong>を記録するための選択肢です。案件一覧・カンバンの「流入元」（LP問い合わせ／見積もり作成／手動登録）とは別物なのでご注意ください。上にあるものほど選択肢の先頭に出ます。</p>
+            <p style="font-size:12px;color:#6f5420;background:#FCF3E6;border:1px solid #e6cfa0;border-radius:8px;padding:8px 10px;margin:0 0 10px">
+              <i class="ti ti-alert-triangle" aria-hidden="true"></i>
+              <strong>IDは一度決めたら変更できません。</strong>登録済みの案件はIDで紐づいているため、呼び名を変えたいときは「表示名」だけを直してください。<br>
+              使わなくなった紹介元は<strong>削除できません</strong>。「有効」のチェックを外すと、新しい案件の選択肢から外れます（過去の案件の表示はそのまま残ります）。
+            </p>
+            <div id="referralList"></div>
+            <button class="btn btn-secondary" id="addReferralBtn" type="button" style="font-size:12px;padding:6px 12px"><i class="ti ti-plus" aria-hidden="true"></i>紹介元を追加</button>
+          </div>
+          <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
+            <div style="font-weight:600;font-size:13px;margin-bottom:4px">返事待ちをホームに出すまでの日数</div>
+            <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">見積書のメールなどを送ってから、お返事がないまま何日たったらホームの「返事待ち」に出すかです（土日も数えます・1〜30日・未入力なら3日）。「やりとり」の画面には、日数に関係なく返事待ちをすべて出します。</p>
+            <div class="form-group" style="max-width:200px"><label class="form-label" for="replyWaitDays">日数</label><input class="form-control" id="replyWaitDays" type="number" min="1" max="30" step="1" inputmode="numeric" placeholder="3"></div>
+          </div>
+          <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
+            <div style="font-weight:600;font-size:13px;margin-bottom:4px">助成金の申請期限</div>
+            <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">ダッシュボード・案件一覧・カンバンの期限バナーに使われます。年度が変わったらここで更新してください（未入力なら 2027年3月12日）。</p>
+            <div class="form-group" style="max-width:260px"><label class="form-label" for="subsidyDeadline">申請期限</label><input class="form-control" id="subsidyDeadline" type="date"></div>
+          </div>
+          </div>
+          <div class="settings-panel" role="tabpanel" id="tabpanel-tsuchi" data-tab="tsuchi" aria-labelledby="tabbtn-tsuchi" tabindex="0" hidden>
           <div style="margin-bottom:16px">
             <div style="font-weight:600;font-size:13px;margin-bottom:4px">Google Chat の投稿先</div>
             <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 8px">用途ごとに7つの投稿先を持てます。「有効」を外すと、その投稿先への投稿を止めます（URLは残ります）。変更は保存後、最大60秒で反映されます。</p>
@@ -59,12 +97,37 @@
             <p style="font-size:12px;color:var(--color-ink-muted);margin-top:4px">案件詳細からのメール送信の差出人（DWD登録済みの正規アカウントのみ）。</p>
           </div>
           <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
+            <!-- 日次まとめのプレビュー（previewDailyFollowup。Chat には投稿しない。設計 §3 N2・N3） -->
+            <div style="font-weight:600;font-size:13px;margin-bottom:4px">毎朝の日次まとめ（Chat）</div>
+            <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px;line-height:1.8">
+              毎朝 Chat に投稿される「全体のまとめ」と「担当ごとのまとめ」を、いまの案件データで作って画面に出します。
+              <strong>Chat には投稿しません。</strong>文面や件数の確認に使ってください。
+            </p>
+            <button class="btn btn-secondary" id="dailyPreviewBtn" type="button"><i class="ti ti-eye" aria-hidden="true"></i> 日次まとめのプレビュー（投稿しない）</button>
+            <div id="dailyPreviewOut" style="margin-top:12px" aria-live="polite"></div>
+          </div>
+          </div>
+          <div class="settings-panel" role="tabpanel" id="tabpanel-mitsumori" data-tab="mitsumori" aria-labelledby="tabbtn-mitsumori" tabindex="0" hidden>
+          <!-- 書類に出す担当・連絡先（2026-12-13 CRM改良 2-6c・M8。以前はコードに人名を直接書いていた。空なら書類を作らずに止める） -->
+          <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
+            <div style="font-weight:600;font-size:13px;margin-bottom:4px">書類に出す担当・連絡先</div>
+            <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">見積書と、認定パートナー向けの説明資料（募集のご案内）に出します。空のままだと、その書類を作れません。</p>
+            <div class="form-group"><label class="form-label" for="quoteDefaultStaff">見積書の担当（担当営業が決まっていない案件のとき）</label><input class="form-control" id="quoteDefaultStaff" type="text" placeholder="例）山田 太郎"></div>
+            <div class="form-row">
+              <div class="form-group"><label class="form-label" for="partnerContactName">説明資料の担当</label><input class="form-control" id="partnerContactName" type="text" placeholder="例）山田 太郎"></div>
+              <div class="form-group"><label class="form-label" for="partnerContactEmail">説明資料のメール</label><input class="form-control" id="partnerContactEmail" type="email" placeholder="例）kjk-staff@tadakayo.jp"></div>
+              <div class="form-group"><label class="form-label" for="partnerContactPhone">説明資料の電話（任意）</label><input class="form-control" id="partnerContactPhone" type="tel" placeholder="例）050-8894-9502"></div>
+            </div>
+          </div>
+          <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
             <div style="font-weight:600;font-size:13px;margin-bottom:4px">差出人リスト（レターパック宛名・送り状のご依頼主）</div>
             <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">複数登録できます。レターパック宛名の印刷時に、ここから差出人を選べます。</p>
             <div id="sendersList"></div>
             <button class="btn btn-secondary" id="addSenderBtn" type="button" style="font-size:12px;padding:6px 12px"><i class="ti ti-plus" aria-hidden="true"></i>差出人を追加</button>
           </div>
 
+          </div>
+          <div class="settings-panel" role="tabpanel" id="tabpanel-hacchu" data-tab="hacchu" aria-labelledby="tabbtn-hacchu" tabindex="0" hidden>
           <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
             <div style="font-weight:600;font-size:13px;margin-bottom:4px">発注書（AB Circle向け）の発行元・発注者</div>
             <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">発注書PDFの右側に表示される情報と、発注者氏名・擬似印鑑（デジタル印）に使われます。</p>
@@ -87,17 +150,6 @@
               </div>
             </div>
           </div>
-          <!-- 書類に出す担当・連絡先（2026-12-13 CRM改良 2-6c・M8。以前はコードに人名を直接書いていた。空なら書類を作らずに止める） -->
-          <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
-            <div style="font-weight:600;font-size:13px;margin-bottom:4px">書類に出す担当・連絡先</div>
-            <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">見積書と、認定パートナー向けの説明資料（募集のご案内）に出します。空のままだと、その書類を作れません。</p>
-            <div class="form-group"><label class="form-label" for="quoteDefaultStaff">見積書の担当（担当営業が決まっていない案件のとき）</label><input class="form-control" id="quoteDefaultStaff" type="text" placeholder="例）山田 太郎"></div>
-            <div class="form-row">
-              <div class="form-group"><label class="form-label" for="partnerContactName">説明資料の担当</label><input class="form-control" id="partnerContactName" type="text" placeholder="例）山田 太郎"></div>
-              <div class="form-group"><label class="form-label" for="partnerContactEmail">説明資料のメール</label><input class="form-control" id="partnerContactEmail" type="email" placeholder="例）kjk-staff@tadakayo.jp"></div>
-              <div class="form-group"><label class="form-label" for="partnerContactPhone">説明資料の電話（任意）</label><input class="form-control" id="partnerContactPhone" type="tel" placeholder="例）050-8894-9502"></div>
-            </div>
-          </div>
           <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
             <div style="font-weight:600;font-size:13px;margin-bottom:4px">仕入先（AB Circle）— 発注書の送付先</div>
             <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">発注書PDFの宛名と、発注「確定して送付」時のメール送付先になります。CCは複数可（カンマ区切り）。</p>
@@ -118,33 +170,8 @@
             <div class="form-group"><label class="form-label" for="poMailSubject">件名</label><input class="form-control" id="poMailSubject" type="text" placeholder="【発注書送付】NPO法人タダカヨ（{{発注番号}}）"></div>
             <div class="form-group"><label class="form-label" for="poMailBody">本文</label><textarea class="form-control" id="poMailBody" rows="10" style="font-family:inherit;resize:vertical;line-height:1.7"></textarea></div>
           </div>
-          <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
-            <div style="font-weight:600;font-size:13px;margin-bottom:4px">助成金の申請期限</div>
-            <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">ダッシュボード・案件一覧・カンバンの期限バナーに使われます。年度が変わったらここで更新してください（未入力なら 2027年3月12日）。</p>
-            <div class="form-group" style="max-width:260px"><label class="form-label" for="subsidyDeadline">申請期限</label><input class="form-control" id="subsidyDeadline" type="date"></div>
           </div>
-          <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
-            <div style="font-weight:600;font-size:13px;margin-bottom:4px">返事待ちをホームに出すまでの日数</div>
-            <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">見積書のメールなどを送ってから、お返事がないまま何日たったらホームの「返事待ち」に出すかです（土日も数えます・1〜30日・未入力なら3日）。「やりとり」の画面には、日数に関係なく返事待ちをすべて出します。</p>
-            <div class="form-group" style="max-width:200px"><label class="form-label" for="replyWaitDays">日数</label><input class="form-control" id="replyWaitDays" type="number" min="1" max="30" step="1" inputmode="numeric" placeholder="3"></div>
-          </div>
-          <div id="triageSection" style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
-            <div style="font-weight:600;font-size:13px;margin-bottom:4px">振り分け担当（都道府県ごと）</div>
-            <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">新しい問い合わせが来たとき、<strong>最初に担当の営業を決める人</strong>を県ごとに選びます（何人でも選べます）。受付の通知に「振り分け担当」として名前が出て、ホームの「振り分け待ち」には、自分が受け持つ県の分だけが出ます（管理者は全部）。<strong>47県と「県が分からない問い合わせ」のすべてに、必ず1人以上入れます。</strong>空の行があると保存できません。</p>
-            <div id="triageBulk" style="margin:0 0 10px"><button class="btn btn-secondary" id="triageBulkBtn" type="button" style="font-size:12px;padding:4px 12px">全部の県に同じ人を入れる</button></div>
-            <div id="triageList"></div>
-          </div>
-          <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
-            <div style="font-weight:600;font-size:13px;margin-bottom:4px">紹介元の種類（案件の「紹介元」の選択肢）</div>
-            <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 8px">案件が<strong>どこからの紹介で来たか</strong>を記録するための選択肢です。案件一覧・カンバンの「流入元」（LP問い合わせ／見積もり作成／手動登録）とは別物なのでご注意ください。上にあるものほど選択肢の先頭に出ます。</p>
-            <p style="font-size:12px;color:#6f5420;background:#FCF3E6;border:1px solid #e6cfa0;border-radius:8px;padding:8px 10px;margin:0 0 10px">
-              <i class="ti ti-alert-triangle" aria-hidden="true"></i>
-              <strong>IDは一度決めたら変更できません。</strong>登録済みの案件はIDで紐づいているため、呼び名を変えたいときは「表示名」だけを直してください。<br>
-              使わなくなった紹介元は<strong>削除できません</strong>。「有効」のチェックを外すと、新しい案件の選択肢から外れます（過去の案件の表示はそのまま残ります）。
-            </p>
-            <div id="referralList"></div>
-            <button class="btn btn-secondary" id="addReferralBtn" type="button" style="font-size:12px;padding:6px 12px"><i class="ti ti-plus" aria-hidden="true"></i>紹介元を追加</button>
-          </div>
+          <div class="settings-panel" role="tabpanel" id="tabpanel-seikyu" data-tab="seikyu" aria-labelledby="tabbtn-seikyu" tabindex="0" hidden>
           <div style="border-top:1px solid var(--color-line);margin:16px 0 12px;padding-top:12px">
             <div style="font-weight:600;font-size:13px;margin-bottom:4px">適格請求書（インボイス制度）</div>
             <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px">タダカヨ発行の請求書に記載する適格請求書発行事業者の登録番号です。</p>
@@ -190,43 +217,31 @@
               <p style="font-size:11px;color:var(--color-ink-muted);margin:4px 0 0">差し込み: <code>{{経理担当}}</code> <code>{{請求書番号}}</code> <code>{{請求先}}</code> <code>{{納品先}}</code> <code>{{請求金額}}</code> <code>{{支払期限}}</code> <code>{{出荷番号}}</code> <code>{{出荷日}}</code>（送信前にダイアログで修正できます）</p>
             </div>
           </div>
-          <div id="saveStatus" style="font-size:13px;margin-bottom:8px"></div>
-          <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap">
-            <span style="font-size:12px;color:var(--color-ink-muted);align-self:center">テスト送信は、各投稿先の行のボタンから（保存済みのURLへ送ります）</span>
-            <button class="btn btn-primary" id="saveBtn" type="button"><i class="ti ti-device-floppy" aria-hidden="true"></i> 保存</button>
+          </div>
+          <div class="settings-panel" role="tabpanel" id="tabpanel-sonota" data-tab="sonota" aria-labelledby="tabbtn-sonota" tabindex="0" hidden>
+          <div>
+            <!-- 練習モードの初期化（2026-10-20 テストモード） -->
+            <div style="font-weight:600;font-size:13px;margin-bottom:8px">練習モード（学習用）の初期化</div>
+            <p style="font-size:13px;margin:0 0 8px">練習用のデータを、すべて初期の架空データ（事業所・案件12件ずつなど）に戻します。毎晩3時にも自動で戻ります。研修を始める前などに使ってください。</p>
+            <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 12px">練習中の全員のデータが消えます（本番のデータには触れません）。商品・料金・設定は本番から写し直します（Chat の投稿先・メールの宛先・印影は写しません）。</p>
+            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+              <button class="btn btn-secondary" id="practiceResetBtn" type="button"><i class="ti ti-refresh" aria-hidden="true"></i> 練習用のデータを今すぐ初期化</button>
+              <span id="practiceResetOut" style="font-size:13px"></span>
+            </div>
+          </div>
           </div>
         </div>
       </div>
 
-      <!-- 日次まとめのプレビュー（previewDailyFollowup。Chat には投稿しない。設計 §3 N2・N3） -->
-      <div class="card" style="max-width:720px;margin-top:var(--space-4,16px)">
-        <div class="card-header"><span style="font-weight:600;font-size:14px">毎朝の日次まとめ（Chat）</span></div>
-        <div class="card-body">
-          <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 10px;line-height:1.8">
-            毎朝 Chat に投稿される「全体のまとめ」と「担当ごとのまとめ」を、いまの案件データで作って画面に出します。
-            <strong>Chat には投稿しません。</strong>文面や件数の確認に使ってください。
-          </p>
-          <button class="btn btn-secondary" id="dailyPreviewBtn" type="button"><i class="ti ti-eye" aria-hidden="true"></i> 日次まとめのプレビュー（投稿しない）</button>
-          <div id="dailyPreviewOut" style="margin-top:12px" aria-live="polite"></div>
-        </div>
-      </div>
-
-      <!-- 練習モードの初期化（2026-10-20 テストモード） -->
-      <div class="card" style="max-width:720px;margin-top:20px">
-        <div class="card-header"><span style="font-weight:600;font-size:14px">練習モード（学習用）の初期化</span></div>
-        <div class="card-body">
-          <p style="font-size:13px;margin:0 0 8px">練習用のデータを、すべて初期の架空データ（事業所・案件12件ずつなど）に戻します。毎晩3時にも自動で戻ります。研修を始める前などに使ってください。</p>
-          <p style="font-size:12px;color:var(--color-ink-muted);margin:0 0 12px">練習中の全員のデータが消えます（本番のデータには触れません）。商品・料金・設定は本番から写し直します（Chat の投稿先・メールの宛先・印影は写しません）。</p>
-          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-            <button class="btn btn-secondary" id="practiceResetBtn" type="button"><i class="ti ti-refresh" aria-hidden="true"></i> 練習用のデータを今すぐ初期化</button>
-            <span id="practiceResetOut" style="font-size:13px"></span>
-          </div>
-        </div>
+      <!-- 保存の帯（2026-12-21）。どのタブでも画面の下に常に出す。保存していない変更があると色が変わりタブ名が出る -->
+      <div class="settings-savebar" id="saveBar" style="display:none">
+        <div id="saveStatus" class="settings-savebar-status" role="status" aria-live="polite"></div>
+        <button class="btn btn-primary" id="saveBtn" type="button"><i class="ti ti-device-floppy" aria-hidden="true"></i> 保存</button>
       </div>
     </main>
   </div>
   <div id="toast" role="status" aria-live="polite" aria-atomic="true"
-    style="position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#2C2416;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;display:none;z-index:100"></div>
+    style="position:fixed;bottom:84px;left:50%;transform:translateX(-50%);background:#2C2416;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;display:none;z-index:100"></div>
   <script src="/js/sidebar.js"></script>
   <script src="/js/mobilenav.js"></script>
   <script src="/js/firebase-config.js"></script>

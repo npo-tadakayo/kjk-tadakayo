@@ -347,7 +347,8 @@ function openTriagePicker(row){
     const picked = Array.from(pk.querySelectorAll(".triage-pick:checked")).map(x=>x.value);
     if (picked.length) triageDraft[pref] = picked; else delete triageDraft[pref]; // 1人も選ばなければ未設定（保存できない）
     renderTriage();
-    toast(`${triageKeyLabel(pref)}の振り分け担当を変えました。「保存」で確定します`);
+    markDirty("uketsuke");
+    toast(`${triageKeyLabel(pref)}の振り分け担当を変えました。画面の下の「保存」で確定します`);
   });
   pk.querySelector(".triage-cancel").addEventListener("click", ()=>{ pk.remove(); row.querySelector(".triage-edit").setAttribute("aria-expanded","false"); });
 }
@@ -370,7 +371,8 @@ function openTriageBulk(){
     triageDraft = fillEmptyTriage(triageDraft, PREFECTURES, picked);
     pk.remove();
     renderTriage();
-    toast(`空いている ${before} 行に入れました。「保存」で確定します`);
+    markDirty("uketsuke");
+    toast(`空いている ${before} 行に入れました。画面の下の「保存」で確定します`);
   });
   pk.querySelector(".triage-cancel").addEventListener("click", ()=>pk.remove());
 }
@@ -384,11 +386,110 @@ async function loadTriage(s, myEmail){
   $("triageBulkBtn")?.addEventListener("click", openTriageBulk);
 }
 
+
+// ===== タブと「保存していない変更」の追跡（2026-12-21）=====
+// 保存は全タブまとめて1回。どのタブの欄を変えたかを覚えておき、タブに印・下の帯に文言を出す。
+// 振り分けの人を選ぶ欄（.triage-picker）の中の操作は、下書きの途中なので変更にしない（「決める」「空いている行に入れる」を押したときだけ）。
+const TABS = [
+  { id:"uketsuke",  label:"受付・振り分け" },
+  { id:"tsuchi",    label:"通知（Chat）" },
+  { id:"mitsumori", label:"見積・書類" },
+  { id:"hacchu",    label:"発注・仕入" },
+  { id:"seikyu",    label:"請求・経理" },
+  { id:"sonota",    label:"その他" },
+];
+const dirtyTabs = new Set();
+function tabOf(el){ const p = el && el.closest ? el.closest(".settings-panel") : null; return p ? p.dataset.tab : ""; }
+function showTab(id, opts = {}){
+  if (!TABS.some(t=>t.id===id)) id = TABS[0].id;
+  document.querySelectorAll(".settings-tab").forEach(b=>{
+    const on = b.dataset.tab === id;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+    b.tabIndex = on ? 0 : -1;
+  });
+  document.querySelectorAll(".settings-panel").forEach(p=>{ p.hidden = p.dataset.tab !== id; });
+  if (opts.updateHash !== false) history.replaceState(null, "", "#tab-" + id);
+  if (opts.focus) $("tabbtn-" + id)?.focus();
+}
+function tabFromHash(){
+  const h = (location.hash || "").replace(/^#/, "");
+  if (h.startsWith("tab-")) return TABS.some(t=>t.id===h.slice(4)) ? h.slice(4) : "";
+  if (h === "triageSection") return "uketsuke"; // 以前の通知のリンク
+  return "";
+}
+function applyHash(){
+  const id = tabFromHash();
+  if (!id) return;
+  showTab(id, { updateHash:false });
+  if ((location.hash || "") === "#triageSection") $("triageSection")?.scrollIntoView({ block:"start" });
+}
+function updateSaveBar(){
+  const bar = $("saveBar"), st = $("saveStatus");
+  document.querySelectorAll(".settings-tab").forEach(b=>{ const d = dirtyTabs.has(b.dataset.tab); b.querySelector(".tab-dirty").hidden = !d; b.setAttribute("aria-label", b.querySelector(".tab-label").textContent + (d ? "（保存していない変更があります）" : "")); });
+  if (dirtyTabs.size){
+    const names = TABS.filter(t=>dirtyTabs.has(t.id)).map(t=>t.label).join("、");
+    bar.classList.add("is-dirty");
+    st.style.color = ""; st.textContent = `保存していない変更があります（${names}）`;
+  } else {
+    bar.classList.remove("is-dirty");
+  }
+}
+function markDirty(el){
+  const t = typeof el === "string" ? el : tabOf(el);
+  if (!t) return;
+  dirtyTabs.add(t);
+  updateSaveBar();
+}
+function clearDirty(){ dirtyTabs.clear(); updateSaveBar(); }
+function setupTabs(){
+  const list = $("settingsTabs");
+  list.addEventListener("click", (e)=>{ const b = e.target.closest(".settings-tab"); if (b) showTab(b.dataset.tab); });
+  list.addEventListener("keydown", (e)=>{
+    const ids = TABS.map(t=>t.id);
+    const cur = document.activeElement?.dataset?.tab; const i = ids.indexOf(cur);
+    if (i < 0) return;
+    let n = -1;
+    if (e.key === "ArrowRight") n = (i + 1) % ids.length;
+    else if (e.key === "ArrowLeft") n = (i - 1 + ids.length) % ids.length;
+    else if (e.key === "Home") n = 0;
+    else if (e.key === "End") n = ids.length - 1;
+    if (n < 0) return;
+    e.preventDefault(); showTab(ids[n], { focus:true });
+  });
+  // 欄の変更（入力・選択・チェック）。人を選ぶ欄は対象外
+  const form = $("form");
+  const onEdit = (e)=>{ if (e.target.closest && e.target.closest(".triage-picker")) return; markDirty(e.target); };
+  form.addEventListener("input", onEdit);
+  form.addEventListener("change", onEdit);
+  // 行の追加・削除・並べ替え（差出人・紹介元）は input/change が出ないので、ボタンの押下で印を付ける
+  form.addEventListener("click", (e)=>{
+    // 削除ボタンは押した瞬間に行ごと消える（パネルをたどれない）ので、どのタブの操作かは欄の種類で決める
+    const t = e.target.closest && e.target.closest("#addSenderBtn,.s-del,#addReferralBtn,.r-up,.r-down,#poSealClear");
+    if (!t || t.disabled) return;
+    markDirty(t.matches("#addSenderBtn,.s-del") ? "mitsumori" : t.matches("#poSealClear") ? "hacchu" : "uketsuke");
+  });
+  window.addEventListener("hashchange", applyHash);
+  window.addEventListener("beforeunload", (e)=>{ if (dirtyTabs.size){ e.preventDefault(); e.returnValue = ""; return ""; } });
+}
+// 保存できないときの知らせ。その欄があるタブへ切り替えてから、欄を見せる
+function failSave(tab, msg, focusEl){
+  const st = $("saveStatus");
+  showTab(tab);
+  st.style.color = "var(--color-danger)"; st.textContent = `保存できません: ${msg}`; toast(msg);
+  if (focusEl){ focusEl.scrollIntoView({ block:"center", behavior:"smooth" }); try{ focusEl.focus({ preventScroll:true }); }catch(_){} }
+}
+
 onAuthStateChanged(auth, async (user)=>{
   if(!user || !user.email?.endsWith("@tadakayo.jp")){ location.href="/index.html"; return; }
   if(!(await gateRole(db,user,{adminOnly:true}))) return;
   $("userEmail").textContent = user.displayName || user.email;
-  $("logoutBtn").addEventListener("click", ()=>signOut(auth).then(()=>location.href="/index.html"));
+  $("logoutBtn").addEventListener("click", ()=>{
+    // 保存していない変更があるときは、ログアウトの前に確かめる（先にログアウトすると「このページを離れますか」で留まっても保存できない）
+    if (dirtyTabs.size && !confirm("保存していない変更があります。保存せずにログアウトしますか？")) return;
+    dirtyTabs.clear(); // 了承したので、離れるときの確認は出さない
+    signOut(auth).then(()=>location.href="/index.html");
+  });
   $("dailyPreviewBtn").addEventListener("click", runDailyPreview);
   $("practiceResetBtn")?.addEventListener("click", resetPractice);
 
@@ -418,10 +519,10 @@ onAuthStateChanged(auth, async (user)=>{
   updateSealPreview();
   $("poSealFile").addEventListener("change", async (e)=>{
     const f = e.target.files && e.target.files[0]; if(!f) return;
-    try{ poSealImage = await processSealImage(f); updateSealPreview(); toast("印影を読み込みました（黒背景を透過処理）。「保存」で確定します"); }
+    try{ poSealImage = await processSealImage(f); updateSealPreview(); markDirty("hacchu"); toast("印影を読み込みました（黒背景を透過処理）。画面の下の「保存」で確定します"); }
     catch(_){ toast("画像の読み込みに失敗しました"); }
   });
-  $("poSealClear").addEventListener("click", ()=>{ poSealImage=""; $("poSealFile").value=""; updateSealPreview(); });
+  $("poSealClear").addEventListener("click", ()=>{ poSealImage=""; $("poSealFile").value=""; updateSealPreview(); markDirty("hacchu"); });
   // 仕入先（ABサークル）— 確定値を初期表示（未保存でも見える。発注機能側にもフォールバックあり）
   $("supplierName").value = s.supplierName || "AB Circle Japan 株式会社";
   $("supplierContact").value = s.supplierContact || "野田 様";
@@ -455,27 +556,29 @@ onAuthStateChanged(auth, async (user)=>{
   $("invoiceMailBody").value = s.invoiceMailBody || DEFAULT_INVOICE_MAIL_BODY;
   $("loadingEl").style.display = "none";
   $("form").style.display = "block";
+  $("saveBar").style.display = "flex";
+  setupTabs();
+  applyHash();
 
   $("saveBtn").addEventListener("click", async ()=>{
     const st=$("saveStatus");
     const referralSources = collectReferralSources();
     const rErr = validateReferralSources(referralSources);
-    if (rErr){ st.style.color="var(--color-danger)"; st.textContent=`保存できません: ${rErr}`; toast(rErr); return; }
+    if (rErr){ failSave("uketsuke", rErr, document.querySelector("#referralList .referral-row")); return; }
     const wErr = validateWebhooks();
-    if (wErr){ st.style.color="var(--color-danger)"; st.textContent=`保存できません: ${wErr}`; toast(wErr); return; }
+    if (wErr){ failSave("tsuchi", wErr, HOOKS.map(h=>$(h.url)).find(el=>{ const v=el.value.trim(); return v && !v.startsWith(WEBHOOK_PREFIX); })); return; }
     // 説明資料のメール（2026-12-13 CRM改良 2-6c）。空は可（そのときは説明資料を作らずに知らせる）、入れたならアドレスの形
     const pcMail=$("partnerContactEmail").value.trim();
-    if (pcMail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pcMail)){ const m="説明資料のメールの形が正しくありません"; st.style.color="var(--color-danger)"; st.textContent=`保存できません: ${m}`; toast(m); return; }
+    if (pcMail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pcMail)){ failSave("mitsumori", "説明資料のメールの形が正しくありません", $("partnerContactEmail")); return; }
     // 返事待ちの日数（1〜30の整数）。空・範囲外は保存しない
     const rwd = validateReplyWaitDays($("replyWaitDays").value);
-    if (!rwd.ok){ st.style.color="var(--color-danger)"; st.textContent=`保存できません: ${rwd.message}`; toast(rwd.message); return; }
+    if (!rwd.ok){ failSave("uketsuke", rwd.message, $("replyWaitDays")); return; }
     // 振り分け担当: 47県と「県が分からない問い合わせ」のどれかが空なら、保存全体を止める（空の行を赤で示す）
     const tMissing = missingTriageKeys(triageDraft, PREFECTURES);
     if (tMissing.length){
       triageInvalid = true; renderTriage();
       const m = `振り分け担当が空の県があります：${tMissing.map(triageKeyLabel).join("、")}`;
-      st.style.color="var(--color-danger)"; st.textContent=`保存できません: ${m}`; toast(m);
-      $("triageSection")?.scrollIntoView({ block: "start", behavior: "smooth" });
+      failSave("uketsuke", m, $("triageSection"));
       return;
     }
     try{
@@ -527,8 +630,9 @@ onAuthStateChanged(auth, async (user)=>{
       },{merge:true});
       renderReferrals(referralSources); // 追加した行のIDを確定して以後は変更不可にする
       triageDraft = triageDraftFrom({ triageAssignees: triageMapForSave(triageDraft, PREFECTURES) }); renderTriage(); // 保存した値（全県）で描き直す
+      clearDirty();
       st.style.color="var(--color-success)"; st.textContent="保存しました（反映まで最大60秒）";
       toast("設定を保存しました");
-    }catch(e){ st.style.color="var(--color-danger)"; st.textContent=`保存に失敗: ${e.message}`; }
+    }catch(e){ st.style.color="var(--color-danger)"; st.textContent=`保存に失敗: ${e.message}`; toast(`保存に失敗しました: ${e.message}`); }
   });
 });
