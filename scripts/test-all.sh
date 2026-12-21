@@ -7,7 +7,7 @@
 #   bash scripts/test-all.sh --emu-only エミュレータのテストだけ
 #
 # 1段目: scripts/test-*.mjs のうちエミュレータが要らないものを node で1本ずつ。
-# 2段目: エミュレータが要る28本（2026-12-20 test-quote-intake-notify-emu＝見積もりで新しい案件ができたときの通知 を足した）／（2026-12-14 test-triage-emu＝振り分け担当・test-reward-emu＝伴走実績・報酬 を足した）／以前: 25本
+# 2段目: エミュレータが要る29本（2026-12-21 test-triage-edit-emu＝振り分けた人を変える を足した）／（2026-12-20 test-quote-intake-notify-emu＝見積もりで新しい案件ができたときの通知 を足した）／（2026-12-14 test-triage-emu＝振り分け担当・test-reward-emu＝伴走実績・報酬 を足した）／以前: 25本
 #   ・ルール3本（test-rules / test-rules-appconfig / test-rules-catchall）は、リポジトリの外の
 #     作業フォルダ（既定 ${TMPDIR:-/tmp}/kjk-emu-run。EMU_RUN_DIR で変更可）に
 #     @firebase/rules-unit-testing と firebase を入れ（入っていれば入れ直さない）、そこへコピーして動かす。
@@ -41,7 +41,7 @@ if [ "$RUN_NORMAL" = 0 ] && [ "$RUN_EMU" = 0 ]; then
   echo "--no-emu と --emu-only は同時に指定できません" >&2; exit 2
 fi
 
-EMU_TESTS=(test-rules.mjs test-rules-appconfig.mjs test-rules-catchall.mjs test-office-merge-emu.mjs test-warehouse-emu.mjs test-order-consent-emu.mjs test-order-consent-web-emu.mjs test-trainer-emu.mjs test-ship-cancel-emu.mjs test-pm-discount-emu.mjs test-quote-mail-emu.mjs test-quote-mail-ratelimit-emu.mjs test-data-purge-emu.mjs test-own-reader-emu.mjs test-quote-order-link-emu.mjs test-quote-send-preview-emu.mjs test-service-type-plan-emu.mjs test-no-accompany-emu.mjs test-below-standard-emu.mjs test-badge-role-emu.mjs test-lp-inquiry-emu.mjs test-quote-group-join-emu.mjs test-quote-group-create-emu.mjs test-quote-group-send-emu.mjs test-reply-mark-emu.mjs test-triage-emu.mjs test-reward-emu.mjs test-quote-intake-notify-emu.mjs)
+EMU_TESTS=(test-rules.mjs test-rules-appconfig.mjs test-rules-catchall.mjs test-office-merge-emu.mjs test-warehouse-emu.mjs test-order-consent-emu.mjs test-order-consent-web-emu.mjs test-trainer-emu.mjs test-ship-cancel-emu.mjs test-pm-discount-emu.mjs test-quote-mail-emu.mjs test-quote-mail-ratelimit-emu.mjs test-data-purge-emu.mjs test-own-reader-emu.mjs test-quote-order-link-emu.mjs test-quote-send-preview-emu.mjs test-service-type-plan-emu.mjs test-no-accompany-emu.mjs test-below-standard-emu.mjs test-badge-role-emu.mjs test-lp-inquiry-emu.mjs test-quote-group-join-emu.mjs test-quote-group-create-emu.mjs test-quote-group-send-emu.mjs test-reply-mark-emu.mjs test-triage-emu.mjs test-reward-emu.mjs test-quote-intake-notify-emu.mjs test-triage-edit-emu.mjs)
 
 TMP_OUT="$(mktemp -d "${TMPDIR:-/tmp}/kjk-test-all.XXXXXX")"
 LINKED_NM=""          # このスクリプトが張った functions/node_modules の symlink
@@ -205,7 +205,7 @@ if [ "$RUN_EMU" = 1 ]; then
     [ -f firestore-debug.log ] || NEW_DEBUG_LOG="$REPO/firestore-debug.log"
     # test-ship-cancel-emu はキャンセルの読み書きをクライアント SDK（ルールを通す）で行うので、上のルールの作業フォルダ（EMU_RUN_DIR）の部品も使う
     # （2026-11-13 小さな指摘7。それまで一覧に入っておらず、test-all では動いていなかった）
-    for spec in "test-office-merge-emu.mjs demo-office-test" "test-warehouse-emu.mjs demo-warehouse-test" "test-order-consent-emu.mjs demo-order-consent-test" "test-order-consent-web-emu.mjs demo-order-consent-web-test" "test-data-purge-emu.mjs demo-data-purge-test" "test-trainer-emu.mjs demo-trainer-test" "test-ship-cancel-emu.mjs demo-ship-cancel-test" "test-pm-discount-emu.mjs demo-pm-discount-test" "test-own-reader-emu.mjs demo-own-reader-test" "test-service-type-plan-emu.mjs demo-service-type-test" "test-no-accompany-emu.mjs demo-no-accompany-test" "test-below-standard-emu.mjs demo-below-standard-test" "test-badge-role-emu.mjs demo-badge-role-test" "test-lp-inquiry-emu.mjs demo-lp-inquiry-test" "test-quote-group-join-emu.mjs demo-quote-group-join-test" "test-quote-group-create-emu.mjs demo-quote-group-create-test" "test-triage-emu.mjs demo-triage-test" "test-reward-emu.mjs demo-reward-test" "test-quote-intake-notify-emu.mjs demo-quote-intake-test"; do
+    for spec in "test-office-merge-emu.mjs demo-office-test" "test-warehouse-emu.mjs demo-warehouse-test" "test-order-consent-emu.mjs demo-order-consent-test" "test-order-consent-web-emu.mjs demo-order-consent-web-test" "test-data-purge-emu.mjs demo-data-purge-test" "test-trainer-emu.mjs demo-trainer-test" "test-ship-cancel-emu.mjs demo-ship-cancel-test" "test-pm-discount-emu.mjs demo-pm-discount-test" "test-own-reader-emu.mjs demo-own-reader-test" "test-service-type-plan-emu.mjs demo-service-type-test" "test-no-accompany-emu.mjs demo-no-accompany-test" "test-below-standard-emu.mjs demo-below-standard-test" "test-badge-role-emu.mjs demo-badge-role-test" "test-lp-inquiry-emu.mjs demo-lp-inquiry-test" "test-quote-group-join-emu.mjs demo-quote-group-join-test" "test-quote-group-create-emu.mjs demo-quote-group-create-test" "test-triage-emu.mjs demo-triage-test" "test-reward-emu.mjs demo-reward-test" "test-quote-intake-notify-emu.mjs demo-quote-intake-test" "test-triage-edit-emu.mjs demo-triage-edit-test"; do
       t="${spec% *}"; pid="${spec#* }"
       if [ "$nm_ok" = 0 ]; then
         record_fail_msg emu "scripts/$t" "functions/node_modules が無い。\`cd functions && npm ci\` を実行してから（または FUNCTIONS_NODE_MODULES に既存の node_modules のパスを渡す）"

@@ -1,4 +1,7 @@
-import { assigneeLabel, userNameMap } from "/js/assignee-label.js"; // 担当の名前の出し方の正本（2026-12-13 U2a）
+import { assigneeLabel, triagedLabel, userNameMap } from "/js/assignee-label.js"; // 担当の名前の出し方の正本（2026-12-13 U2a）
+import { canChangeTriage, triagedDateText, closedTriageWarning, triageToastText } from "/js/triage-edit.js"; // 振り分けた人（2026-12-21 決定2〜4）
+import { areaOf } from "/js/area.js"; // 振り分けた人を変えられるか（案件の県）を決める
+import { ratesFrom } from "/js/reward-core.js"; // 締めた月の警告に出す振り分けの単価
 import { normalizeEmail } from "/js/normalize.js";
 import { jstJaDate, jstYmd } from "./jst-date.js"; // 日付の組み立ての正本（JST固定・2026-12-13 第3段 3-3）
 import { yen } from "./money-format.js"; // 円の表示の正本（2026-12-12 CRM改良 2-2b・決定22・23）
@@ -202,6 +205,7 @@ function renderVisitExtras(c, force = false) {
 // 事業所の住所（2026-10-26 前田さんの要望：電話・メールと並べて出す）。
 // undefined＝読み込み中（何も出さない）／""＝未登録（事業所の画面で入れてもらう）
 let officeAddress;
+let officeDoc = null; // 事業所の文書（振り分けた人を変えられるかの県を決める・2026-12-21）
 function officeAddressItem() {
   if (officeAddress === undefined) return "";
   if (!officeAddress) {
@@ -215,10 +219,12 @@ async function loadOfficeAddress(c) {
   try {
     const snap = await getDoc(doc(db, "offices", c.officeId));
     officeAddress = snap.exists() ? officeAddressText(snap.data()) : "";
+    officeDoc = snap.exists() ? snap.data() : null;
   } catch (_) {
     officeAddress = undefined; // 読めないときは出さない（権限・通信の失敗で「未登録」と誤って出さない）
   }
   renderCaseMeta(currentCase);
+  renderTriageRow(); // 事業所の県が分かったので、変えられるかを決め直す
 }
 
 // 失注の理由の表示（ステータス横）。失注でなければ隠す。既存の失注案件は「未記入」。
@@ -317,6 +323,98 @@ async function saveAssignee(value) {
     onSaved: () => renderNextStep(), // 段階バー（担当営業が決まった）を描き直す
   });
   showToast(assigneeToastText(r.name));
+}
+
+// ===== 振り分けた人（triagedBy / triagedByName / triagedAt・2026-12-21 決定2〜4） =====
+// 書くのは Functions（最初の担当決めの onCaseAssigned と、変える setCaseTriage）だけ。画面からは直接書けない（firestore.rules）。
+// 変えられる人（管理者・その県の振り分け担当）にはボタン、ほかの人・練習モードは名前だけ。正本の確かめはサーバー。
+// 候補は担当営業と同じ（有効なスタッフ・管理者）。「未割当」は出さない（振り分けた人は外せない）。
+const setCaseTriageFn = httpsCallable(functions, "setCaseTriage");
+function casePrefecture() {
+  if (!currentCase) return "";
+  return (areaOf({ officeId: "o", address: currentCase.address || "" }, { o: officeDoc || {} }) || {}).prefecture || "";
+}
+function triageEditable() {
+  return canCopy && canChangeTriage({
+    isAdmin, myEmail: currentUser?.email || "", settings: appSettings, prefecture: casePrefecture(), practice: isPracticeMode(),
+  });
+}
+function triageChoices() {
+  return peopleChoices(usersList, PURPOSE.ASSIGNEE, {
+    myId: currentUser?.email || "", practice: isPracticeMode(), selectedId: currentCase?.triagedBy || "",
+    fallbackName: currentCase?.triagedByName || "",
+  });
+}
+function renderTriageRow() {
+  if (!currentCase) return;
+  const btn = document.getElementById("triageSelect"), txt = document.getElementById("triageText"), dt = document.getElementById("triageDate");
+  if (!btn || !txt) return;
+  const label = triagedLabel(currentCase, userNameMap(usersList)) || "—";
+  const editable = triageEditable();
+  btn.style.display = editable ? "" : "none";
+  txt.style.display = editable ? "none" : "";
+  setAssigneePickerButton(btn, label, currentCase.triagedBy || "");
+  txt.textContent = label;
+  const d = triagedDateText(currentCase.triagedAt);
+  if (dt) dt.textContent = d ? `${d} に振り分け` : "";
+}
+
+// 締めた月の確かめ（管理者だけに出る）。理由を入れないと「それでも変える」は押せない。resolve(理由) / やめたら resolve(null)
+function openTriageClosedModal({ month, prevName, newName }) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    overlay.className = "modal-overlay open";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-labelledby", "triageClosedTitle");
+    const text = closedTriageWarning({ month, prevName, newName, rate: ratesFrom(appSettings).triage });
+    overlay.innerHTML = `
+      <div class="modal">
+        <div class="modal-header">
+          <h2 id="triageClosedTitle"><i class="ti ti-lock" aria-hidden="true"></i> 締めた月の振り分けを変えます</h2>
+          <button class="btn btn-secondary" data-tc-cancel type="button" data-tip="やめて閉じます。振り分けた人は変えません。" aria-label="閉じる"><i class="ti ti-x" aria-hidden="true"></i></button>
+        </div>
+        <div class="modal-body">
+          <p style="font-size:14px;margin-bottom:12px">${escHtml(text)}</p>
+          <label for="triageClosedReason" style="display:block;font-size:13px;font-weight:700;margin-bottom:4px">理由（必ず入れます。対応記録に残ります）</label>
+          <textarea class="form-control" id="triageClosedReason" rows="3" maxlength="500" aria-required="true" style="width:100%"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" data-tc-cancel type="button" data-tip="やめて閉じます。振り分けた人は変えません。">やめる</button>
+          <button class="btn btn-primary" data-tc-ok type="button" data-tip="理由を対応記録に残して、振り分けた人を変えます。締めた月の数字は変わらず、次の締めで差分として精算されます。" disabled>それでも変える</button>
+        </div>
+      </div>`;
+    const ta = overlay.querySelector("#triageClosedReason");
+    const ok = overlay.querySelector("[data-tc-ok]");
+    const close = (result) => { document.removeEventListener("keydown", onKey); overlay.remove(); resolve(result); };
+    const onKey = (e) => { if (e.key === "Escape") close(null); };
+    ta.addEventListener("input", () => { ok.disabled = !ta.value.trim(); });
+    overlay.querySelectorAll("[data-tc-cancel]").forEach((b) => b.addEventListener("click", () => close(null)));
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) close(null); });
+    ok.addEventListener("click", () => { const r = ta.value.trim(); if (r) close(r); });
+    document.addEventListener("keydown", onKey);
+    document.body.appendChild(overlay);
+    ta.focus();
+  });
+}
+
+// 振り分けた人を変える。締めた月なら（管理者だけ）警告→理由→もう一度送る。対応記録は Functions が書く（タイムラインは購読で出る）
+async function saveTriage(userId) {
+  const names = userNameMap(usersList);
+  const newName = names.get(String(userId).toLowerCase()) || userId;
+  let res;
+  try {
+    res = await setCaseTriageFn({ caseId, userId });
+  } catch (err) {
+    const det = err && err.details;
+    if (!(det && det.locked && isAdmin)) throw err;
+    const reason = await openTriageClosedModal({ month: det.month, prevName: triagedLabel(currentCase, names), newName });
+    if (!reason) return; // やめた
+    res = await setCaseTriageFn({ caseId, userId, confirmClosed: true, reason });
+  }
+  const d = res.data || {};
+  Object.assign(currentCase, { triagedBy: d.triagedBy, triagedByName: d.triagedByName });
+  showToast(triageToastText(d.triagedByName || newName));
 }
 
 // ===== 紹介元（referralSource） =====
@@ -2173,6 +2271,7 @@ onAuthStateChanged(auth, async (user) => {
     canEdit: () => canCopy, // 閲覧のみ（viewer）でない人。ルールでも担当・管理者だけに絞る
   }).catch((e) => console.warn("quote card init:", e.message));
   renderAssigneeSelect();
+  renderTriageRow();
   renderReferralSelect();
   renderServiceTypeSelect();
   renderCaseActions();
@@ -2180,8 +2279,24 @@ onAuthStateChanged(auth, async (user) => {
 
   // 担当営業の変更（ID と 氏名 の両方を保存＋タイムラインに記録）。選んだらすぐ保存（確認は出さない）
   attachAssigneePicker(document, {
-    getContext: (btn) => (btn.id === "assigneeSelect" && currentCase ? { choices: assigneeChoices(), currentId: currentCase.assignedUserId || "" } : null),
+    getContext: (btn) => {
+      if (!currentCase) return null;
+      if (btn.id === "assigneeSelect") return { choices: assigneeChoices(), currentId: currentCase.assignedUserId || "" };
+      // 振り分けた人（2026-12-21）。「未割当」は出さない
+      if (btn.id === "triageSelect" && triageEditable()) return { choices: triageChoices(), currentId: currentCase.triagedBy || "", noUnassigned: true, label: "振り分けた人" };
+      return null;
+    },
     onChoose: async (btn, id) => {
+      if (btn.id === "triageSelect") {
+        try {
+          await saveTriage(id);
+        } catch (err) {
+          alert(`振り分けた人を変えられませんでした。${(err && err.message) || err}`);
+        } finally {
+          renderTriageRow();
+        }
+        return;
+      }
       try {
         await saveAssignee(id);
       } catch (err) {

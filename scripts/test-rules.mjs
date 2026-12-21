@@ -188,6 +188,10 @@ await check(G, "staff は cases に triagedBy を付けて作れない（振り�
 await check(G, "staff は cases の triagedBy を書き換えられない（振り分け担当）", false, () => updateDoc(doc(prod(STAFF), "cases/c1"), { triagedBy: "staff@tadakayo.jp", updatedAt: 2 }));
 await check(G, "staff は cases の triagedByName を書き換えられない（振り分け担当）", false, () => updateDoc(doc(prod(STAFF), "cases/c1"), { triagedByName: "x" }));
 await check(G, "staff は cases の triagedAt を書き換えられない（振り分け担当）", false, () => updateDoc(doc(prod(STAFF), "cases/c1"), { triagedAt: 1 }));
+// 振り分けを変えた記録（triageChangedAt・triageChangedBy・triageChangedByName）も Functions（setCaseTriage）だけが書く（2026-12-21）
+await check(G, "staff は cases の triageChangedBy を書き換えられない（振り分けの変更の記録）", false, () => updateDoc(doc(prod(STAFF), "cases/c1"), { triageChangedBy: "x" }));
+await check(G, "admin も cases の triageChangedAt を書き換えられない（振り分けの変更の記録）", false, () => updateDoc(doc(prod(ADMIN), "cases/c1"), { triageChangedAt: 1 }));
+await check(G, "staff は cases に triageChangedByName を付けて作れない（振り分けの変更の記録）", false, () => setDoc(doc(prod(STAFF), "cases/new-tri-chg"), { ...newCase, triageChangedByName: "x" }));
 await check(G, "admin も cases の triagedBy を書き換えられない（振り分け担当）", false, () => updateDoc(doc(prod(ADMIN), "cases/c1"), { triagedBy: "admin@tadakayo.jp" }));
 await check(G, "staff は triagedBy 以外の項目を今までどおり書ける（担当の保存など）", true, () => updateDoc(doc(prod(STAFF), "cases/c1"), { assignedUserId: STAFF, assignedUserName: "x", assignedBy: STAFF, updatedAt: 3 }));
 

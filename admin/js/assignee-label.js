@@ -38,6 +38,19 @@ export function assigneeLabel(kase, namesById) {
 }
 
 /**
+ * 振り分けた人の表示名（2026-12-21 決定2）。triagedBy（メール）からユーザー一覧で引き、見つからなければ写し（triagedByName）。
+ * 振り分けた人がいない案件は ""（画面は「—」を出す）。メールアドレスは画面に出さない。
+ */
+export function triagedLabel(kase, namesById) {
+  const id = normId(kase && kase.triagedBy);
+  if (!id) return "";
+  const fromUsers = namesById && typeof namesById.get === "function" ? namesById.get(id) : "";
+  if (fromUsers) return fromUsers;
+  const copy = String((kase && kase.triagedByName) || "").trim();
+  return copy && !copy.includes("@") ? copy : UNKNOWN_ASSIGNEE_LABEL;
+}
+
+/**
  * ID →名前の対応表（users を優先し、足りない分は名前の入っている案件の写しで補う）。
  * 予定（訪問カレンダー）・ホームの今日の訪問が使う。
  */

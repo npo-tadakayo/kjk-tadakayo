@@ -2031,4 +2031,9 @@ export const PRACTICE_STUBS = {
     showPracticeNotice("練習モードのため、締めは外していません");
     return { ok: true, practice: true };
   },
+  // 振り分けた人を変える（2026-12-21）。練習モードの画面は名前だけ出してボタンを出さないので、ふだんは呼ばれない。
+  // 呼ばれても練習DB の案件は変えず、止める（振り分けた人は Functions だけが書く項目＝練習で再現しない）
+  async setCaseTriage() {
+    throw new Error("練習モードでは、振り分けた人は変えられません");
+  },
 };

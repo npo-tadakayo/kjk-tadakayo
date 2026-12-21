@@ -5,6 +5,8 @@
 //   ・attachAssigneePicker(root, { getContext(btn) → { choices, currentId }, onChoose(btn, id) → Promise }) で結ぶ。
 //       choices は people-pick.js の peopleChoices(users, PURPOSE.ASSIGNEE, …) の結果（候補の決まりはそこだけ）。
 //       先頭の「未割当」はこの部品が足す。保存は assignee-save.js（onChoose の中で呼ぶ）。
+//       外せない人（振り分けた人・2026-12-21）は getContext に noUnassigned: true を返すと「未割当」を足さない。
+//       label（既定「担当営業」）は窓の読み上げの名前（「振り分けた人を探す」など）。
 //   ・探せるのは名前と、メールアドレスの @ の前（ローマ字）。全角・半角・大文字小文字のゆれは search-rules.js が吸収する。
 // 絞り込みの決まり（filterAssignees）は DOM に依存しない（node で読める・scripts/test-assignee-picker.mjs）。
 import { esc } from "./html-escape.js";
@@ -19,9 +21,10 @@ export function emailLocalPart(id) {
   return i > 0 ? s.slice(0, i) : "";
 }
 
-/** 先頭に「未割当」を足した並び（候補の並びは変えない） */
-export function withUnassigned(choices) {
-  return [UNASSIGNED_ROW, ...(Array.isArray(choices) ? choices : [])];
+/** 先頭に「未割当」を足した並び（候補の並びは変えない）。omit が true なら足さない（外せない人を選ぶとき・2026-12-21） */
+export function withUnassigned(choices, omit = false) {
+  const list = Array.isArray(choices) ? choices : [];
+  return omit ? [...list] : [UNASSIGNED_ROW, ...list];
 }
 
 /**
@@ -126,19 +129,20 @@ function setActive(state, i) {
 
 function openPicker(btn, ctx, choose) {
   closePicker(false);
-  const all = withUnassigned(ctx.choices);
+  const all = withUnassigned(ctx.choices, !!ctx.noUnassigned);
+  const what = ctx.label || "担当営業";
   const uid = `assignee-picker-${++seq}`;
   const pop = document.createElement("div");
   pop.className = "assignee-picker-pop"; pop.id = uid;
   const input = document.createElement("input");
   input.type = "text"; input.className = "assignee-picker-input"; input.autocomplete = "off";
   input.placeholder = "名前・ローマ字で探す";
-  input.setAttribute("role", "combobox"); input.setAttribute("aria-label", "担当営業を探す");
+  input.setAttribute("role", "combobox"); input.setAttribute("aria-label", `${what}を探す`);
   input.setAttribute("aria-expanded", "true"); input.setAttribute("aria-controls", `${uid}-list`);
   input.setAttribute("aria-autocomplete", "list");
   const list = document.createElement("ul");
   list.id = `${uid}-list`; list.className = "assignee-picker-list"; list.setAttribute("role", "listbox");
-  list.setAttribute("aria-label", "担当営業の候補");
+  list.setAttribute("aria-label", `${what}の候補`);
   pop.append(input, list);
   document.body.appendChild(pop);
 
@@ -205,7 +209,7 @@ function openPicker(btn, ctx, choose) {
 
 /**
  * root の中の [data-assignee-picker] ボタンを、このポップアップで開くようにする（イベントは root で受ける＝あとから描かれたボタンにも効く）。
- *   getContext(btn) → { choices, currentId }（なければ null で何もしない）
+ *   getContext(btn) → { choices, currentId, noUnassigned?, label? }（なければ null で何もしない）
  *   onChoose(btn, id) → Promise。保存と知らせは呼ぶ側。失敗は投げる（部品は握りつぶさず、ボタンを元に戻すだけ）
  */
 export function attachAssigneePicker(root, { getContext, onChoose }) {

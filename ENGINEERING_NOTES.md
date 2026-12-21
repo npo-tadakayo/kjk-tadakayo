@@ -234,6 +234,7 @@ ICT導入支援事業（割合型）と介護情報基盤助成金（定額型�
 
 | 日付 | 内容 |
 |---|---|
+| 2026-12-21 | 案件一覧の列の並び（案件番号・事業所名・ステータス・担当営業・振り分け・担当者・…）と「振り分け」列（並べ替え `triagedByName`・CSV）、案件の画面の「振り分けた人」、Callable `setCaseTriage`（`functions/triage-edit.js`）と `cases.triageChanged*`。詳細は §C30 の 12/21 追記 |
 | 2026-12-14 | 伴走実績・報酬 第3段・第4段: 画面「伴走実績・報酬」（`admin/rewards.html`）と Callable `getRewardReport`・`closeRewardMonth`・`reopenRewardMonth`、月の締め `rewardClosings`、単価 `appConfig/settings.rewardRates`。詳細は §C30 |
 | 2026-12-04 | 見積もりページの区分（プラン）の3択をやめ、サービス種別（交付要綱 別添の35種類）から区分を決める。表は `functions/service-type-plan.js`（写し `js/`）。サーバーも決め直し、`quotes.serviceType/serviceCode`・`cases.serviceType` に残す。§C29 |
 | 2026-05-07 | index.html 初版作成・Firebase Hosting デプロイ・GitHub push |
@@ -1506,6 +1507,14 @@ sequenceDiagram
 **テスト**: `scripts/test-triage-rules.mjs`（読み方・待ちの判定・2行の文言・記録の条件・結線）／`scripts/test-triage-emu.mjs`（onCaseAssigned と LP の【新規】【追記】の実際の投稿文）／`scripts/test-rules.mjs`（triagedBy をクライアントが書けない）／`scripts/ui/screens.test.mjs`（設定・ホーム・案件一覧）。
 
 **出し直す Functions**: `onCaseAssigned`・`webhookLpInquiry`・`webhookMitsumori`・`acceptQuote`（承諾書の同意の道 `acceptQuoteByConsent` も同じ関数の中）。スタッフが電話などで受注確定する `staffAcceptQuote` の通知は今回は変えていない。`notify-text.mjs`・`triage-rules.mjs`・`accept-flow.js` を読む関数は全部再デプロイが要る。firestore.rules も出す。
+
+**12/21 追記: 振り分けた人の表示と変更（ブランチ `triage-edit`・提案「担当の並びと振り分けの表示・変更・締め後のロック」決定1〜4）**
+- **一覧**（`admin/cases.html`・`cases.js`）: 列は 案件番号・事業所名・ステータス・担当営業・振り分け・担当者・地域・都道府県・市町村・流入元・紹介元・訪問予定日・受信日・最終更新。「振り分け」は名前だけ（`assignee-label.js` の `triagedLabel`＝users の名前 → 写し `triagedByName` → 無ければ「—」）。並べ替えキー `triagedByName`。CSV は「担当営業」の右に「振り分け」。一覧では変えない（決定2）
+- **案件の画面**（`case-detail.html` の `#triageRow`・`case-detail.js` の `renderTriageRow`／`saveTriage`）: 担当営業の下に名前と振り分けた日（JST `YYYY/MM/DD`）。変えられる人（`admin/js/triage-edit.js` の `canChangeTriage`＝管理者か、案件の県〔`areaOf`・事業所→住所〕の `triageEmailsFor` に自分がいる人）だけ `assignee-picker` のボタン（`noUnassigned:true`＝「未割当」の行なし・候補は `PURPOSE.ASSIGNEE`）。練習モードは名前だけ（代役 `setCaseTriage` は止めるだけ）
+- **Callable `setCaseTriage({ caseId, userId, reason?, confirmClosed? })`**（`functions/triage-edit.js`・index.js 末尾で require）: requireStaff（editor）→ 新しい人は有効なスタッフ・管理者（ロール未設定可）でいまの人と違うこと → 管理者でなければ `triageEmailsFor(settings.triageAssignees, 県)` に自分が入っていること（県は受付通知と同じ `prefectureOfOffice`）→ 完了月（`completionOf`・`supportChecklists/{id}.performance` と `shipments where caseId==id`）の `rewardClosings/{月}` が `status:"closed"` なら: 非管理者は `failed-precondition`、管理者は `confirmClosed` が無ければ `failed-precondition`＋details `{locked:true, month}`、理由が空なら `invalid-argument`。書き込みはトランザクション（読んだ triagedBy が変わっていたら `aborted`）で `triagedBy`・`triagedByName`・`triageChangedAt`・`triageChangedBy`・`triageChangedByName`・`updatedAt` と activities（memo「振り分け変更 → 名前」本文「変更前: …」＋締め済みなら月と理由）。**`triagedAt` は最初に振り分けた時刻のまま**。`assignedUserId`・`assignedAt` は触らないので `onCaseAssigned` の通知・記録は動かない（`shouldNotifyAssign` が false）。上の「一度入ったら上書きしない」は onCaseAssigned の話で、人が変えるのはこの Callable だけ（ルールは今までどおりクライアントに書かせない）
+- **締めた月**: 締めた数字は動かさず、次の月の `getRewardReport` に「締め後の差分」（前の人の振り分け 取り消し／新しい人 追加）が自動で出る（reward.js の変更なし）。警告の単価は `ratesFrom(settings).triage`
+- **テスト**: `scripts/test-triage-edit-emu.mjs`（38件・権限・県・選べない人・締め後・差分・onCaseAssigned）／`scripts/test-triage-edit.mjs`（画面の決まり）／`test-assignee-label.mjs`・`test-assignee-picker.mjs` に追加
+- **出す順番**: Functions `setCaseTriage` → Hosting（索引・ルールの変更なし）
 
 ## §C31 伴走実績・報酬（画面・月の締め・2026-12-14・第3段・第4段・ブランチ `reward-2`）
 

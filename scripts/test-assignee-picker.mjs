@@ -60,6 +60,14 @@ t("いまの担当が候補から外れていても、印を付けて残る（�
   assert.equal(filterAssignees(l, "kyushi").length, 1);
   assert.equal(l[0].name, "未割当");
 });
+t("外せない人を選ぶとき（振り分けた人・2026-12-21）は「未割当」を足さない", () => {
+  const ch = peopleChoices(USERS, PURPOSE.ASSIGNEE, { myId: "tsukuda@tadakayo.jp" });
+  const l = withUnassigned(ch, true);
+  assert.equal(l.length, ch.length);
+  assert.ok(!l.some((x) => x.id === ""));
+  assert.deepEqual(filterAssignees(l, "未割"), []);
+  assert.notEqual(l, ch); // 元の並びを渡し返さない（写し）
+});
 t("元の並びは変えない（絞っても自分→名前順のまま）", () => {
   assert.deepEqual(names(filterAssignees(all(), "u")), ["次田 芳尚", "水野 みすず"]); // tsukuda・mizuno に u（佐藤は Sato.Taro で u なし）。自分が先頭のまま
 });

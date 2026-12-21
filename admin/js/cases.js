@@ -17,7 +17,7 @@ import {
 } from "/js/constants.js";
 import { matchWork, workInfo } from "/js/work-filters.js";
 import { matchAssignee, fillAssigneeSelect, bindPrefSelect, savePref, loadPref } from "/js/assignee-filter.js";
-import { assigneeLabel, userNameMap } from "/js/assignee-label.js"; // 担当の名前は ID からユーザー一覧で引く（2026-12-13 U2a）
+import { assigneeLabel, triagedLabel, userNameMap } from "/js/assignee-label.js"; // 担当の名前は ID からユーザー一覧で引く（2026-12-13 U2a）
 import { PURPOSE, peopleChoices } from "/js/people-pick.js"; // 担当営業の候補の決まり（案件の画面と同じ・2026-12-20）
 import { attachAssigneePicker, assigneePickerButtonHtml } from "/js/assignee-picker.js"; // 担当営業を打って絞り込んで選ぶ（2026-12-20）
 import { saveAssigneeToCase, assigneeToastText, practiceUsers } from "/js/assignee-save.js"; // 担当営業の保存の正本（案件の画面と共通）
@@ -183,6 +183,8 @@ function sortValue(c, f) {
   if (f === "referralSource") return referralLabel(c.referralSource, appSettings) || "";
   // 担当が決まっていない案件は空文字（今までどおり昇順で先頭・降順で末尾に固まる）。名前は users から引く
   if (f === "assignedUserName") return c.assignedUserId ? assigneeLabel(c, userNames) : "";
+  // 振り分けた人も名前で並べる（いない案件は空文字・2026-12-21 決定2）
+  if (f === "triagedByName") return triagedLabel(c, userNames);
   // 住所系は案件の項目ではなく事業所から導出した値（_area）で並べる。
   // 未登録は空文字なので、昇順なら先頭・降順なら末尾に固まる（意図どおり）。
   if (AREA_FIELDS.includes(f)) return c._area?.[f] || "";
@@ -375,14 +377,15 @@ function renderCases() {
         ${c.corpName ? `<div style="font-size:12px;color:var(--color-ink-muted)">${escHtml(c.corpName)}</div>` : ""}
         <div style="margin-top:2px">${serviceTypeBadge(c, escHtml)}</div>
       </td>
+      <td><span class="badge badge-${c.status}"${Number(c.status) === LOST ? ` title="失注の理由: ${escHtml(lostReasonLabel(c))}${c.lostReasonNote ? `（${escHtml(c.lostReasonNote)}）` : ""}"` : ""}>${STATUS_LABELS[c.status] || "—"}</span>${Number(c.status) === LOST ? `<div style="font-size:11px;color:var(--color-ink-muted);margin-top:2px">${escHtml(lostReasonLabel(c))}</div>` : ""}${over > 0 ? ` <span style="display:inline-block;font-size:11px;font-weight:700;color:#fff;background:#c02828;border-radius:10px;padding:1px 8px;white-space:nowrap" title="申込から${FIRST_CONTACT_LIMIT}営業日を超えています">初期連絡 超過${over}日</span>` : ""}${progressDotsHtml(pg.p, pg.days, pg.level, pg.cfg)}</td>
+      <td class="col-assignee">${assigneeCellHtml(c)}</td>
+      <td class="col-triage">${escHtml(triagedLabel(c, userNames)) || "—"}</td>
       <td>${escHtml(c.contactName || "") || "—"}</td>
       <td>${escHtml(c._area?.region || "") || areaBlank()}</td>
       <td>${escHtml(c._area?.prefecture || "") || areaBlank()}</td>
       <td>${escHtml(c._area?.city || "") || areaBlank()}</td>
       <td>${SOURCE_LABELS[c.source] || c.source || "—"}${intentBadge(c)}</td>
       <td>${escHtml(referralLabel(c.referralSource, appSettings)) || "—"}</td>
-      <td><span class="badge badge-${c.status}"${Number(c.status) === LOST ? ` title="失注の理由: ${escHtml(lostReasonLabel(c))}${c.lostReasonNote ? `（${escHtml(c.lostReasonNote)}）` : ""}"` : ""}>${STATUS_LABELS[c.status] || "—"}</span>${Number(c.status) === LOST ? `<div style="font-size:11px;color:var(--color-ink-muted);margin-top:2px">${escHtml(lostReasonLabel(c))}</div>` : ""}${over > 0 ? ` <span style="display:inline-block;font-size:11px;font-weight:700;color:#fff;background:#c02828;border-radius:10px;padding:1px 8px;white-space:nowrap" title="申込から${FIRST_CONTACT_LIMIT}営業日を超えています">初期連絡 超過${over}日</span>` : ""}${progressDotsHtml(pg.p, pg.days, pg.level, pg.cfg)}</td>
-      <td class="col-assignee">${assigneeCellHtml(c)}</td>
       <td>${c.visitDate ? escHtml(visitFull(c.visitDate, c.visitTimeFrom)) : "—"}</td>
       <td>${formatDate(c.receivedAt)}</td>
       <td>${formatDate(c.updatedAt)}</td>
@@ -546,7 +549,7 @@ function exportCsv() {
   const rows = getFilteredCases();
   if (rows.length === 0) { toast("出力対象の案件がありません"); return; }
   const headers = ["案件番号","事業所名","法人名","担当者","地域","都道府県","市町村","電話","メール","流入元","ご希望","紹介元",
-    "ステータス","失注の理由","担当営業","訪問予定日","訪問開始","訪問終了","訪問形式","補助金区分","想定補助額","受信日時","最終更新","事業種別"];
+    "ステータス","失注の理由","担当営業","振り分け","訪問予定日","訪問開始","訪問終了","訪問形式","補助金区分","想定補助額","受信日時","最終更新","事業種別"];
   const lines = [headers.join(",")];
   rows.forEach((c) => {
     lines.push([
@@ -556,7 +559,7 @@ function exportCsv() {
       INQUIRY_INTENT_LABELS[c.inquiryIntent] || c.inquiryIntent || "",
       referralLabel(c.referralSource, appSettings),
       STATUS_LABELS[c.status] || "", Number(c.status) === LOST ? lostReasonLabel(c) + (c.lostReasonNote ? `（${c.lostReasonNote}）` : "") : "",
-      assigneeLabel(c, userNames), c.visitDate || "",
+      assigneeLabel(c, userNames), triagedLabel(c, userNames), c.visitDate || "",
       c.visitTimeFrom || "", c.visitTimeTo || "", FORMAT_LABELS[c.visitFormat] || "",
       c.subsidyCategory || "", c.expectedSubsidyAmount || "",
       fmtFull(c.receivedAt), fmtFull(c.updatedAt),

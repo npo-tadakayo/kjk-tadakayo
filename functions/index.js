@@ -5709,3 +5709,10 @@ const Reward = require("./reward")({ db, admin, requireStaff, SA_BATCH });
 exports.getRewardReport = Reward.getRewardReport;
 exports.closeRewardMonth = Reward.closeRewardMonth;
 exports.reopenRewardMonth = Reward.reopenRewardMonth;
+
+// ===== 振り分けた人を変える（2026-12-21 提案「担当の並びと振り分けの表示・変更・締め後のロック」決定3・4）=====
+// setCaseTriage（管理者と、その案件の県の振り分け担当だけ。完了月を締めたあとは管理者だけ・理由つき）。本体は functions/triage-edit.js。
+// 県の決め方は受付通知と同じ prefectureOfOffice（事業所の都道府県 → 事業所の住所 → 案件の住所）。
+// ⚠️ 出す順番: この関数を先に出してから Hosting（案件の画面が呼ぶため）。索引の追加は要らない（shipments の caseId の等号だけ）。
+const TriageEdit = require("./triage-edit")({ db, admin, requireStaff, prefectureOfOffice, userDocByEmail, SA_BATCH });
+exports.setCaseTriage = TriageEdit.setCaseTriage;

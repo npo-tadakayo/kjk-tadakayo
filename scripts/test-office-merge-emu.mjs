@@ -240,9 +240,9 @@ await seedBatch([
   [cs("f1"), { officeId: "F1", officeName: "F旧名ケア", status: 2, contactEmail: "f@ex.jp", receivedAt: old, source: "lp_inquiry" }],
 ]);
 r = await call("mergeOffices", STAFF, { fromId: "F1", toId: "F2" });
-let h = await post("/lp", { email: "f@ex.jp", officeName: "F旧名ケア", name: "担当", prefecture: "東京都" });
+let h = await post("/lp", { email: "f@ex.jp", officeName: "F旧名ケア", name: "担当", prefecture: "東京都", serviceCode: "11", serviceType: "訪問介護" });
 check("old name inquiry attaches to case under F2", h.status === 200 && h.json?.existing === true && h.json?.caseId === "f1", JSON.stringify(h));
-h = await post("/lp", { email: "f@ex.jp", officeName: "Ｆ旧名 ケア", name: "担当", prefecture: "東京都" });
+h = await post("/lp", { email: "f@ex.jp", officeName: "Ｆ旧名 ケア", name: "担当", prefecture: "東京都", serviceCode: "11", serviceType: "訪問介護" });
 check("normalized (全角/空白) old name also attaches", h.json?.caseId === "f1", JSON.stringify(h));
 // exact-name precedence: older exact case vs newer alias case
 await seedBatch([
@@ -250,9 +250,9 @@ await seedBatch([
   [cs("g_exact"), { officeId: "G9", officeName: "G別名", status: 2, contactEmail: "g@ex.jp", receivedAt: TS.fromDate(new Date(Date.now() - 3 * 86400000)), source: "x" }],
   [cs("g_alias"), { officeId: "G1", officeName: "G本体", status: 2, contactEmail: "g@ex.jp", receivedAt: old, source: "x" }],
 ]);
-h = await post("/lp", { email: "g@ex.jp", officeName: "G別名", name: "担当", prefecture: "東京都" });
+h = await post("/lp", { email: "g@ex.jp", officeName: "G別名", name: "担当", prefecture: "東京都", serviceCode: "11", serviceType: "訪問介護" });
 check("exact name match wins over alias match", h.json?.caseId === "g_exact", JSON.stringify(h.json));
-h = await post("/lp", { email: "f@ex.jp", officeName: "全く新しい事業所", name: "担当", prefecture: "東京都" });
+h = await post("/lp", { email: "f@ex.jp", officeName: "全く新しい事業所", name: "担当", prefecture: "東京都", serviceCode: "11", serviceType: "訪問介護" });
 check("brand-new name creates new case", h.status === 200 && !h.json?.existing && h.json?.caseId && h.json.caseId !== "f1", JSON.stringify(h.json));
 
 // ---------- 7. mitsumori leadToken → merged office ----------
