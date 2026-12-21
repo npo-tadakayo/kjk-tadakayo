@@ -1394,3 +1394,23 @@ th.sortable .sort-ind { font-size: 10px; color: var(--color-primary-dark); }
 .assignee-picker-opt.is-current { font-weight: 700; }
 .assignee-picker-opt.is-current::after { content: "（いま）"; margin-left: var(--space-2); font-weight: 400; font-size: 12px; color: var(--color-ink-muted); }
 .assignee-picker-empty { padding: 12px; font-size: 13px; color: var(--color-ink-muted); }
+
+/* ========== 設定画面: タブと保存の帯（2026-12-21）========== */
+.settings-tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; max-width: 100%; }
+.settings-tabs .tab { white-space: nowrap; flex: none; min-height: 44px; position: relative; padding-left: var(--space-4); padding-right: var(--space-4); }
+.settings-tabs .tab-dirty { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--color-warning); margin-left: 6px; vertical-align: middle; }
+.settings-tabs .tab-dirty[hidden] { display: none; }
+.settings-panel[hidden] { display: none; }
+.settings-panel:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.settings-panel > :first-child { border-top: 0 !important; margin-top: 0 !important; padding-top: 0 !important; }
+.settings-savebar {
+  position: sticky; bottom: 0; z-index: 20; max-width: 720px; /* 20 = 本文より上・スマホのヘッダー(30)・暗幕(40)・メニュー(50)より下 */ box-sizing: border-box;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin-top: var(--space-4, 16px); padding: 10px 14px;
+  background: #fff; border: 1px solid var(--color-line); border-radius: 8px;
+  box-shadow: 0 -2px 8px rgba(0,0,0,.08);
+}
+.settings-savebar.is-dirty { background: var(--color-warning-soft); border-color: var(--color-warning); }
+.settings-savebar-status { font-size: 13px; flex: 1 1 200px; min-width: 0; color: var(--color-ink-muted); }
+.settings-savebar.is-dirty .settings-savebar-status { color: var(--color-warning-text); font-weight: 600; }
+.settings-savebar .btn { min-height: 44px; }

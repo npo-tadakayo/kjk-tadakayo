@@ -2326,6 +2326,21 @@ async function runTriageRole(browser, role) {
     assert(osaka.includes(USERS[TRIAGE.osakaTriager].name) && !osaka.includes("未設定"), `大阪府（保存済み）: ${osaka}`);
   });
   if (role === "admin") {
+    await check(role, S, "設定: 6つのタブ・保存の帯は常に見える・変えると「保存していない変更があります」と印が出る（人を選ぶ欄の中は数えない）", async () => {
+      assert((await page.locator("#settingsTabs [role=tab]").count()) === 6, "タブが6つでない");
+      assert((await page.locator("#saveBar").isVisible()) && (await page.locator("#saveBtn").isVisible()), "保存の帯が見えない");
+      await page.locator('#triageList .triage-row[data-pref="北海道"] .triage-edit').click();
+      await page.locator('.triage-picker[data-pref="北海道"] input.triage-pick').first().check();
+      assert(!(await page.locator("#saveBar").evaluate((e) => e.classList.contains("is-dirty"))), "人を選ぶ欄の途中で変更扱いになっている");
+      await page.locator('.triage-picker[data-pref="北海道"] .triage-cancel').click();
+      await page.click("#tabbtn-seikyu");
+      await page.fill("#billingBankName", "テスト銀行");
+      await waitText(page, "#saveStatus", ["保存していない変更があります", "請求・経理"]);
+      assert(!(await page.locator("#tabbtn-seikyu .tab-dirty").isHidden()), "タブに印が出ていない");
+      assert(await page.locator("#saveBtn").isVisible(), "別のタブで保存ボタンが見えない");
+      await page.fill("#billingBankName", "");
+      await page.click("#tabbtn-uketsuke");
+    });
     await check(role, S, "設定: 候補はトレーナー名簿の人が先頭・練習生と閲覧のみは出ない", async () => {
       await page.locator('#triageList .triage-row[data-pref="北海道"] .triage-edit').click();
       const pk = page.locator('.triage-picker[data-pref="北海道"]');
