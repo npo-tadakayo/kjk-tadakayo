@@ -338,15 +338,17 @@ export function areaNameLine(users, prefecture, { max = AREA_MENTION_MAX } = {})
 //   📍 伺える方（◯◯県）: 山田さん 佐藤さん    … 名前だけ。県が分かり、伺える人がいるときだけ（areaNameLine）
 //   🧭 振り分け担当（◯◯県）: @…
 //   🧭 振り分け担当（県が不明）: @…            … 県が分からない案件（「県が分からない問い合わせ」の担当。伺える方の行は出さない）
-//   🧭 振り分け担当（◯◯県）: 未設定            … 担当がだれも入っていないとき（メンションは付けない）
-/** 「🧭 振り分け担当（◯◯県）: <users/1> …」。県が空なら「県が不明」。担当の人（users の文書。無ければ {email}）が空なら "" */
-export function triageMentionLine(triageUsers, prefecture, { max = AREA_MENTION_MAX } = {}) {
+//   🧭 振り分け担当（◯◯県・未設定のため代わり）: @… … その県にだれもいないとき、「県が分からない問い合わせ」の担当へ（2026-12-23）
+//   🧭 振り分け担当（◯◯県）: 未設定            … そこにもだれもいないとき（メンションは付けない）
+/** 「🧭 振り分け担当（◯◯県）: <users/1> …」。県が空なら「県が不明」。substitute なら「（◯◯県・未設定のため代わり）」。担当の人が空なら "" */
+export function triageMentionLine(triageUsers, prefecture, { max = AREA_MENTION_MAX, substitute = false } = {}) {
   const list = (triageUsers || []).filter(Boolean);
   if (!list.length) return "";
   const p = cleanText(prefecture);
   const shown = list.slice(0, Math.max(1, max)).map((u) => mentionOf(u));
   const rest = list.length - shown.length;
-  return `🧭 振り分け担当（${p || "県が不明"}）: ${shown.join(" ")}${rest > 0 ? ` ほか${rest}名` : ""}`;
+  const label = (p || "県が不明") + (substitute && p ? "・未設定のため代わり" : "");
+  return `🧭 振り分け担当（${label}）: ${shown.join(" ")}${rest > 0 ? ` ほか${rest}名` : ""}`;
 }
 
 /** 振り分け担当がだれも入っていないとき: 「🧭 振り分け担当（◯◯県）: 未設定」（メンションは付けない）。県が空なら「県が不明」 */
@@ -374,12 +376,12 @@ export function triagedLine(name) {
  *   areaUsers    … 担当なしのとき: 伺える地域にその県を選んでいる人（users の文書・email 付き。名前だけ出す）
  *   triageUsers  … 担当なしのとき: その県の振り分け担当（settings.triageAssignees → users の文書。県が不明なら「県が分からない問い合わせ」の人たち。だれもいなければ空＝「未設定」と出す）
  */
-export function intakeAssignLines({ prefecture, areaUsers, triageUsers, assignee, triagedName, assignedName } = {}) {
+export function intakeAssignLines({ prefecture, areaUsers, triageUsers, triageSubstitute = false, assignee, triagedName, assignedName } = {}) {
   const who = assignee || (cleanText(assignedName) ? { name: assignedName } : null);
   if (who) return [assigneeLine(who), triagedLine(triagedName)].filter(Boolean);
   const p = cleanText(prefecture);
   const area = p ? areaNameLine(areaUsers, p) : "";
-  return [area, triageMentionLine(triageUsers, p) || triageUnsetLine(p)].filter(Boolean);
+  return [area, triageMentionLine(triageUsers, p, { substitute: triageSubstitute }) || triageUnsetLine(p)].filter(Boolean);
 }
 
 /**

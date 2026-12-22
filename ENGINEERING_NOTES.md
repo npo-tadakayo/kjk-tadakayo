@@ -1501,7 +1501,7 @@ sequenceDiagram
 
 **振り分けた人の記録（Functions `onCaseAssigned`）**: 条件は `accept-flow.js` の `shouldRecordTriage`（担当が空→人・triagedBy がまだ無い・assignedBy がある・assignedAt が変わった・対象外／統合元でない）。「自分で自分」の通知取りやめ（isSelfAssign）の**前**に `recordTriagedBy` が書く（トランザクションで最新の案件を読み直して「まだ空」を確かめる）。統合（mergeInto）は assignedBy が無いので書かれない。この書き込みで再発火しても、担当が変わっていないので `shouldNotifyAssign` が false＝ループしない。
 
-**受付通知の「人」の行**（2026-12-23 変更）（`notify-text.mjs` の `intakeAssignLines`・`groupIntakeLines`。`index.js` の `intakeLinesFor`）: 【新規】【新規・ご発注】【追記】【見積】【受注】の5種類。順は人の行（👤 か 📍）→ 🧭。担当あり（`assignedUserId`）: `👤 担当: @本人`（Chat ID が無ければ「名前さん」）＋ `🧭 振り分け: ◯◯さん`（名前だけ。`triagedByName`／`triagedBy` が無い案件は出さない）。📍 は出さず、users の地域検索もしない。担当なし: `📍 伺える方（◯◯県）: 山田さん …`（名前だけでメンションしない。県が分かり該当者がいるときだけ）＋ `🧭 振り分け担当（◯◯県）: @…`／`未設定`／県が不明なら `🧭 振り分け担当（県が不明）: …`（📍 は出さない）。県は 渡された県 → 事業所の prefecture → 事業所の住所からの推定。まとめ見積もり・まとめ受注は案件ごとに行を作り、全部同じなら1組・違えば「案件 #番号」の見出しで分ける。【見積】の ON/OFF（`notifyQuoteChat`）は変えていない。
+**受付通知の「人」の行**（2026-12-23 変更）（`notify-text.mjs` の `intakeAssignLines`・`groupIntakeLines`。`index.js` の `intakeLinesFor`）: 【新規】【新規・ご発注】【追記】【見積】【受注】の5種類。順は人の行（👤 か 📍）→ 🧭。担当あり（`assignedUserId`）: `👤 担当: @本人`（Chat ID が無ければ「名前さん」）＋ `🧭 振り分け: ◯◯さん`（名前だけ。`triagedByName`／`triagedBy` が無い案件は出さない）。📍 は出さず、users の地域検索もしない。担当なし: `📍 伺える方（◯◯県）: 山田さん …`（名前だけでメンションしない。県が分かり該当者がいるときだけ）＋ `🧭 振り分け担当（◯◯県）: @…`／その県が空なら `unknownPref` の人へ `🧭 振り分け担当（◯◯県・未設定のため代わり）: @…`（12/23）／それも空なら `未設定`／県が不明なら `🧭 振り分け担当（県が不明）: …`（📍 は出さない）。県は 渡された県 → 事業所の prefecture → 事業所の住所からの推定。まとめ見積もり・まとめ受注は案件ごとに行を作り、全部同じなら1組・違えば「案件 #番号」の見出しで分ける。【見積】の ON/OFF（`notifyQuoteChat`）は変えていない。
 
 **画面**: 設定「振り分け担当（都道府県ごと）」（`admin/js/triage-ui.js`・管理者だけの画面）／ホーム「振り分け待ち」（0件は出さない・`admin/js/triage-wait.js`・範囲は受け持つ県／管理者と既定の人は全部）／案件一覧の絞り込み「振り分け待ち」と `?triage=wait`。
 

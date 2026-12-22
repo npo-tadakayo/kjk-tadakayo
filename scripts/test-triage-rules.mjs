@@ -338,4 +338,20 @@ t("結線: ルール・設定・ホーム・案件一覧", () => {
   assert.match(read("admin/cases.html"), /id="triageFilter"/);
 });
 
+t("未設定の県は「県が分からない問い合わせ」の担当を代わりに鳴らす（2026-12-23）", () => {
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "宮崎県", triageUsers: [U("111111", "次田")], triageSubstitute: true }),
+    [`🧭 振り分け担当（宮崎県・未設定のため代わり）: ${m("111111")}`]);
+  // 県が不明のときは「代わり」と書かない（もともと県が分からない問い合わせの担当）
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "", triageUsers: [U("111111", "次田")], triageSubstitute: true }),
+    [`🧭 振り分け担当（県が不明）: ${m("111111")}`]);
+  // 代わりもいなければ「未設定」
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "宮崎県", triageUsers: [], triageSubstitute: false }), ["🧭 振り分け担当（宮崎県）: 未設定"]);
+  // 担当がいれば代わりは関係ない
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "宮崎県", triageUsers: [U("111111", "次田")], triageSubstitute: true, assignee: U("222222", "島田") }),
+    [`👤 担当: ${m("222222")}`]);
+  // index.js が県の担当がいないときに unknownPref を読む
+  const idx = readFileSync(new URL("../functions/index.js", import.meta.url), "utf8");
+  assert.match(idx, /triageEmailsFor\(settings\.triageAssignees, ""\)/);
+  assert.match(idx, /triageSubstitute/);
+});
 console.log(`ok triage-rules（${n}件）`);

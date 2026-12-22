@@ -4446,12 +4446,19 @@ async function intakeLinesOf(nt, tr, item) {
     areaUsers = snap.docs.map((d) => ({ ...d.data(), email: d.id }));
   }
   const settings = await getSettings();
-  const triageUsers = await Promise.all(tr.triageEmailsFor(settings.triageAssignees, pref).map(async (e) => {
+  // その県に振り分け担当がいなければ「県が分からない問い合わせ」の担当を代わりに鳴らす（2026-12-23 次田さん決定）
+  let triageEmails = tr.triageEmailsFor(settings.triageAssignees, pref);
+  let triageSubstitute = false;
+  if (!triageEmails.length && pref) {
+    triageEmails = tr.triageEmailsFor(settings.triageAssignees, "");
+    triageSubstitute = triageEmails.length > 0;
+  }
+  const triageUsers = await Promise.all(triageEmails.map(async (e) => {
     const u = await userDocByEmail(e).catch(() => null);
     if (u) return u;
     return { email: e, displayName: "" };
   }));
-  return nt.intakeAssignLines({ prefecture: pref, areaUsers, triageUsers });
+  return nt.intakeAssignLines({ prefecture: pref, areaUsers, triageUsers, triageSubstitute });
 }
 // 通知の末尾に付ける文字列（先頭に改行つき・足す行が無ければ ""）。items は1件でも複数（まとめ）でもよい。
 async function intakeLinesFor(items) {
