@@ -64,7 +64,8 @@ ok(/prefecturesOf\(\[\.\.\.allEvents/.test(src("admin/js/schedule.js")), "予定
 
 // ---- 画面のつなぎ込み（並べ替えの正本を使っているか）----
 const cases = src("admin/js/cases.js");
-ok(/sortPrefsNorth\(/.test(cases) && /sortCitiesByPref\(/.test(cases), "cases.js は都道府県・市町村を sort-rules.js で並べる");
+const caseArea = src("admin/js/case-area.js");
+ok(/areaFilterState\(/.test(cases) && /sortPrefsNorth\(/.test(caseArea) && /sortCitiesByPref\(/.test(caseArea), "案件一覧の都道府県・市町村は sort-rules.js で並べる（case-area.js）");
 ok(!/\.sort\(\(a, b\) => a\.localeCompare\(b, "ja"\)\)/.test(cases), "cases.js に文字の順の並べ替えが残っていない");
 const sched = src("admin/js/schedule-core.js");
 ok(/sortPrefsNorth\(/.test(sched), "schedule-core.js は sortPrefsNorth を使う");

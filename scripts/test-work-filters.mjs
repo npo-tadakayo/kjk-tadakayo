@@ -94,7 +94,7 @@ t("cases: ?work= を受けて matchWork で絞り、解除ボタンで URL か�
   assert.match(js, /matchAssignedNone\(c\) && matchWork\(c, workKey\)/);
   assert.match(js, /searchParams\.delete\("work"\)/);
   assert.match(js, /history\.replaceState/);
-  assert.match(js, /!!workKey/); // 0件のときの文言（hasFilter）にも数える
+  assert.match(js, /clearWork\(\); \/\/ \?work= を外して描き直す/); // 0件の「絞り込みを全部外す」でも外す
   assert.match(html, /id="workBanner"/);
   assert.match(html, /id="workClear"/);
   // 既存の ?status= / ?assigned=none / ?assignee= はそのまま
