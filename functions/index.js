@@ -4421,7 +4421,8 @@ async function intakeLinesOf(nt, tr, item) {
   let kase = item.caseData;
   if (kase === undefined && item.caseId) {
     try { const cs = await db.collection("cases").doc(String(item.caseId)).get(); kase = cs.exists ? cs.data() : {}; }
-    catch (e) { console.warn("intakeLinesOf: 案件の読み取りに失敗", e.message); kase = {}; }
+    // 読めなかったときは担当の有無が分からないので行を足さない（担当がいる案件で振り分け担当を鳴らさないため・2026-12-23 レビュー指摘）
+    catch (e) { console.warn("intakeLinesOf: 案件の読み取りに失敗", e.message); return []; }
   }
   kase = kase || {};
   const pref = String(item.prefecture || "").trim() || await prefectureOfOffice(item.officeId, kase);
