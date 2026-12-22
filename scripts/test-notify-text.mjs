@@ -367,27 +367,32 @@ t("canTakeArea: 有効なスタッフ・管理者・ロール未設定で、そ�
   assert.equal(N.canTakeArea({ active: true, role: "staff", serviceAreas: [P] }, ""), false);
   assert.equal(N.canTakeArea(null, P), false);
 });
-t("areaMentionLine: 該当者をメール順に @メンション・Chat ID が無い人は名前さん", () => {
+t("areaNameLine: 該当者をメール順に名前だけで出す（Chat ID があってもメンションしない）", () => {
   const us = [
     { email: "b@tadakayo.jp", active: true, role: "staff", serviceAreas: ["大阪府"], chatUserId: "123456789" },
     { email: "a@tadakayo.jp", active: true, role: "staff", serviceAreas: ["大阪府"], displayName: "山田" },
     { email: "c@tadakayo.jp", active: true, role: "trainee", serviceAreas: ["大阪府"], chatUserId: "99999999" },
   ];
-  assert.equal(N.areaMentionLine(us, "大阪府"), "📍 この地域（大阪府）に伺える方: 山田さん <users/123456789>");
+  assert.equal(N.areaNameLine(us, "大阪府"), "📍 伺える方（大阪府）: 山田さん bさん");
 });
-t("areaMentionLine: 該当者がいない・県が空なら空文字", () => {
+t("areaNameLine: 名前に仕込んだ <users/all> はメンションにならない", () => {
+  const us = [{ email: "a@tadakayo.jp", active: true, role: "staff", serviceAreas: ["大阪府"], displayName: "<users/all>" }];
+  assert.equal(N.areaNameLine(us, "大阪府"), "📍 伺える方（大阪府）: users/allさん");
+});
+t("areaNameLine: 該当者がいない・県が空なら空文字", () => {
   const us = [{ email: "a@tadakayo.jp", active: true, role: "staff", serviceAreas: ["京都府"] }];
-  assert.equal(N.areaMentionLine(us, "大阪府"), "");
-  assert.equal(N.areaMentionLine(us, ""), "");
-  assert.equal(N.areaMentionLine([], "大阪府"), "");
-  assert.equal(N.areaMentionLine(null, "大阪府"), "");
+  assert.equal(N.areaNameLine(us, "大阪府"), "");
+  assert.equal(N.areaNameLine(us, ""), "");
+  assert.equal(N.areaNameLine([], "大阪府"), "");
+  assert.equal(N.areaNameLine(null, "大阪府"), "");
 });
-t("areaMentionLine: 上限を超えた分は「ほか◯名」", () => {
-  const us = Array.from({ length: 13 }, (_, i) => ({ email: `u${String(i).padStart(2, "0")}@tadakayo.jp`, active: true, role: "staff", serviceAreas: ["沖縄県"], chatUserId: String(10000 + i) }));
-  const line = N.areaMentionLine(us, "沖縄県");
-  assert.equal((line.match(/<users\//g) || []).length, N.AREA_MENTION_MAX);
+t("areaNameLine: 上限を超えた分は「ほか◯名」", () => {
+  const us = Array.from({ length: 13 }, (_, i) => ({ email: `u${String(i).padStart(2, "0")}@tadakayo.jp`, active: true, role: "staff", serviceAreas: ["沖縄県"], chatUserId: String(10000 + i), displayName: `P${i}` }));
+  const line = N.areaNameLine(us, "沖縄県");
+  assert.equal((line.match(/さん/g) || []).length, N.AREA_MENTION_MAX);
+  assert.ok(!line.includes("<users/"), line);
   assert.ok(line.endsWith(" ほか3名"), line);
-  assert.ok(N.areaMentionLine(us, "沖縄県", { max: 2 }).endsWith(" ほか11名"));
+  assert.ok(N.areaNameLine(us, "沖縄県", { max: 2 }).endsWith(" ほか11名"));
 });
 
 console.log(`OK test-notify-text: ${n} 件合格`);

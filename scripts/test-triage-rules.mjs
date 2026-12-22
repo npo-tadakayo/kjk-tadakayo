@@ -154,40 +154,52 @@ t("🧭 振り分け担当: メンション・県名・複数人・ほかN名・
   // 県名・名前に Chat の書式・メンションに化ける記号が入っていても無害にする
   assert.equal(NT.triageMentionLine([{ email: "x@example.test", displayName: "<users/all>" }], "<b>東京</b>"), "🧭 振り分け担当（b東京/b）: users/allさん");
 });
-t("担当: ◯◯さん", () => {
-  assert.equal(NT.assignedLine("職員 一郎"), "担当: 職員 一郎さん");
-  assert.equal(NT.assignedLine(""), "");
-  assert.equal(NT.assignedLine(null), "");
-  assert.equal(NT.assignedLine("<users/all>"), "担当: users/allさん");
+t("👤 担当（assigneeLine）・🧭 振り分け（triagedLine）", () => {
+  assert.equal(NT.assigneeLine(U("123456", "職員 一郎")), `👤 担当: ${m("123456")}`);
+  assert.equal(NT.assigneeLine({ name: "職員 一郎" }), "👤 担当: 職員 一郎さん");          // chatUserId が無い人
+  assert.equal(NT.assigneeLine(null), "");
+  assert.equal(NT.assigneeLine({ name: "<users/all>" }), "👤 担当: users/allさん");
+  assert.equal(NT.triagedLine("管理 太郎"), "🧭 振り分け: 管理 太郎さん");
+  assert.equal(NT.triagedLine(""), "");
+  assert.equal(NT.triagedLine(null), "");
+  assert.equal(NT.triagedLine("<users/1>"), "🧭 振り分け: users/1さん");                   // メンションに化けない
 });
-t("2行（intakeAssignLines）: 伺える方＋振り分け担当／担当ありは担当の行／県が不明は伺える方なし", () => {
+t("担当あり: 👤 担当 → 🧭 振り分けた人（📍 と振り分け担当は出さない）", () => {
+  const area = [U("444444", "伺え", { serviceAreas: ["大阪府"], active: true, role: "staff" })];
+  const p = { prefecture: "大阪府", areaUsers: area, triageUsers: [U("333333", "振分")], assignee: U("222222", "職員 一郎") };
+  assert.deepEqual(NT.intakeAssignLines({ ...p, triagedName: "管理 太郎" }), [`👤 担当: ${m("222222")}`, "🧭 振り分け: 管理 太郎さん"]);
+  assert.deepEqual(NT.intakeAssignLines(p), [`👤 担当: ${m("222222")}`]);                  // 振り分けの記録が無い
+  assert.deepEqual(NT.intakeAssignLines({ ...p, assignee: { name: "職員 一郎" } }), ["👤 担当: 職員 一郎さん"]);
+  assert.deepEqual(NT.intakeAssignLines({ ...p, triagedName: "<users/1>" }), [`👤 担当: ${m("222222")}`, "🧭 振り分け: users/1さん"]);
+});
+t("2行（intakeAssignLines）: 伺える方＋振り分け担当／担当ありは👤の行／県が不明は伺える方なし", () => {
   const area = [U("444444", "伺え", { serviceAreas: ["大阪府"], active: true, role: "staff" })];
   const tri = [U("333333", "振分")];
   assert.deepEqual(NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: area, triageUsers: tri }),
-    [`📍 この地域（大阪府）に伺える方: ${m("444444")}`, `🧭 振り分け担当（大阪府）: ${m("333333")}`]);
+    [`📍 伺える方（大阪府）: 伺えさん`, `🧭 振り分け担当（大阪府）: ${m("333333")}`]);
   // 伺える人がいなければ 📍 は出さない
   assert.deepEqual(NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: [], triageUsers: tri }), [`🧭 振り分け担当（大阪府）: ${m("333333")}`]);
   // 練習生・無効の人は伺える方に出さない（今までの絞り込み）
   assert.deepEqual(NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: [U("555555", "練習", { serviceAreas: ["大阪府"], active: true, role: "trainee" })], triageUsers: tri }),
     [`🧭 振り分け担当（大阪府）: ${m("333333")}`]);
-  // 担当が決まっている: 🧭 の代わりに「担当」
+  // 担当が決まっている（名前だけで渡す形）: 「👤 担当」だけ
   assert.deepEqual(NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: area, triageUsers: tri, assignedName: "職員 一郎" }),
-    [`📍 この地域（大阪府）に伺える方: ${m("444444")}`, "担当: 職員 一郎さん"]);
+    ["👤 担当: 職員 一郎さん"]);
   // 県が不明: 伺える方は出さず、振り分け担当（県が不明）
   assert.deepEqual(NT.intakeAssignLines({ prefecture: "", areaUsers: area, triageUsers: [U("111111", "次田")] }), [`🧭 振り分け担当（県が不明）: ${m("111111")}`]);
-  assert.deepEqual(NT.intakeAssignLines({ prefecture: "", areaUsers: [], triageUsers: [], assignedName: "職員 一郎" }), ["担当: 職員 一郎さん"]);
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "", areaUsers: [], triageUsers: [], assignedName: "職員 一郎" }), ["👤 担当: 職員 一郎さん"]);
   // 振り分け担当がだれもいない: 「未設定」（メンションなし）・県が不明なら「県が不明」
   assert.deepEqual(NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: area, triageUsers: [] }),
-    [`📍 この地域（大阪府）に伺える方: ${m("444444")}`, "🧭 振り分け担当（大阪府）: 未設定"]);
+    [`📍 伺える方（大阪府）: 伺えさん`, "🧭 振り分け担当（大阪府）: 未設定"]);
   assert.deepEqual(NT.intakeAssignLines({ prefecture: "", areaUsers: area, triageUsers: [] }), ["🧭 振り分け担当（県が不明）: 未設定"]);
   assert.deepEqual(NT.intakeAssignLines({ prefecture: "東京都" }), ["🧭 振り分け担当（東京都）: 未設定"]);
   assert.equal(NT.triageUnsetLine(""), "🧭 振り分け担当（県が不明）: 未設定");
   assert.ok(!NT.triageUnsetLine("東京都").includes("<users/"));
   // 担当が決まっていれば、振り分け担当が空でも「未設定」は出ない
-  assert.deepEqual(NT.intakeAssignLines({ prefecture: "大阪府", triageUsers: [], assignedName: "職員 一郎" }), ["担当: 職員 一郎さん"]);
+  assert.deepEqual(NT.intakeAssignLines({ prefecture: "大阪府", triageUsers: [], assignedName: "職員 一郎" }), ["👤 担当: 職員 一郎さん"]);
 });
 t("まとめ（groupIntakeLines）: 全部同じなら1組・違えば案件ごとに見出し付き", () => {
-  const a = ["📍 この地域（東京都）に伺える方: x", "🧭 振り分け担当（東京都）: y"];
+  const a = ["📍 伺える方（東京都）: x", "🧭 振り分け担当（東京都）: y"];
   assert.deepEqual(NT.groupIntakeLines([{ caseNumber: 1, lines: a }, { caseNumber: 2, lines: a }]), a);
   assert.deepEqual(NT.groupIntakeLines([{ caseNumber: 1, lines: a }]), a);
   const b = ["🧭 振り分け担当（大阪府）: z"];
@@ -235,21 +247,21 @@ t("通知の文面: 県が違う2案件のまとめは「案件 #番号」の見
   const osaka = NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: area, triageUsers: [U("333333", "振分")] });
   const tokyo = NT.intakeAssignLines({ prefecture: "東京都", areaUsers: [], triageUsers: [U("111111", "次田")] });
   assert.equal(NT.groupIntakeLines([{ caseNumber: 12, lines: osaka }, { caseNumber: 34, lines: tokyo }]).join("\n"),
-    ["案件 #12", "📍 この地域（大阪府）に伺える方: <users/444444>", "🧭 振り分け担当（大阪府）: <users/333333>",
+    ["案件 #12", "📍 伺える方（大阪府）: 伺えさん", "🧭 振り分け担当（大阪府）: <users/333333>",
       "案件 #34", "🧭 振り分け担当（東京都）: <users/111111>"].join("\n"));
   assert.equal(NT.groupIntakeLines([{ caseNumber: 12, lines: osaka }, { caseNumber: 34, lines: osaka }]).join("\n"),
-    ["📍 この地域（大阪府）に伺える方: <users/444444>", "🧭 振り分け担当（大阪府）: <users/333333>"].join("\n"));
-  // 担当が違えば同じ県でも分ける
+    ["📍 伺える方（大阪府）: 伺えさん", "🧭 振り分け担当（大阪府）: <users/333333>"].join("\n"));
+  // 担当ありと担当なしは同じ県でも分ける
   const assigned = NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: area, triageUsers: [], assignedName: "職員 一郎" });
   assert.equal(NT.groupIntakeLines([{ caseNumber: 1, lines: osaka }, { caseNumber: 2, lines: assigned }]).join("\n"),
-    ["案件 #1", ...osaka, "案件 #2", "📍 この地域（大阪府）に伺える方: <users/444444>", "担当: 職員 一郎さん"].join("\n"));
+    ["案件 #1", ...osaka, "案件 #2", "👤 担当: 職員 一郎さん"].join("\n"));
 });
 t("通知の文面: 担当あり・県が不明・メンションの形・chatUserId の無い人はメールを出さず「名前さん」", () => {
-  assert.equal(NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: [], triageUsers: [], assignedName: "職員 一郎" }).join("\n"), "担当: 職員 一郎さん");
+  assert.equal(NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: [], triageUsers: [], assignedName: "職員 一郎" }).join("\n"), "👤 担当: 職員 一郎さん");
   assert.equal(NT.intakeAssignLines({ prefecture: "", triageUsers: [U("111111", "次田")] }).join("\n"), "🧭 振り分け担当（県が不明）: <users/111111>");
   const noChat = { email: "secret-mail@example.test", displayName: "連絡 太郎" };
   const line = NT.intakeAssignLines({ prefecture: "大阪府", areaUsers: [{ ...noChat, serviceAreas: ["大阪府"], active: true, role: "staff" }], triageUsers: [noChat] }).join("\n");
-  assert.equal(line, "📍 この地域（大阪府）に伺える方: 連絡 太郎さん\n🧭 振り分け担当（大阪府）: 連絡 太郎さん");
+  assert.equal(line, "📍 伺える方（大阪府）: 連絡 太郎さん\n🧭 振り分け担当（大阪府）: 連絡 太郎さん");
   assert.ok(!line.includes("secret-mail") && !line.includes("@"), line);
   assert.match(NT.intakeAssignLines({ prefecture: "大阪府", triageUsers: [U("123456", "x")] })[0], /^🧭 振り分け担当（大阪府）: <users\/123456>$/);
 });

@@ -1416,12 +1416,13 @@ sequenceDiagram
 ## §C27 新規の受付通知に、伺える地域のスタッフを @メンション（2026-12-04・ブランチ `feat/area-mention`）
 
 - 次田さん決定（12/04）: §C25 の `users.serviceAreas` を使い、LP からの**新しい案件**の受付通知（【新規】【新規・ご発注】）の末尾に1行足す。
-  `📍 この地域（大阪府）に伺える方: <users/…> <users/…> ほか3名`
+  `📍 伺える方（大阪府）: 山田さん 佐藤さん ほか3名`
 - 対象: その県を選んでいて、有効（`active === true`）でロールが admin／staff／未設定の人。練習生・閲覧のみ・倉庫・無効は外す（`roleAllows(user,"editor")` と同じ考え方）。Chat ID（`chatUserId`）が無い人は「名前さん」
 - 並びはメール順・最大10人、超えた分は「ほか◯名」。該当者がいなければ行ごと出さない（今までどおりの投稿）
 - 読み方: `users` を `serviceAreas array-contains <県>` で引く（単一項目なので複合インデックス不要）。読めなかったら空文字で、通知そのものは送る
 - 対象外（変えていない）: 既存案件への追記【追記】・見積もり作成の通知（既定オフ）・担当決定【担当】・受注後の通知（業務通知）・今日の対応
-- コード: `functions/notify-text.mjs` の `canTakeArea`・`areaMentionLine`／`functions/index.js` の `areaMentionFor`（webhookLpInquiry の新規案件の通知だけ）。テスト `scripts/test-notify-text.mjs`
+- コード: `functions/notify-text.mjs` の `canTakeArea`・`areaNameLine`／`functions/index.js` の `intakeLinesFor`。テスト `scripts/test-notify-text.mjs`
+- **2026-12-23 変更**: 📍 の行はメンションをやめ、名前だけ（「名前さん」）にした。担当が決まっている案件には 📍 を出さない（出し分けは「受付通知の「人」の行」の段落）
 
 ## §C28 署名済みの承諾書のファイル（PDF・画像）を CRM に保管（2026-12-04・ブランチ `feat/consent-signed-pdf`）
 
@@ -1500,7 +1501,7 @@ sequenceDiagram
 
 **振り分けた人の記録（Functions `onCaseAssigned`）**: 条件は `accept-flow.js` の `shouldRecordTriage`（担当が空→人・triagedBy がまだ無い・assignedBy がある・assignedAt が変わった・対象外／統合元でない）。「自分で自分」の通知取りやめ（isSelfAssign）の**前**に `recordTriagedBy` が書く（トランザクションで最新の案件を読み直して「まだ空」を確かめる）。統合（mergeInto）は assignedBy が無いので書かれない。この書き込みで再発火しても、担当が変わっていないので `shouldNotifyAssign` が false＝ループしない。
 
-**受付通知の2行**（`notify-text.mjs` の `intakeAssignLines`・`groupIntakeLines`。`index.js` の `intakeLinesFor`）: 【新規】【新規・ご発注】【追記】【見積】【受注】の5種類。`📍 この地域（◯◯県）に伺える方: @…`（県が分かり該当者がいるときだけ）＋ `🧭 振り分け担当（◯◯県）: @…`／担当が決まっていれば `担当: ◯◯さん`（🧭 の代わり）／県が不明なら `🧭 振り分け担当（県が不明）: @次田さん`（📍 は出さない）。県は 渡された県 → 事業所の prefecture → 事業所の住所からの推定。まとめ見積もり・まとめ受注は案件ごとに行を作り、全部同じなら1組・違えば「案件 #番号」の見出しで分ける。【見積】の ON/OFF（`notifyQuoteChat`）は変えていない。
+**受付通知の「人」の行**（2026-12-23 変更）（`notify-text.mjs` の `intakeAssignLines`・`groupIntakeLines`。`index.js` の `intakeLinesFor`）: 【新規】【新規・ご発注】【追記】【見積】【受注】の5種類。順は人の行（👤 か 📍）→ 🧭。担当あり（`assignedUserId`）: `👤 担当: @本人`（Chat ID が無ければ「名前さん」）＋ `🧭 振り分け: ◯◯さん`（名前だけ。`triagedByName`／`triagedBy` が無い案件は出さない）。📍 は出さず、users の地域検索もしない。担当なし: `📍 伺える方（◯◯県）: 山田さん …`（名前だけでメンションしない。県が分かり該当者がいるときだけ）＋ `🧭 振り分け担当（◯◯県）: @…`／`未設定`／県が不明なら `🧭 振り分け担当（県が不明）: …`（📍 は出さない）。県は 渡された県 → 事業所の prefecture → 事業所の住所からの推定。まとめ見積もり・まとめ受注は案件ごとに行を作り、全部同じなら1組・違えば「案件 #番号」の見出しで分ける。【見積】の ON/OFF（`notifyQuoteChat`）は変えていない。
 
 **画面**: 設定「振り分け担当（都道府県ごと）」（`admin/js/triage-ui.js`・管理者だけの画面）／ホーム「振り分け待ち」（0件は出さない・`admin/js/triage-wait.js`・範囲は受け持つ県／管理者と既定の人は全部）／案件一覧の絞り込み「振り分け待ち」と `?triage=wait`。
 

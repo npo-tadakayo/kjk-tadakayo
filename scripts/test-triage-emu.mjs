@@ -157,9 +157,9 @@ const NOCHAT = "（Chat の投稿が控えられていません）";
   const r = await http("webhookLpInquiry", lp());
   const t = chats[0] || NOCHAT;
   check("【新規】200", r.status === 200 && r.body.caseId, JSON.stringify(r));
-  check("  📍 この地域（大阪府）に伺える方: @伺え 太郎", t.includes("📍 この地域（大阪府）に伺える方: <users/444444>"), t);
+  check("  📍 伺える方（大阪府）: 伺え 太郎さん（メンションなし）", t.includes("📍 伺える方（大阪府）: 伺え 太郎さん"), t);
   check("  🧭 振り分け担当（大阪府）: 設定した2人", t.includes("🧭 振り分け担当（大阪府）: <users/333333> <users/222222>"), t);
-  check("  担当の行は出ない（作ったばかりで担当がいない）", !t.includes("担当: "), t);
+  check("  担当の行は出ない（作ったばかりで担当がいない）", !t.includes("👤"), t);
 }
 {
   chats.length = 0;
@@ -181,7 +181,13 @@ const NOCHAT = "（Chat の投稿が控えられていません）";
   chats.length = 0;
   await http("webhookLpInquiry", { ...body });
   const t3 = chats[0] || NOCHAT;
-  check("  担当が決まっていれば「担当: 職員 一郎さん」（🧭 の代わり）", t3.includes("担当: 職員 一郎さん") && !t3.includes("🧭"), t3);
+  // STAFF の chatUserId の有無に依らないよう、行の頭と 📍・🧭 の有無で確かめる
+  check("  担当が決まっていれば「👤 担当: 」だけ（📍 なし・振り分けの記録が無ければ 🧭 なし）", t3.includes("👤 担当: ") && !t3.includes("📍") && !t3.includes("🧭"), t3);
+  await cd(r1.body.caseId).update({ triagedBy: ADMIN, triagedByName: "管理 太郎" });
+  chats.length = 0;
+  await http("webhookLpInquiry", { ...body });
+  const t4 = chats[0] || NOCHAT;
+  check("  振り分けの記録があれば「🧭 振り分け: 管理 太郎さん」（名前だけ）", t4.includes("👤 担当: ") && t4.includes("🧭 振り分け: 管理 太郎さん") && !t4.includes("📍") && !t4.includes("<users/111111>"), t4);
 }
 
 section("C. 【見積】の通知に振り分けの行が入る（1事業所・まとめ）");
@@ -196,7 +202,7 @@ section("C. 【見積】の通知に振り分けの行が入る（1事業所・�
   const r = await http("webhookMitsumori", mitsu({ email: "q1@example.test", officeName: "見積事業所1" }));
   const t = chats[0] || NOCHAT;
   check("【見積】1事業所: 200", r.status === 200 && r.body.caseId, JSON.stringify(r.body));
-  check("  本文に intakeLinesFor の結果（📍 伺える方・🧭 振り分け担当）が入る", t.includes("【見積】") && t.includes("📍 この地域（大阪府）に伺える方: <users/444444>") && t.includes("🧭 振り分け担当（大阪府）: <users/333333> <users/222222>"), t);
+  check("  本文に intakeLinesFor の結果（📍 伺える方・🧭 振り分け担当）が入る", t.includes("【見積】") && t.includes("📍 伺える方（大阪府）: 伺え 太郎さん") && t.includes("🧭 振り分け担当（大阪府）: <users/333333> <users/222222>"), t);
 
   chats.length = 0;
   const g = await http("webhookMitsumori", {
@@ -208,7 +214,7 @@ section("C. 【見積】の通知に振り分けの行が入る（1事業所・�
   });
   const tg = chats[0] || NOCHAT;
   check("【見積】まとめ: 200", g.status === 200, JSON.stringify(g.body));
-  check("  県が違う2件は「案件 #番号」の見出しで分かれる", /案件 #\d+\n📍 この地域（大阪府）[^\n]*\n🧭 振り分け担当（大阪府）[^\n]*\n案件 #\d+\n🧭 振り分け担当（東京都）: <users\/111111>/.test(tg), tg);
+  check("  県が違う2件は「案件 #番号」の見出しで分かれる", /案件 #\d+\n📍 伺える方（大阪府）[^\n]*\n🧭 振り分け担当（大阪府）[^\n]*\n案件 #\d+\n🧭 振り分け担当（東京都）: <users\/111111>/.test(tg), tg);
 }
 
 console.log(results.join("\n"));
