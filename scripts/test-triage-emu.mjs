@@ -56,7 +56,7 @@ await db.collection("users").doc(AREA).set({ active: true, role: "staff", displa
 await db.collection("appConfig").doc("settings").set({
   receptionChatWebhookUrl: HOOK, lpLegacyCloseDate: "2099-12-31",
   notifyQuoteChat: true, orderByConsent: false, mitsumoriLegacyCloseDate: "2099-12-31",
-  triageAssignees: { "大阪府": [TRI, STAFF], "東京都": [ADMIN], "unknownPref": [ADMIN] }, // 北海道は空（未設定）
+  triageAssignees: { "大阪府": [TRI, STAFF], "東京都": [ADMIN], "unknownPref": [ADMIN] }, // 北海道は空（未設定 → 県が分からない問い合わせの担当が代わり）
 });
 
 const cd = (id) => db.collection("cases").doc(id);
@@ -165,7 +165,8 @@ const NOCHAT = "（Chat の投稿が控えられていません）";
   chats.length = 0;
   await http("webhookLpInquiry", lp({ prefecture: "北海道", city: "札幌市", postalCode: "060-0001" }));
   const t = chats[0] || NOCHAT;
-  check("空の県: 隠れた既定の人はいない・「未設定」と出てメンションは付かない", t.includes("🧭 振り分け担当（北海道）: 未設定") && !t.includes("<users/111111>"), t);
+  // その県が空なら「県が分からない問い合わせ」の担当（ADMIN）を代わりに鳴らす（2026-12-23 次田さん決定）。それも空なら「未設定」（単体テストで確認）
+  check("空の県: 「県が分からない問い合わせ」の担当を代わりに鳴らす", t.includes("🧭 振り分け担当（北海道・未設定のため代わり）: <users/111111>"), t);
   check("  伺える方がいなければ 📍 の行は出ない", !t.includes("📍"), t);
 }
 {
