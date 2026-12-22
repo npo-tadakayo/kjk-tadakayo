@@ -101,12 +101,13 @@
           <option value="alert">止まっている案件（赤のみ）</option>
         </select>
         <!-- 担当がいなくて終わっていない案件（ホームの「振り分け待ち」と同じ範囲＝自分が受け持つ県の分・管理者は全部・2026-12-14） -->
-        <span style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px">
+        <!-- 説明はふだん隠し、選択欄にマウスを乗せる・キーボードで選んだときに吹き出しで出す（並びを窮屈にしない・2026-12-22） -->
+        <span class="filter-hint-wrap">
           <select id="triageFilter" aria-label="振り分け待ちで絞り込み" aria-describedby="triageHint">
             <option value="">振り分け（すべて）</option>
             <option value="wait">振り分け待ち</option>
           </select>
-          <small id="triageHint" style="font-size:12px;color:var(--color-ink-muted);max-width:19em">振り分け待ち＝担当がいない・まだ終わっていない・自分の受け持つ県の案件（管理者は全部）</small>
+          <small id="triageHint" class="filter-hint" role="tooltip">振り分け待ち＝担当がいない・まだ終わっていない・自分の受け持つ県の案件（管理者は全部）</small>
         </span>
         <select id="sourceFilter">
           <option value="">すべての流入</option>

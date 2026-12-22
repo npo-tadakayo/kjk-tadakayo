@@ -1417,3 +1417,17 @@ th.sortable .sort-ind { font-size: 10px; color: var(--color-primary-dark); }
 .settings-savebar-status { font-size: 13px; flex: 1 1 200px; min-width: 0; color: var(--color-ink-muted); }
 .settings-savebar.is-dirty .settings-savebar-status { color: var(--color-warning-text); font-weight: 600; }
 .settings-savebar .btn { min-height: 44px; }
+
+/* 絞り込みの説明の吹き出し（案件一覧の「振り分け待ち」・2026-12-22）。ふだんは隠し、マウスを乗せる・フォーカスで出す */
+.filter-hint-wrap { position: relative; display: inline-flex; }
+.filter-hint {
+  position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 15;
+  width: 19em; padding: 6px 10px; border-radius: 6px;
+  background: var(--color-ink, #2b2b2b); color: #fff; font-size: 12px; line-height: 1.5;
+  box-shadow: 0 2px 8px rgba(0,0,0,.15);
+  opacity: 0; visibility: hidden; transition: opacity .12s;
+  pointer-events: none;
+}
+.filter-hint-wrap:hover .filter-hint,
+.filter-hint-wrap:focus-within .filter-hint { opacity: 1; visibility: visible; }
+@media (prefers-reduced-motion: reduce) { .filter-hint { transition: none; } }

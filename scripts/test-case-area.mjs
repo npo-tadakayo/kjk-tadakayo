@@ -67,7 +67,8 @@ t("画面: 所在地の1列・未登録は都道府県だけ・CSV は3列のま
   assert.match(js, /対象外の案件だけがあります/); // 全部が対象外のときは「対象外も表示」を案内する
   assert.match(js, /"地域","都道府県","市町村"/);
   assert.match(js, /data-clear-filters/);
-  assert.match(html, /id="triageHint"/);
+  assert.match(html, /id="triageHint" class="filter-hint" role="tooltip"/); // 説明は吹き出し（ふだんは隠す）
+  assert.match(read("admin/css/crm.css"), /\.filter-hint-wrap:focus-within \.filter-hint/); // キーボードでも出る
 });
 
 console.log(`合計: ${n}/${n} 合格`);
