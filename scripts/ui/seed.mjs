@@ -253,6 +253,21 @@ export async function deleteNoServiceCase() {
   await req("DELETE", `${DOCS()}/cases/${NOSVC_CASE.id}`).catch(() => {});
 }
 
+// 住所が未登録の案件（2026-12-22・都道府県の絞り込みの確認用）。事業所の無い案件を、確かめる直前に足して直後に消す
+const NOAREA_ID = "ui-case-noarea";
+export async function putNoAreaCase() {
+  assertLocal();
+  const now = new Date();
+  await req("PATCH", `${DOCS()}/cases/${NOAREA_ID}`, { fields: fields({
+    caseNumber: 97, officeName: "【確認用】住所なし", corpName: "【確認用】法人", source: "manual", status: 3,
+    assignedUserId: USERS.staff.email, assignedUserName: USERS.staff.name, receivedAt: now, updatedAt: now, cardReaders: [],
+  }) });
+}
+export async function deleteNoAreaCase() {
+  assertLocal();
+  await req("DELETE", `${DOCS()}/cases/${NOAREA_ID}`).catch(() => {});
+}
+
 // 保存済みの見積書PDFがある見積もり（2026-12-13 U8・送付ボタンの確認画面の確認用）。
 // 一覧の件数などを変えないよう、seed には入れず、確かめる直前に足して直後に消す。まだ送っていない（mailedAt なし）
 export const SENDQ = { caseId: "ui-case-sendq", quoteId: "ui-quote-sendq", caseNumber: 98, estNo: "EST-UI-0098", totalIncl: 123456, email: "contact@example.com", office: OFFICES.A };

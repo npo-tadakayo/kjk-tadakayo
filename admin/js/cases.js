@@ -21,7 +21,7 @@ import { assigneeLabel, triagedLabel, userNameMap } from "/js/assignee-label.js"
 import { PURPOSE, peopleChoices } from "/js/people-pick.js"; // 担当営業の候補の決まり（案件の画面と同じ・2026-12-20）
 import { attachAssigneePicker, assigneePickerButtonHtml } from "/js/assignee-picker.js"; // 担当営業を打って絞り込んで選ぶ（2026-12-20）
 import { saveAssigneeToCase, assigneeToastText, practiceUsers } from "/js/assignee-save.js"; // 担当営業の保存の正本（案件の画面と共通）
-import { areaOf, REGIONS, PREFECTURES } from "/js/area.js";
+import { areaOf, PREFECTURES } from "/js/area.js";
 import { validateNewCaseInput, newCaseOfficeAddress } from "/js/case-copy.js"; // 新規案件登録の入力の確かめ（2026-12-13 P1）
 import { visitFull, FORMAT_LABELS } from "/js/schedule-core.js";
 import { countBusinessDaysOver, FIRST_CONTACT_LIMIT } from "/js/first-contact.js";
@@ -32,7 +32,7 @@ import { caseProgress, caseStaleLevel, resolveStaleConfig, staleFilterMatch,
   progressDotsHtml, progressAriaLabel, statusChangePatch } from "/js/case-progress.js";
 import { matchesSearch, caseSearchFields } from "/js/search-rules.js"; // 文字のゆれを吸収する検索（2026-12-13 2-5b・S5・S6）
 import { attachSelectFilterById } from "/js/select-filter.js"; // 打って絞れる入力欄（2-5b・S7）
-import { sortPrefsNorth, sortCitiesByPref } from "/js/sort-rules.js"; // 並び順の決まり（2026-12-13 2-5a）
+import { AREA_NONE, areaMatch, areaFilterState, placeLabel, comparePlace, officeCodeOf } from "/js/case-area.js"; // 住所の絞り込み・所在地（2026-12-22）
 import { orderByConsentOn } from "/js/order-consent.js"; // 「発注（承諾書）」の名前（スイッチがオンのとき）
 
 const app = initializeApp(firebaseConfig);
@@ -140,7 +140,7 @@ let currentAuthUser = null; // 保存の assignedBy などに使うログイン�
 // ?assigned=none は「担当営業が決まっていない案件」＝ステータス3〜13（失注除く）かつ assignedUserId 未設定。
 // 対応するプルダウンUIは無いため、既存の絞り込みセレクトは増やさず表示側だけを絞り込む。
 const urlParams = new URLSearchParams(location.search);
-const urlAssignedNone = urlParams.get("assigned") === "none";
+let urlAssignedNone = urlParams.get("assigned") === "none";
 function matchAssignedNone(c) {
   return !urlAssignedNone || (ENGAGED_STATUSES.includes(Number(c.status)) && !c.assignedUserId);
 }
@@ -174,7 +174,6 @@ function applyAreas() {
 }
 
 const NUMERIC_FIELDS = ["caseNumber", "status"];
-const AREA_FIELDS = ["prefecture", "region", "city"];
 const DATE_FIELDS = ["receivedAt", "updatedAt"];
 function sortValue(c, f) {
   if (DATE_FIELDS.includes(f)) { const v = c[f]; return v?.toMillis ? v.toMillis() : (v ? new Date(v).getTime() : 0); }
@@ -185,15 +184,19 @@ function sortValue(c, f) {
   if (f === "assignedUserName") return c.assignedUserId ? assigneeLabel(c, userNames) : "";
   // 振り分けた人も名前で並べる（いない案件は空文字・2026-12-21 決定2）
   if (f === "triagedByName") return triagedLabel(c, userNames);
-  // 住所系は案件の項目ではなく事業所から導出した値（_area）で並べる。
-  // 未登録は空文字なので、昇順なら先頭・降順なら末尾に固まる（意図どおり）。
-  if (AREA_FIELDS.includes(f)) return c._area?.[f] || "";
   return (c[f] || "").toString();
 }
 function sortCases(arr) {
   const { field, dir } = sortState;
   const m = dir === "asc" ? 1 : -1;
   return [...arr].sort((a, b) => {
+    // 所在地は案件の項目ではなく事業所から導出した値（_area）で並べる（北から・昇順は未登録が末尾）
+    if (field === "prefecture") {
+      // 都道府県が空の案件は、昇順でも降順でも末尾にまとめる（向きを変えても先頭に空が並ばないように）
+      const na = !a._area?.prefecture, nb = !b._area?.prefecture;
+      if (na !== nb) return na ? 1 : -1;
+      return comparePlace(a._area, b._area) * m;
+    }
     const va = sortValue(a, field), vb = sortValue(b, field);
     if (typeof va === "number" && typeof vb === "number") return (va - vb) * m;
     return String(va).localeCompare(String(vb), "ja") * m;
@@ -226,12 +229,6 @@ function currentFilters() {
   };
 }
 
-// 住所が未登録の案件を選べるようにする値（空文字だと「すべて」と区別できないため）
-const AREA_NONE = "__none__";
-function areaMatch(value, selected) {
-  if (!selected) return true;
-  return selected === AREA_NONE ? !value : value === selected;
-}
 // 見積もり・申し込みの状態（計画書 §4.4）。latestQuoteId / orderedVia は Functions が
 // 見積もり作成・Web申込のときに案件へ書く値。手動で注文ステータスにした案件は orderedVia を持たない。
 function quoteMatch(c, selected) {
@@ -261,48 +258,60 @@ function matchFilters(c, { search, statusFilter, sourceFilter, quoteFilter, inte
   // 失注の理由（失注案件だけが対象。理由なしは「未記入」で選べる）
   const matchLost = !lostFilter || (Number(c.status) === LOST
     && (lostFilter === REFERRAL_NONE ? !LOST_REASONS[c.lostReason] : c.lostReason === lostFilter));
-  const a = c._area || {};
-  const matchArea = areaMatch(a.region, regionFilter)
-    && areaMatch(a.prefecture, prefFilter)
-    && areaMatch(a.city, cityFilter);
+  const matchArea = areaMatch(c._area, { region: regionFilter, pref: prefFilter, city: cityFilter });
   return matchSearch && matchStatus && matchSource && quoteMatch(c, quoteFilter)
     && intentMatch(c, intentFilter) && matchReferral && matchLost && matchArea
     && matchAssignee(c.assignedUserId, assigneeFilter, myEmail);
 }
 
 // 地域→都道府県→市町村の順に絞り込む。上位を選ぶと、下位の選択肢は
-// その範囲に実際に案件がある値だけに減る（存在しない組み合わせを選ばせないため）。
-function populateAreaFilters() {
+// その範囲に実際に案件がある値だけに減る（存在しない組み合わせを選ばせないため）。決まりは case-area.js。
+function populateAreaFilters(changed = "") {
   const region = document.getElementById("regionFilter");
   const pref = document.getElementById("prefFilter");
   const city = document.getElementById("cityFilter");
   if (!region || !pref || !city) return;
 
   const rows = allCases.filter((c) => c.archived ? document.getElementById("showArchived")?.checked : true);
-  const hasBlank = rows.some((c) => !c._area?.prefecture);
+  const st = areaFilterState(rows.map((c) => c._area), { region: region.value, pref: pref.value, city: city.value }, changed);
 
-  const fill = (sel, values, allLabel, noneLabel) => {
-    const keep = sel.value;
+  const fill = (sel, values, allLabel, value, extra = "") => {
     sel.innerHTML = `<option value="">${allLabel}</option>`
-      + values.map((v) => `<option value="${escHtml(v)}">${escHtml(v)}</option>`).join("")
-      + (hasBlank ? `<option value="${AREA_NONE}">${noneLabel}</option>` : "");
-    sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
+      + values.map((v) => `<option value="${escHtml(v)}">${escHtml(v)}</option>`).join("") + extra;
+    sel.value = value;
   };
+  fill(region, st.regions, "すべての地域", st.values.region);
+  fill(pref, st.prefs, "すべての都道府県", st.values.pref,
+    st.hasBlank ? `<option value="${AREA_NONE}">住所が未登録</option>` : "");
+  fill(city, st.cities, "すべての市町村", st.values.city);
+  city.disabled = st.cityDisabled;
+}
 
-  // 地域は8地方区分の固定順（データに無い地域も並べると選べてしまうので、あるものだけ）
-  const regionsPresent = REGIONS.filter((r) => rows.some((c) => c._area?.region === r));
-  fill(region, regionsPresent, "すべての地域", "住所が未登録");
-
-  const inRegion = (c) => (!region.value || region.value === AREA_NONE)
-    ? true : c._area?.region === region.value;
-  // 都道府県は北から・市町村は都道府県の北から順に名前順（2026-12-13 2-5a・S1・S4・D-SORT-01）
-  const prefs = sortPrefsNorth(rows.filter(inRegion).map((c) => c._area?.prefecture));
-  fill(pref, prefs, "すべての都道府県", "住所が未登録");
-
-  const inPref = (c) => (!pref.value || pref.value === AREA_NONE)
-    ? true : c._area?.prefecture === pref.value;
-  const cities = sortCitiesByPref(rows.filter(inRegion).filter(inPref).map((c) => c._area || {}));
-  fill(city, cities, "すべての市町村", "住所が未登録");
+// 0件のときの「絞り込みを全部外す」。検索・選択欄・超過のみ・URL 由来の絞り込みを外す（並び順と「対象外も表示」はそのまま）
+function clearAllFilters() {
+  document.getElementById("searchInput").value = "";
+  ["statusFilter", "staleFilter", "triageFilter", "sourceFilter", "quoteFilter", "intentFilter", "referralFilter",
+    "lostFilter", "regionFilter", "prefFilter", "cityFilter"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  const assigneeSel = document.getElementById("assigneeFilter");
+  // 担当の「打って絞り込み」の欄に残った文字も消す（選択肢を元に戻す）
+  const assigneeTyped = assigneeSel.previousElementSibling;
+  if (assigneeTyped && assigneeTyped.classList.contains("select-filter") && assigneeTyped.value) {
+    assigneeTyped.value = ""; assigneeTyped.dispatchEvent(new Event("input"));
+  }
+  if (assigneeSel.value) { // 手で「全員」に選び直したのと同じく覚え直す
+    assigneeSel.value = ""; assigneeSel.dataset.pref = ""; savePref("cases.assignee", "");
+  }
+  firstContactOnly = false;
+  urlAssignedNone = false;
+  const u = new URL(location.href);
+  ["assigned", "assignee", "status", "stale", "triage"].forEach((k) => u.searchParams.delete(k));
+  history.replaceState(null, "", u.pathname + u.search + u.hash);
+  populateAreaFilters();
+  clearWork(); // ?work= を外して描き直す
+  document.getElementById("searchInput").focus();
 }
 
 // 初期連絡（申込から5営業日以内・土日祝と12/29〜1/3は数えない）の超過。「新規受信」(status 1) のまま・対象外でない案件だけが対象。
@@ -348,22 +357,32 @@ function renderCases() {
   const empty = document.getElementById("emptyEl");
   document.getElementById("loadingEl").style.display = "none";
 
-  if (filtered.length === 0) {
+  // キャラクターの絵は、案件が1件も無いときだけ。絞り込みで0件のときは表の見出しを残して中で知らせる（2026-12-22）
+  if (allCases.length === 0) {
     table.style.display = "none";
     empty.style.display = "block";
-    tbody.innerHTML = ""; // 前回の行を残すと、絞り込みで0件のとき古い行がDOMに居座る
-    // B1: 「条件に合致しない」と「そもそも0件」を区別
-    const hasFilter = !!(f.search || f.statusFilter || f.sourceFilter || f.quoteFilter || f.intentFilter || f.referralFilter || f.lostFilter
-      || f.regionFilter || f.prefFilter || f.cityFilter || urlAssignedNone || !!workKey || firstContactOnly || f.staleFilter || f.triageFilter);
+    tbody.innerHTML = "";
     const msg = empty.querySelector("p");
-    if (msg) msg.textContent = hasFilter
-      ? "条件に合う案件がありません（検索・絞り込みを変えてみてください）"
-      : (allCases.length === 0 ? "案件がまだ登録されていません" : "案件がありません");
+    if (msg) msg.textContent = "案件がまだ登録されていません";
     return;
   }
 
   table.style.display = "table";
   empty.style.display = "none";
+
+  if (filtered.length === 0) {
+    const cols = table.querySelectorAll("thead th").length;
+    // 絞り込みが何も無いのに0件＝全部が対象外。外すボタンでは出てこないので、「対象外も表示」を案内する
+    const anyFilter = !!(f.search || f.statusFilter || f.sourceFilter || f.quoteFilter || f.intentFilter || f.referralFilter || f.lostFilter
+      || f.regionFilter || f.prefFilter || f.cityFilter || f.assigneeFilter || urlAssignedNone || !!workKey || firstContactOnly || f.staleFilter || f.triageFilter);
+    tbody.innerHTML = anyFilter
+      ? `<tr class="no-match-row"><td colspan="${cols}" data-viewer-ok>
+      <div class="no-match"><span>条件に合う案件がありません</span>
+      <button type="button" class="btn btn-ghost" data-clear-filters>絞り込みを全部外す</button></div></td></tr>`
+      : `<tr class="no-match-row"><td colspan="${cols}" data-viewer-ok>
+      <div class="no-match"><span>表示できる案件がありません（対象外の案件だけがあります。「対象外も表示」に印を付けると出ます）</span></div></td></tr>`;
+    return;
+  }
 
   tbody.innerHTML = filtered.map((c) => {
     const over = firstContactOver(c, now);
@@ -375,15 +394,14 @@ function renderCases() {
       <td class="col-office">
         <div style="font-weight:500">${escHtml(c.officeName || "—")}${c.archived ? archivedBadge(c) : ""}</div>
         ${c.corpName ? `<div style="font-size:12px;color:var(--color-ink-muted)">${escHtml(c.corpName)}</div>` : ""}
+        ${officeCodeHtml(c)}
         <div style="margin-top:2px">${serviceTypeBadge(c, escHtml)}</div>
       </td>
+      <td>${escHtml(placeLabel(c._area)) || areaBlank()}</td>
       <td><span class="badge badge-${c.status}"${Number(c.status) === LOST ? ` title="失注の理由: ${escHtml(lostReasonLabel(c))}${c.lostReasonNote ? `（${escHtml(c.lostReasonNote)}）` : ""}"` : ""}>${STATUS_LABELS[c.status] || "—"}</span>${Number(c.status) === LOST ? `<div style="font-size:11px;color:var(--color-ink-muted);margin-top:2px">${escHtml(lostReasonLabel(c))}</div>` : ""}${over > 0 ? ` <span style="display:inline-block;font-size:11px;font-weight:700;color:#fff;background:#c02828;border-radius:10px;padding:1px 8px;white-space:nowrap" title="申込から${FIRST_CONTACT_LIMIT}営業日を超えています">初期連絡 超過${over}日</span>` : ""}${progressDotsHtml(pg.p, pg.days, pg.level, pg.cfg)}</td>
       <td class="col-assignee">${assigneeCellHtml(c)}</td>
       <td class="col-triage">${escHtml(triagedLabel(c, userNames)) || "—"}</td>
       <td>${escHtml(c.contactName || "") || "—"}</td>
-      <td>${escHtml(c._area?.region || "") || areaBlank()}</td>
-      <td>${escHtml(c._area?.prefecture || "") || areaBlank()}</td>
-      <td>${escHtml(c._area?.city || "") || areaBlank()}</td>
       <td>${SOURCE_LABELS[c.source] || c.source || "—"}${intentBadge(c)}</td>
       <td>${escHtml(referralLabel(c.referralSource, appSettings)) || "—"}</td>
       <td>${c.visitDate ? escHtml(visitFull(c.visitDate, c.visitTimeFrom)) : "—"}</td>
@@ -391,6 +409,12 @@ function renderCases() {
       <td>${formatDate(c.updatedAt)}</td>
     </tr>
   `; }).join("");
+}
+
+// 事業所名の下の事業所番号（無ければ何も出さない）
+function officeCodeHtml(c) {
+  const code = officeCodeOf(c, officesById[c.officeId]);
+  return code ? `<div style="font-size:12px;color:var(--color-ink-muted)">事業所番号 ${escHtml(code)}</div>` : "";
 }
 
 // 担当営業のセル。変えられる人には打って絞り込めるボタン、閲覧のみには名前だけ（案件の画面と同じ決まり・2026-12-20）
@@ -549,7 +573,7 @@ function exportCsv() {
   const rows = getFilteredCases();
   if (rows.length === 0) { toast("出力対象の案件がありません"); return; }
   const headers = ["案件番号","事業所名","法人名","担当者","地域","都道府県","市町村","電話","メール","流入元","ご希望","紹介元",
-    "ステータス","失注の理由","担当営業","振り分け","訪問予定日","訪問開始","訪問終了","訪問形式","補助金区分","想定補助額","受信日時","最終更新","事業種別"];
+    "ステータス","失注の理由","担当営業","振り分け","訪問予定日","訪問開始","訪問終了","訪問形式","補助金区分","想定補助額","受信日時","最終更新","事業種別","事業所番号"];
   const lines = [headers.join(",")];
   rows.forEach((c) => {
     lines.push([
@@ -564,6 +588,7 @@ function exportCsv() {
       c.subsidyCategory || "", c.expectedSubsidyAmount || "",
       fmtFull(c.receivedAt), fmtFull(c.updatedAt),
       c.serviceType || "", // 事業種別は既存の列の並びを変えないよう最後に足す（2026-11-01）
+      officeCodeOf(c, officesById[c.officeId]), // 事業所番号も同じ理由で最後に足す（2026-12-22）
     ].map(csvCell).join(","));
   });
   const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
@@ -745,9 +770,12 @@ onAuthStateChanged(auth, async (user) => {
   document.getElementById("lostFilter")?.addEventListener("change", renderCases);
   document.getElementById("showArchived")?.addEventListener("change", () => { populateAreaFilters(); renderCases(); });
   // 上位を変えたら下位の選択肢を作り直す（存在しない組み合わせを残さない）
-  document.getElementById("regionFilter")?.addEventListener("change", () => { populateAreaFilters(); renderCases(); });
-  document.getElementById("prefFilter")?.addEventListener("change", () => { populateAreaFilters(); renderCases(); });
+  document.getElementById("regionFilter")?.addEventListener("change", () => { populateAreaFilters("region"); renderCases(); });
+  document.getElementById("prefFilter")?.addEventListener("change", () => { populateAreaFilters("pref"); renderCases(); });
   document.getElementById("cityFilter")?.addEventListener("change", renderCases);
+  document.getElementById("casesBody").addEventListener("click", (e) => {
+    if (e.target.closest("[data-clear-filters]")) clearAllFilters();
+  });
   document.getElementById("exportCsvBtn").addEventListener("click", exportCsv);
   document.getElementById("dupCheckBtn")?.addEventListener("click", openDupModal);
   document.getElementById("dupModalClose")?.addEventListener("click", closeDupModal);
@@ -769,7 +797,8 @@ onAuthStateChanged(auth, async (user) => {
   };
   {
     const saved = loadPref("cases.sort", "");
-    const [f, d] = saved.split(":");
+    let [f, d] = saved.split(":");
+    if (f === "region" || f === "city") f = "prefecture"; // 列をまとめる前に覚えた並び順（2026-12-22）
     if (f && (d === "asc" || d === "desc")) sortState = { field: f, dir: d };
     syncSortSelect();
   }

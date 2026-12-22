@@ -253,7 +253,7 @@ const cs = rd("admin/js/cases.js"), kb = rd("admin/js/kanban.js"), of = rd("admi
 ok(/serviceTypeBadge\(c, escHtml\)/.test(cs), "案件一覧にラベル");
 ok(/serviceTypeBadge\(c, escHtml\)/.test(kb), "カンバンにラベル");
 ok(/serviceTypeBadge\(c, esc\)/.test(of) && of.includes("<th>事業種別</th>"), "事業所画面の案件の並びにラベル");
-ok(/"事業種別"\];/.test(cs), "CSV の最後に事業種別");
+ok(/"事業種別","事業所番号"\];/.test(cs), "CSV の後ろに事業種別（その後ろに事業所番号・既存の列の並びは変えない）");
 ok(rd("admin/cases.html").includes('id="newServiceType"'), "新規案件で事業種別を選べる");
 // 事業所の新規登録
 const ofh = rd("admin/offices.html"), oc = rd("admin/js/office-create.js");

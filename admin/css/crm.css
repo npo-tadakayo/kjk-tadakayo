@@ -401,14 +401,17 @@ h1, h2, h3 { font-family: 'Noto Serif JP', serif; }
   white-space: nowrap;
 }
 
-/* 案件一覧は12列あるので、幅の食い合いを止める（2026-09-01 都道府県・地域・市町村・担当者を追加）。
+/* 案件一覧は12列あるので、幅の食い合いを止める（2026-09-01 担当者などを追加・2026-12-22 住所は「所在地」の1列）。
    事業所名だけ折り返してよい列にして、ほかは折り返さない。
-   これをしないと「地域」「市町村」が1文字ずつ縦に割れて、事業所名も3行になる。 */
+   これをしないと短い列が1文字ずつ縦に割れて、事業所名も3行になる。 */
 #casesTable th, #casesTable td { white-space: nowrap; }
 #casesTable .col-office {
   white-space: normal;
   min-width: 190px;
 }
+
+/* 絞り込みで0件のとき（横に長い表でも、左端に見えるようにする・2026-12-22） */
+.no-match { position: sticky; left: var(--space-4); display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-4) 0; color: var(--color-ink-muted); }
 
 table {
   width: 100%;

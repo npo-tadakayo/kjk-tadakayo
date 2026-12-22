@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, PREFO, putPrefOffices, deletePrefOffices, readActivities, putMissingCaseReply, MISSING_CASE_ACT, putGroupReplyMarks, deleteReplyWaitData, readReplyWaitDays, TRIAGE, putTriageData, deleteTriageData, readTriageSettings, readRewardRates, deleteRewardRates } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, putNoAreaCase, deleteNoAreaCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, PREFO, putPrefOffices, deletePrefOffices, readActivities, putMissingCaseReply, MISSING_CASE_ACT, putGroupReplyMarks, deleteReplyWaitData, readReplyWaitDays, TRIAGE, putTriageData, deleteTriageData, readTriageSettings, readRewardRates, deleteRewardRates } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
@@ -357,6 +357,34 @@ async function runRole(browser, roleKey) {
       await page.check("#showArchived"); await page.uncheck("#showArchived");
     });
   }
+  if (role !== "trainee") {
+    // 2026-12-22: 所在地の1列・「住所が未登録」は都道府県だけ・0件でも表を残して絞り込みを外せる
+    await check(role, "案件一覧", "所在地の見出し・0件でも見出しが残り「絞り込みを全部外す」で戻る", async () => {
+      const heads = (await page.locator("#casesTable thead th").allInnerTexts()).map((x) => x.replace(/[▲▼]/g, "").trim());
+      assert(heads[2] === "所在地" && !heads.includes("地域") && !heads.includes("市町村"), `見出し: ${heads.join("/")}`);
+      await page.fill("#searchInput", "どの案件にも当たらない言葉");
+      await page.locator("#casesBody [data-clear-filters]").waitFor({ timeout: WAIT });
+      assert(await page.locator("#casesTable thead").isVisible(), "見出しが消えた");
+      assert(!(await page.locator("#emptyEl").isVisible()), "空の画面が出ている");
+      await page.click("#casesBody [data-clear-filters]");
+      await page.waitForFunction(() => document.querySelectorAll("#casesBody tr[data-href]").length === 2, null, { timeout: WAIT });
+      assert((await page.inputValue("#searchInput")) === "", "検索欄が残っている");
+    });
+    await check(role, "案件一覧", "「住所が未登録」は都道府県だけ。選ぶと市町村は選べない", async () => {
+      await putNoAreaCase();
+      try {
+        await page.locator('#prefFilter option[value="__none__"]').waitFor({ state: "attached", timeout: WAIT });
+        assert(await page.locator('#regionFilter option[value="__none__"], #cityFilter option[value="__none__"]').count() === 0, "地域・市町村にも未登録がある");
+        await page.selectOption("#prefFilter", "__none__");
+        assert(await page.locator("#cityFilter").isDisabled(), "市町村が選べる");
+        await page.waitForFunction(() => document.querySelectorAll("#casesBody tr[data-href]").length === 1, null, { timeout: WAIT });
+        await page.selectOption("#prefFilter", "");
+      } finally {
+        await deleteNoAreaCase();
+        await page.waitForFunction(() => document.querySelectorAll("#casesBody tr[data-href]").length === 2, null, { timeout: WAIT });
+      }
+    });
+  }
   if (role === "viewer") {
     await check(role, "案件一覧", "見回り: 読むための欄（絞り込みの帯）以外の欄はぜんぶ止まっている", () => sweepViewer(page));
   } else if (role !== "trainee") {
@@ -383,7 +411,7 @@ async function runRole(browser, roleKey) {
     await check(role, "案件一覧", "?work=intake: 担当ありの状態3・7は入らず0件・メニュー「新しい問い合わせ・担当待ち」が強調される", async () => {
       await page.goto(`${BASE}/cases.html?emu=1&work=intake`);
       await waitText(page, "#workBanner", ["絞り込み中: 受付・担当（状態1・2 と担当未決）"]);
-      await page.waitForFunction(() => document.getElementById("emptyEl")?.style.display === "block", null, { timeout: WAIT });
+      await page.locator("#casesBody [data-clear-filters]").waitFor({ timeout: WAIT });
       const active = await page.locator("#nav .nav-item.active").allInnerTexts();
       assert(active.length === 1 && active[0].trim() === "新しい問い合わせ・担当待ち", `強調: ${active.join("|")}`);
     });
@@ -2306,7 +2334,7 @@ async function runTriageRole(browser, role) {
     await check(role, S, "案件一覧の絞り込みに「振り分け待ち」があり、選ぶと0件になる", async () => {
       await page.goto(`${BASE}/cases.html?emu=1&triage=wait`);
       await page.locator("#triageFilter").waitFor({ timeout: WAIT });
-      await page.waitForFunction(() => document.getElementById("triageFilter").value === "wait" && document.getElementById("emptyEl").style.display === "block", null, { timeout: WAIT });
+      await page.waitForFunction(() => document.getElementById("triageFilter").value === "wait" && !!document.querySelector("#casesBody [data-clear-filters]"), null, { timeout: WAIT });
     });
   }
   // 設定: 管理者だけ（ほかのロールは画面に入れない）
