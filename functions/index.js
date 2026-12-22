@@ -546,7 +546,7 @@ exports.webhookLpInquiry = onRequest(
           });
         const chatWebhook = await getWebhook("reception");
         const regionLp = await officeRegionLabel({ prefecture: body.prefecture, city: body.city, officeId: existing.officeId });
-        // 伺える方・振り分け担当（担当が決まっていれば「担当: ◯◯さん」）の行（2026-12-14）
+        // 伺える方・振り分け担当（担当が決まっていれば「👤 担当」と振り分けた人）の行（2026-12-14・12-23 変更）
         const intakeLp = await intakeLinesFor({ prefecture: body.prefecture, officeId: existing.officeId, caseId: existing.id, caseData: existing, caseNumber: existing.caseNumber });
         await notifyChat(
           chatWebhook,
@@ -2103,7 +2103,7 @@ async function acceptQuoteByConsent(req, res, body) {
   }
   const regions = await Promise.all(outs.map((o) => officeRegionLabel({ officeId: o.q.officeId })));
   const consentLine = `承諾書: ${r.displayNo}（条文の版 ${ORDER_CONSENT_DOCUMENT.version}・見積もりページでオンラインで同意）`;
-  // 伺える方・振り分け担当（担当が決まっていれば「担当: ◯◯さん」）の行。事業所ごとに違えば案件ごとに分ける（2026-12-14）
+  // 伺える方・振り分け担当（担当が決まっていれば「👤 担当」と振り分けた人）の行。事業所ごとに違えば案件ごとに分ける（2026-12-14）
   const intakeOrder = await intakeLinesFor(outs.map((o) => ({ officeId: o.q.officeId, caseId: o.q.caseId, caseNumber: o.q.caseNumber })));
   if (outs.length === 1) {
     const acc = outs[0], q = acc.q;
@@ -4389,8 +4389,9 @@ const WAREHOUSE_URL = `${CRM_BASE_URL}/warehouse`;
 // 出荷の依頼の Chat の文面は、2026-11-12 から短い形（functions/ship-steps.js の requestChatText・ship-steps-rules の shipStepChatText）。
 // 以前の長い文面（shipmentChatMessage・pickupChatMessage：宛名・電話・番地・品目を全部載せていた）は使わなくなったので外した（送6）。
 // 受付通知に足す行（2026-12-14 第1段・決定2）。【新規】【新規・ご発注】【追記】【見積】【受注】の5種類で同じ作りを使う。
-//   📍 伺える方（users.serviceAreas にその都道府県を選んでいるスタッフ・2026-12-04）＋
-//   🧭 振り分け担当（settings.triageAssignees・県が不明なら「県が分からない問い合わせ」の人たち・だれもいなければ「未設定」）／担当が決まっていれば「担当: ◯◯さん」。
+// 担当が決まっている案件（2026-12-23）: 👤 担当（本人にメンション）＋ 🧭 振り分けた人（名前だけ。記録が無ければ出さない）。📍 は出さない。
+// 担当がまだいない案件: 📍 伺える方（users.serviceAreas にその都道府県を選んでいるスタッフ・2026-12-04。名前だけ）＋
+//   🧭 振り分け担当（メンション。settings.triageAssignees・県が不明なら「県が分からない問い合わせ」の人たち・だれもいなければ「未設定」）。
 // 伺える方は array-contains の単一項目の条件なので複合インデックスは要らない。対象の絞り込み（有効・ロール）は notify-text の canTakeArea。
 // 読めなかったときは行を足さない（受付通知そのものは今までどおり送る）。県は、渡された県 → 事業所の都道府県 → 事業所の住所からの推定の順。
 // 県の決め方は画面（admin/js/area.js の areaOf）と同じ関数（functions/area.mjs＝バイト単位で同じコピー）を使う:
@@ -4420,30 +4421,44 @@ async function intakeLinesOf(nt, tr, item) {
   let kase = item.caseData;
   if (kase === undefined && item.caseId) {
     try { const cs = await db.collection("cases").doc(String(item.caseId)).get(); kase = cs.exists ? cs.data() : {}; }
-    catch (e) { console.warn("intakeLinesOf: 案件の読み取りに失敗", e.message); kase = {}; }
+    // 読めなかったときは担当の有無が分からないので行を足さない（担当がいる案件で振り分け担当を鳴らさないため・2026-12-23 レビュー指摘）
+    catch (e) { console.warn("intakeLinesOf: 案件の読み取りに失敗", e.message); return []; }
   }
   kase = kase || {};
   const pref = String(item.prefecture || "").trim() || await prefectureOfOffice(item.officeId, kase);
-  let assignedName = "";
-  if (String(kase.assignedUserId || "").trim()) {
-    const au = await userDocByEmail(kase.assignedUserId).catch(() => null);
-    assignedName = (au && (au.displayName || au.name)) || kase.assignedUserName || String(kase.assignedUserId).split("@")[0];
+  // 名前の写しがメールアドレスのことがある（users にいない人）。アドレスは通知に出さない
+  const noAddr = (s) => String(s || "").trim().split("@")[0];
+  const assignedId = String(kase.assignedUserId || "").trim();
+  if (assignedId) {
+    const au = await userDocByEmail(assignedId).catch(() => null);
+    const fallback = noAddr(kase.assignedUserName || assignedId);
+    const assignee = au ? { ...au, name: au.name || fallback } : { name: fallback };
+    let triagedName = String(kase.triagedByName || "").trim();
+    if ((!triagedName || triagedName.includes("@")) && String(kase.triagedBy || "").trim()) {
+      const tu = await userDocByEmail(kase.triagedBy).catch(() => null);
+      triagedName = (tu && (tu.displayName || tu.name)) || triagedName || kase.triagedBy;
+    }
+    return nt.intakeAssignLines({ prefecture: pref, assignee, triagedName: noAddr(triagedName) });
   }
   let areaUsers = [];
   if (pref) {
     const snap = await db.collection("users").where("serviceAreas", "array-contains", pref).get();
     areaUsers = snap.docs.map((d) => ({ ...d.data(), email: d.id }));
   }
-  let triageUsers = [];
-  if (!assignedName) {
-    const settings = await getSettings();
-    triageUsers = await Promise.all(tr.triageEmailsFor(settings.triageAssignees, pref).map(async (e) => {
-      const u = await userDocByEmail(e).catch(() => null);
-      if (u) return u;
-      return { email: e, displayName: "" };
-    }));
+  const settings = await getSettings();
+  // その県に振り分け担当がいなければ「県が分からない問い合わせ」の担当を代わりに鳴らす（2026-12-23 次田さん決定）
+  let triageEmails = tr.triageEmailsFor(settings.triageAssignees, pref);
+  let triageSubstitute = false;
+  if (!triageEmails.length && pref) {
+    triageEmails = tr.triageEmailsFor(settings.triageAssignees, "");
+    triageSubstitute = triageEmails.length > 0;
   }
-  return nt.intakeAssignLines({ prefecture: pref, areaUsers, triageUsers, assignedName });
+  const triageUsers = await Promise.all(triageEmails.map(async (e) => {
+    const u = await userDocByEmail(e).catch(() => null);
+    if (u) return u;
+    return { email: e, displayName: "" };
+  }));
+  return nt.intakeAssignLines({ prefecture: pref, areaUsers, triageUsers, triageSubstitute });
 }
 // 通知の末尾に付ける文字列（先頭に改行つき・足す行が無ければ ""）。items は1件でも複数（まとめ）でもよい。
 async function intakeLinesFor(items) {
