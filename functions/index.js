@@ -2763,6 +2763,7 @@ exports.setShipmentDiscount = onCall(
       }
       if (!PM.pmApplicableShipment(s)) throw new HttpsError("failed-precondition", "値引きは事業所向け（税込）の出荷だけに入れられます（認定パートナー向けの卸には入れません）");
       if (PM.shipmentPmBlockedByQuote(s)) throw new HttpsError("failed-precondition", PM.MSG_USE_QUOTE, { code: "use_quote_discount" });
+      if (PM.shipmentPmBlockedByCredit(s)) throw new HttpsError("failed-precondition", PM.MSG_CREDIT_LINKED);
       // 承諾書の取り直しの印（2026-11-13 レビュー中-3）。読み取りは書き込みより前
       const caseRef = s.caseId ? db.collection("cases").doc(String(s.caseId)) : null;
       const kase = caseRef ? ((await tx.get(caseRef)).data() || null) : null;

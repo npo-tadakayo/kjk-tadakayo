@@ -362,7 +362,40 @@ export function paymentRemovalOf(cur, target, today) {
     paidAt: remain <= 0 ? lastDate : "",
     status: st === "shipped" ? "shipped" : (remain <= 0 ? "paid" : "invoiced"),
   };
+  const short = creditUsedShortText(cur, patch);
+  if (short) throw new Error(short);
   return { patch, bankTxnId: removed.bankTxnId || null };
+}
+
+// ===== 過入金の充当に使った出荷の変更（2026-12-26 次田さん決定）=====
+// 充当は、充当元（overpayUsed）と充当先（creditApplied・creditFrom）の2つの出荷にまたがる記録で、片方だけ変えると
+// お預かりしているお金が合わなくなる（消える・二重に使える）。自動で計算し直さず、止めて理由を出す
+const linkedNos = (s) => [...new Set((Array.isArray(s.creditFrom) ? s.creditFrom : []).map((x) => x && x.soNumber).filter(Boolean))].join("・");
+/** 過入金の充当に使った出荷なら、その説明（使っていなければ ""） */
+export function creditLinkText(s) {
+  if (!s) return "";
+  if (Number(s.creditApplied) > 0) return `この出荷には、ほかの出荷${linkedNos(s) ? `（${linkedNos(s)}）` : ""}の過入金を充当しています`;
+  if (Number(s.overpayUsed) > 0) return "この出荷の過入金を、ほかの請求に充当しています";
+  return "";
+}
+/** キャンセル・金額の変更・請求先の変更を止める理由（止めないときは ""） */
+export function creditChangeBlock(s, what) {
+  const link = creditLinkText(s);
+  return link ? `${link}。${what}と、お預かりしている金額が合わなくなるため、できません。必要なときは管理者に相談してください` : "";
+}
+/**
+ * 入金の取消・返金で、ほかの請求に回した過入金が足りなくなるときの理由（足りていれば ""）
+ * @param {object} cur 最新の出荷（充当元）
+ * @param {{payments:object[], refunds:object[]}} next 書き込もうとしている入金・返金
+ */
+export function creditUsedShortText(cur, next) {
+  const used = Number(cur.overpayUsed) || 0;
+  if (!(used > 0)) return "";
+  const overOf = (list, rlist) => Math.max(0, -signedRemain(cur, list, rlist));
+  const over = overOf(next.payments || [], next.refunds || []);
+  // すでに足りない出荷でも、足りない分を埋める入金・返金の取消は止めない（過入金が減るときだけ止める）
+  if (over >= used || over >= overOf(payListOf(cur), Array.isArray(cur.refunds) ? cur.refunds : [])) return "";
+  return `この出荷の過入金のうち ${used.toLocaleString("ja-JP")}円 を、ほかの請求に充当しています。この操作をすると充当した分が足りなくなるため、できません。必要なときは管理者に相談してください`;
 }
 
 /**

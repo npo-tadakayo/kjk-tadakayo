@@ -169,6 +169,7 @@ const baseItems = [{ sku: Pricing.SKU.BT, qty: 1, unitPrice: 14500 }, { sku: "su
 await seed([
   [cd("cF"), { status: 5, caseNumber: 306 }],
   [sd("sF"), { soNumber: "SH-PM-F", status: "shipped", shipType: "direct", caseId: "cF", items: baseItems }],
+  [sd("sFc"), { soNumber: "SH-PM-FC", status: "shipped", shipType: "direct", caseId: "cF", items: baseItems, overpayUsed: 20000 }],
   [sd("sFi"), { soNumber: "SH-PM-Fi", status: "invoiced", shipType: "direct", caseId: "cF", items: baseItems }],
   [sd("sFd"), { soNumber: "SH-PM-Fd", status: "shipped", shipType: "dropship", partnerEmail: "p@example.jp", caseId: "cF", items: baseItems }],
   [sd("sFn"), { soNumber: "SH-PM-Fn", status: "shipped", shipType: "direct", caseId: "cF", items: [{ sku: Pricing.SKU.BT, qty: 1, unitPrice: 14500 }] }],
@@ -192,6 +193,9 @@ sF = await get(sd("sF"));
 check("外すと行も記録も無くなる", r.ok && !sF.items.some((i) => i.pm) && !sF.pmDiscount && sF.items.length === 3);
 r = await call("setShipmentDiscount", ADMIN, { shipmentId: "sF", remove: true, reason: "もう一度" });
 check("値引きの無い出荷を外すのは拒否", !r.ok);
+r = await call("setShipmentDiscount", ADMIN, { shipmentId: "sFc", amount: 1000, reason: "x" });
+const sFc = await get(sd("sFc"));
+check("過入金の充当に使った出荷は拒否し、何も書かない（2026-12-26）", !r.ok && JSON.stringify(r).includes("充当") && !sFc.items.some((i) => i.pm) && !sFc.pmDiscount, JSON.stringify(r).slice(0, 200));
 const actsF = (await actsOf("cF")).map((a) => a.subject);
 check("活動: 入れた・変えた・外した の3件", actsF.filter((s) => /伴走支援費/.test(s)).length === 3
   && actsF.some((s) => s.startsWith("伴走支援費を値引き（¥4,500")) && actsF.some((s) => /値引きを変更（¥4,500 → ¥6,000/.test(s)) && actsF.some((s) => /値引きを外した（¥6,000）/.test(s)), JSON.stringify(actsF));

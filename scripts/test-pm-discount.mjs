@@ -29,6 +29,7 @@ t("exports（firebase を読まない純粋関数だけ）", () => {
     "MSG_USE_QUOTE", "isPmRow", "pmActivityText", "pmAmountOfItems", "pmApplicableShipment", "pmDiscountRow", "pmRemovedByReviseText", "pmRows",
     "recalcPmRecord", "shipmentPmBlockedByQuote", "standardFeeOf", "standardFeeOfAmounts", "validatePmDiscount", "withoutPmRows", "yenText",
     "MSG_PM_CHANGED", "pmChangedSinceOpen", "pmRecalcBelowFloorText",
+    "MSG_CREDIT_LINKED", "shipmentPmBlockedByCredit",
   ].sort());
   // 読み込むのは純粋な円の表示 money-format.js だけ（firebase を読まない・2-2b）
   assert.deepEqual(read("admin/js/pm-discount.js").split("\n").filter((l) => /^import /.test(l)).map((l) => l.replace(/;.*$/, "")), ['import { yen } from "./money-format.js"']);
