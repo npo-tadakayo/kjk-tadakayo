@@ -85,13 +85,105 @@ t("停滞 6日/7日", () => {
     base({ id: "t4", status: 4, updatedAt: daysAgo(NOW, 30) }),                                 // 失注は対象外
     base({ id: "nu", status: 6, assignedUserId: "a@tadakayo.jp", updatedAt: null }),           // 更新日なしは停滞にしない
   ], { now: NOW });
-  assert.deepEqual(cls.assignees["a@tadakayo.jp"].stale.map((e) => e.c.id), ["a7"]);
-  assert.equal(cls.assignees["a@tadakayo.jp"].stale[0].days, 7);
+  assert.deepEqual(cls.assignees["a@tadakayo.jp"].taskSchedule.map((e) => e.c.id), ["a7"]);
+  assert.equal(cls.assignees["a@tadakayo.jp"].taskSchedule[0].days, 7);
   assert.deepEqual(cls.overall.staleUnassigned.map((e) => e.c.id), ["u7"]);
   // Timestamp 相当（toMillis）も読める
   const ts = { toMillis: () => daysAgo(NOW, 8).getTime() };
   const cls2 = N.classifyCases([base({ id: "x", status: 6, assignedUserId: "a@tadakayo.jp", updatedAt: ts })], { now: NOW });
-  assert.equal(cls2.assignees["a@tadakayo.jp"].stale[0].days, 8);
+  assert.equal(cls2.assignees["a@tadakayo.jp"].taskSchedule[0].days, 8);
+});
+
+// ===== 担当ごとの「残っていること」（2026-12-26）=====
+t("moneyStage: いちばん遅れている出荷に合わせる", () => {
+  const m = N.moneyStage;
+  assert.equal(m(null), null);        // 読んでいない
+  assert.equal(m(undefined), null);
+  assert.equal(m([]), "none");
+  assert.equal(m([{ status: "canceled" }]), "none");
+  assert.equal(m([{ status: "draft" }]), "ship");
+  assert.equal(m([{ status: "requested" }]), "ship");
+  assert.equal(m([{ status: "shipped" }]), "invoice");
+  assert.equal(m([{}]), "invoice");   // 状態の無い古い出荷は発送済み扱い
+  assert.equal(m([{ status: "invoiced" }]), "pay");
+  assert.equal(m([{ status: "paid" }]), "receipt");
+  assert.equal(m([{ status: "paid", receiptIssuedAt: "x" }]), "done");
+  assert.equal(m([{ status: "canceled" }, { status: "paid", receiptIssuedAt: "x" }]), "done");
+  assert.equal(m([{ status: "paid", receiptIssuedAt: "x" }, { status: "invoiced" }]), "pay");
+});
+
+t("remainingTaskOf: 状態・訪問予定日・お金から1つ決める", () => {
+  const T = "2026-10-21", done = [{ status: "paid", receiptIssuedAt: "x" }];
+  const f = (c, sh = done) => { const x = N.remainingTaskOf(c, sh, T); return x && [x.key, x.note]; };
+  assert.deepEqual(f({ status: 2 }), ["taskReply", ""]);
+  for (const st of [3, 5, 6, 7]) assert.deepEqual(f({ status: st }), ["taskSchedule", ""], `状態${st}`);
+  for (const st of [2, 3, 5, 6, 7]) {
+    assert.equal(f({ status: st, visitDate: "2026-10-21" }), null, "予定日の当日は出さない");
+    assert.equal(f({ status: st, visitDate: "2026-11-05" }), null, "予定日を待っている案件は出さない");
+    assert.deepEqual(f({ status: st, visitDate: "2026-10-05" }), ["taskRecord", "予定日 10/5"]);
+  }
+  assert.deepEqual(f({ status: 7, visitDate: "10月5日" }), ["taskSchedule", ""]); // 形の違う日付は無いものとして扱う
+  // 助成金の申請だけが残っている案件は知らせない（2026-12-26 次田さん決定）
+  for (const st of [8, 9, 10]) assert.equal(f({ status: st }), null, `状態${st}`);
+  // お金が残っていれば知らせる
+  assert.deepEqual(f({ status: 8 }, [{ status: "invoiced" }]), ["taskMoney", "入金の確認がまだ"]);
+  assert.deepEqual(f({ status: 9 }, [{ status: "paid" }]), ["taskMoney", "領収証がまだ"]);
+  assert.deepEqual(f({ status: 10 }, [{ status: "draft" }]), ["taskMoney", "発送の記録がまだ"]);
+  assert.deepEqual(f({ status: 12 }, []), ["taskMoney", "出荷・請求の登録がない"]);
+  assert.equal(f({ status: 8 }, [{ status: "shipped" }]), null, "「請求書を出していない」の節と二重にしない");
+  assert.equal(f({ status: 8 }, null), null, "出荷を読んでいなければ決めつけない");
+  assert.deepEqual(f({ status: 12 }), ["taskFinish", "支援・入金・領収証は済み"]);
+  for (const st of [1, 4, 11, 13]) assert.equal(f({ status: st }), null, `状態${st}`);
+  // 次の訪問が決まっていれば完了は促さない。お金は予定日に関係なく出す
+  assert.equal(f({ status: 12, visitDate: "2026-11-05" }), null);
+  assert.deepEqual(f({ status: 8, visitDate: "2026-11-05" }, [{ status: "invoiced" }]), ["taskMoney", "入金の確認がまだ"]);
+  // 状態の無い古い出荷は「請求書を出していない」の節に載らないので、ここで出す（どこにも出ない穴を作らない）
+  assert.deepEqual(f({ status: 8 }, [{}]), ["taskMoney", "請求書がまだ"]);
+  assert.deepEqual(f({ status: 12 }, [{}, { status: "invoiced" }]), ["taskMoney", "請求書がまだ"]);
+});
+
+t("お金が残る案件は、必ず1つの節だけに出る（出荷が混ざっていても）", () => {
+  const A = "a@tadakayo.jp", kinds = [{}, { status: "draft" }, { status: "requested" }, { status: "shipped" }, { status: "invoiced" }, { status: "paid" }];
+  for (const st of [8, 9, 10, 12]) for (const x of kinds) for (const y of kinds) {
+    const cls = N.classifyCases([base({ id: "k", status: st, assignedUserId: A, updatedAt: daysAgo(NOW, 9) })],
+      { now: NOW, shipments: [{ ...x, caseId: "k" }, { ...y, caseId: "k" }] });
+    const b = cls.assignees[A];
+    const where = b ? Object.keys(b).filter((k) => Array.isArray(b[k]) && b[k].length) : [];
+    assert.equal(where.length, 1, `状態${st} ${JSON.stringify([x, y])} → ${where}`);
+  }
+});
+
+t("同じ日数なら案件番号順・日付の境目は日本時間", () => {
+  const A = "a@tadakayo.jp";
+  const mk = (id, o = {}) => base({ id, caseNumber: id, status: 6, assignedUserId: A, updatedAt: daysAgo(NOW, 9), ...o });
+  const cls = N.classifyCases([mk("30"), mk("4"), mk("12")], { now: NOW });
+  assert.deepEqual(cls.assignees[A].taskSchedule.map((e) => e.c.id), ["4", "12", "30"]);
+  // 日本時間 10/21 00:30（UTC では 10/20）。10/20 の予定は「過ぎた」、10/21 は当日
+  const early = d("2026-10-21", "00:30:00");
+  const c2 = N.classifyCases([mk("1", { visitDate: "2026-10-20" }), mk("2", { visitDate: "2026-10-21" })], { now: early });
+  assert.deepEqual(c2.assignees[A].taskRecord.map((e) => e.c.id), ["1"]);
+  assert.equal(c2.assignees[A].taskSchedule.length, 0);
+});
+
+t("担当ごとの1通: 節の見出しがやること・日数と申請の言葉を出さない・長く止まっている順・5件まで", () => {
+  const A = "a@tadakayo.jp", mk = (id, status, k, o = {}) => base({ id, caseNumber: id, status, assignedUserId: A, updatedAt: daysAgo(NOW, k), ...o });
+  const cases = [mk("101", 2, 8), mk("102", 2, 20), mk("201", 7, 9, { visitDate: "2026-10-05" }), mk("301", 8, 9), mk("302", 8, 9), mk("401", 12, 9),
+    ...Array.from({ length: 7 }, (_, i) => mk(String(501 + i), 6, 10))];
+  const shipments = [{ caseId: "301", status: "invoiced" }, { caseId: "302", status: "paid", receiptIssuedAt: "x" }, { caseId: "401", status: "paid", receiptIssuedAt: "x" }];
+  const cls = N.classifyCases(cases, { now: NOW, shipments });
+  const m = N.buildAssigneeDigest({ displayName: "佐藤" }, cls.assignees[A], { regionOf: () => "【滋賀県 大津市】" });
+  assert.ok(m.startsWith("🗓 佐藤さん、担当案件で残っていることがあります"), m);
+  assert.ok(m.includes("*📞 先方に連絡して、お返事を確かめる（2件）*\n・#102 【滋賀県 大津市】事業所102\n・#101 "), m);
+  assert.ok(m.includes("*📅 伴走支援の日程を決める（7件）*"), m);
+  assert.ok(m.includes("・#505 ") && !m.includes("・#506 ") && m.includes("…ほか 2 件"), m);
+  assert.ok(m.includes("・#201 【滋賀県 大津市】事業所201（予定日 10/5）"), m);
+  assert.ok(m.includes("・#301 【滋賀県 大津市】事業所301（入金の確認がまだ）"), m);
+  assert.ok(!m.includes("#302"), "お金まで済んだ伴走支援実施済は出さない");
+  assert.ok(m.includes("・#401 【滋賀県 大津市】事業所401（支援・入金・領収証は済み）"), m);
+  assert.ok(!/更新なし|申請/.test(m), m);
+  // 出荷を渡さなければお金の節は作らない
+  const c2 = N.classifyCases(cases, { now: NOW });
+  assert.equal(c2.assignees[A].taskMoney.length + c2.assignees[A].taskFinish.length, 0);
 });
 
 t("入金待ち 13日/14日", () => {
@@ -199,7 +291,7 @@ t("0件なら null", () => {
   assert.equal(N.buildOverallDigest(cls, {}), null);
   assert.equal(N.buildAssigneeDigest({ displayName: "佐藤" }, undefined, {}), null);
   assert.equal(N.buildAssigneeDigest({ displayName: "佐藤" },
-    { email: "s", newReceived: [], stale: [], awaitingDeposit: [], deadlineNear: [], firstContactOver: [] }, {}), null);
+    { email: "s", newReceived: [], taskReply: [], awaitingDeposit: [], deadlineNear: [], firstContactOver: [] }, {}), null);
   // 担当済みで動いている案件だけなら全体は null
   const cls2 = N.classifyCases([base({ id: "ok", status: 6, assignedUserId: "a@tadakayo.jp" })], { now: NOW });
   assert.equal(N.buildOverallDigest(cls2, {}), null);

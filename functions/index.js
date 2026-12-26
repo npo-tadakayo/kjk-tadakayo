@@ -3588,10 +3588,10 @@ function regionOfFromOffices(officeMap) {
 async function buildDailyPlan(now = new Date()) {
   const nt = await loadNotify();
   _settingsCache = null; // 期限の設定を直した直後でも最新を使う
-  // 発送済のまま請求書を出していない出荷（請求書の出し忘れの節・2026-11-08）。status の等価条件だけなので索引は不要
+  // 出荷は全部の状態を読む（請求書の出し忘れの節・2026-11-08／担当ごとの「残っていること」のお金の進み具合・2026-12-26）
   const [caseSnap, officeSnap, userSnap, settings, shipSnap] = await Promise.all([
     db.collection("cases").get(), db.collection("offices").get(), db.collection("users").get(), getSettings(),
-    db.collection("shipments").where("status", "==", "shipped").get(),
+    db.collection("shipments").select("caseId", "status", "soNumber", "shippedAt", "receiptIssuedAt").get(),
   ]);
   const cases = caseSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   const users = userSnap.docs.map((d) => ({ ...d.data(), email: d.id }));
