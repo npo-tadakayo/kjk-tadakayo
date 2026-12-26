@@ -1315,6 +1315,7 @@ export const PRACTICE_STUBS = {
       if (["invoiced", "paid", "canceled"].includes(st)) throw fail(`この出荷（${s.soNumber || ""}）は「${st}」のため、値引きを入れられません（請求書を出す前まで）`);
       if (!PM.pmApplicableShipment(s)) throw fail("値引きは事業所向け（税込）の出荷だけに入れられます（認定パートナー向けの卸には入れません）");
       if (PM.shipmentPmBlockedByQuote(s)) throw fail(PM.MSG_USE_QUOTE); // 本番と同じ（レビュー中-1）
+      if (PM.shipmentPmBlockedByCredit(s)) throw fail(PM.MSG_CREDIT_LINKED);
       const caseRef = s.caseId ? doc(db(), "cases", String(s.caseId)) : null; // 承諾書の取り直しの印（レビュー中-3）
       const kase = caseRef ? ((await tx.get(caseRef)).data() || null) : null;
       const items = Array.isArray(s.items) ? s.items : [];

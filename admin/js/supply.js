@@ -57,7 +57,7 @@ import { STEP_TIPS } from "/js/case-ship-step.js"; // 段の吹き出し（案�
 import { ISSUE_REASONS, defaultLocationIdOf, canPickup, validatePickup } from "/js/warehouse-rules.js";
 // 下書きの重複警告・在庫の目安（2026-10-21 設計 §6）と入金明細の取り込み（§7）
 import { findDuplicateDrafts, stockAdvice } from "/js/ship-dup.js";
-import { dupView, filterDupOnly, othersToCancel, stockAdviceShown, paymentRemovalOf, VIEWER_LOCK_SELECTOR,
+import { dupView, filterDupOnly, othersToCancel, stockAdviceShown, paymentRemovalOf, creditChangeBlock, creditUsedShortText, VIEWER_LOCK_SELECTOR,
   dueDateOf, invoiceDueOf, accountingReportDestOf, invoiceIssueDefaultOf, NOT_SHIPPED_MSG, shipDestLabelOf } from "/js/supply-rules.js";
 // 経理への報告先が無いとき（請求書ごとの報告は停止中）の表示（2026-11-30）
 import { ACCOUNTING_MONTHLY_NOTE, accountingReportLineOf, showAccountingReportButton } from "/js/supply-rules.js";
@@ -2501,6 +2501,8 @@ async function saveShipEdit(){
       if(items && pmChangedSinceOpen(s0, cur)) throw new Error(MSG_PM_CHANGED);
       const a=cur.updatedAt?.toMillis?.()||0, b=s0.updatedAt?.toMillis?.()||0;
       if(a!==b) throw new Error("他の人が先にこの出荷を変更しています。画面を更新してから直してください");
+      // 過入金の充当に使った出荷は、請求額を変えない（2026-12-26）
+      if(items && shipTotalIncl({ ...cur, ...patch })!==shipTotalIncl(cur)){ const bad=creditChangeBlock(cur, "金額を変える"); if(bad) throw new Error(bad); }
       delta={}; moved=0; // トランザクションは再試行されることがあるので、毎回ここで初期化
       if(items){
         // いまの状態（cur）で判定する。開いている間に発送済になっていたら、そこからの差分を動かす
@@ -2680,6 +2682,7 @@ function openCancelShipModal(s, opts){
   if(!canCancel(s)){
     alert(netPaidOf(s)>0 ? `出荷 ${s.soNumber}：${CANCEL_BLOCKED_BY_PAYMENT}` : `出荷 ${s.soNumber} は${SHIP_STATUS[shipStatusOf(s)]||""}のためキャンセルにできません`);
     return; }
+  { const bad = creditChangeBlock(s, "キャンセルにする"); if(bad){ alert(`出荷 ${s.soNumber}：${bad}`); return; } }
   cancelTargetShip = s;
   document.getElementById("cancelShipInfo").innerHTML =
     `<strong>${esc(s.soNumber)}</strong>（${esc(s.officeName||s.partnerName||"")}）／現在の状態: ${esc(SHIP_STATUS[s.status]||s.status)}`;
@@ -2844,6 +2847,8 @@ async function doCancelShipment(){
         throw new Error(`この出荷は「${SHIP_STATUS[shipStatusOf(cur)]||cur.status}」になっています。画面を更新してください`);
       // 開いている間に入金が記録された場合も止める（返金していない入金を残したままキャンセルにしない・Codex 指摘2）
       if(netPaidOf(cur)>0) throw new Error(CANCEL_BLOCKED_BY_PAYMENT);
+      // 過入金の充当に使った出荷も止める（充当元のお金が戻らないため・2026-12-26）
+      { const bad = creditChangeBlock(cur, "キャンセルにする"); if(bad) throw new Error(bad); }
       let caseRef = null, kase = null, quotes = [];
       if(s.caseId){
         caseRef = doc(db,"cases",s.caseId);
@@ -3540,6 +3545,7 @@ function renderShipTypePreview(){
 }
 function openShipTypeModal(s){
   if(settingsBlocked("出荷の種類の変更")) return;
+  { const bad=creditChangeBlock(s, "請求先を変える"); if(bad){ alert(`出荷 ${s.soNumber}：${bad}`); return; } }
   typeChangingShip=s;
   const cur=s.shipType==="dropship"?"dropship":"direct";
   document.getElementById("stcTitle").textContent=`出荷種別（請求先）の変更（${s.soNumber||""}）`;
@@ -3586,7 +3592,7 @@ async function doChangeShipType(){
   if(!confirm(msg)) return;
   const btn=document.getElementById("doStcBtn"); btn.disabled=true;
   try{
-    await updateDoc(doc(db,"shipments",s._id),{
+    const patch={
       shipType:newType,
       partnerEmail: newType==="dropship" ? partnerId : "",
       partnerName: newType==="dropship" ? (partner.partnerName||"") : "",
@@ -3594,7 +3600,14 @@ async function doChangeShipType(){
       shipTypeChangedFrom: s.shipType||"",
       shipTypeChangedAt: serverTimestamp(),
       shipTypeChangedBy: currentUser.displayName||currentUser.email,
-      updatedAt: serverTimestamp(), updatedBy: currentUser.displayName||currentUser.email });
+      updatedAt: serverTimestamp(), updatedBy: currentUser.displayName||currentUser.email };
+    // 開いている間に過入金の充当に使われていたら止める（最新の内容で確かめる・2026-12-26）
+    await runTransaction(db, async (tx)=>{
+      const ref=doc(db,"shipments",s._id), snap=await tx.get(ref);
+      if(!snap.exists()) throw new Error("この出荷は削除されています。画面を更新してください");
+      const bad=creditChangeBlock(snap.data(), "請求先を変える"); if(bad) throw new Error(bad);
+      tx.update(ref, patch);
+    });
     document.getElementById("shipTypeModal").classList.remove("open");
     typeChangingShip=null;
     toast(`${s.soNumber} の出荷種別を変更しました（在庫は変動なし）`);
@@ -3719,17 +3732,28 @@ async function savePayments(s, list, msg, refunds){
   const sum=list.reduce((a,p)=>a+(Number(p.amount)||0),0);
   const rsum=rlist.reduce((a,r)=>a+(Number(r.amount)||0),0);
   const net=sum-rsum;
-  const remain=shipTotalIncl(s)-creditApplied(s)-net; // 過入金の充当分・返金分を差し引いた残額で判定
   const lastDate=list.length?(list[list.length-1].date||today()):"";
-  await updateDoc(doc(db,"shipments",s._id),{
-    payments:list,
-    refunds:rlist,
-    paymentAmount:net,                          // 旧フィールドは純額で同期（集計・請求書との互換）
-    refundAmount:rsum,
-    paidAt: remain<=0 ? lastDate : "",
-    // 発送済（未請求）の出荷は状態を変えない（請求済にする・経理への報告を飛ばさない。supply-rules の applyBankPayments と同じ）
-    status: shipStatusOf(s)==="shipped" ? "shipped" : (remain<=0 ? "paid" : "invoiced"),
-    updatedAt:serverTimestamp(), updatedBy:currentUser.displayName||currentUser.email });
+  const flat=(l)=>JSON.stringify(l.map(x=>Object.entries(x).sort(([a],[b])=>a<b?-1:1))); // 項目の並び順の違いは無視する
+  const same=(a,b)=>flat(a)===flat(b);
+  // 最新の内容で残額と状態を決める。開いている間に入金・返金が変わっていたら、消さないよう止める（2026-12-26）
+  await runTransaction(db, async (tx)=>{
+    const ref=doc(db,"shipments",s._id), snap=await tx.get(ref);
+    if(!snap.exists()) throw new Error("この出荷は削除されています。画面を更新してください");
+    const cur={ _id:s._id, ...snap.data() };
+    if(!same(payList(cur),payList(s)) || !same(refundList(cur),refundList(s)) || shipStatusOf(cur)==="canceled")
+      throw new Error("画面を開いたあとに、この出荷の入金か状態が変わっています。いったん閉じて開き直してください");
+    const short=creditUsedShortText(cur, { payments:list, refunds:rlist }); if(short) throw new Error(short);
+    const remain=shipTotalIncl(cur)-creditApplied(cur)-net; // 過入金の充当分・返金分を差し引いた残額で判定
+    tx.update(ref,{
+      payments:list,
+      refunds:rlist,
+      paymentAmount:net,                          // 旧フィールドは純額で同期（集計・請求書との互換）
+      refundAmount:rsum,
+      paidAt: remain<=0 ? lastDate : "",
+      // 発送済（未請求）の出荷は状態を変えない（請求済にする・経理への報告を飛ばさない。supply-rules の applyBankPayments と同じ）
+      status: shipStatusOf(cur)==="shipped" ? "shipped" : (remain<=0 ? "paid" : "invoiced"),
+      updatedAt:serverTimestamp(), updatedBy:currentUser.displayName||currentUser.email });
+  });
   document.getElementById("payModal").classList.remove("open");
   payingShip=null;
   toast(msg);

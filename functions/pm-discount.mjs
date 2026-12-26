@@ -172,6 +172,12 @@ export function pmRecalcBelowFloorText({ target = "", prev = null, next = null, 
   };
 }
 
+/** 過入金の充当に使った出荷（充当元・充当先）は、請求額が変わるとお預かり金が合わなくなるので値引きを変えない（2026-12-26） */
+export const MSG_CREDIT_LINKED = "この出荷は過入金の充当に使っています。値引きを変えると、お預かりしている金額が合わなくなるため、できません";
+export function shipmentPmBlockedByCredit(s) {
+  return !!s && (Number(s.creditApplied) > 0 || Number(s.overpayUsed) > 0);
+}
+
 // 出荷に値引きを入れてよいか。見積もりのある下書き・依頼済の出荷は、申込や改版で見積もりから明細を作り直すので
 // 出荷に入れた値引きが上書きされる。見積もりカードの値引き（setQuoteDiscount）へ案内する（2026-11-13 レビュー中-1）
 export const MSG_USE_QUOTE = "この出荷は見積もりから作った下書き・依頼済の出荷です。値引きは案件の見積もりカードの「値引きを入れる」から入れてください（見積もりと出荷の両方がそろいます。出荷に入れると、申込や見積もりの変更で作り直したときに消えるため）";
