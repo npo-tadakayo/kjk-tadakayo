@@ -3674,7 +3674,9 @@ function recordPayment(s){
       ? `${esc(billToOf(s))} には未充当の<strong>過入金 ${yen(billBal)}</strong>があります。この請求から <strong>${yen(Math.min(billBal,remain))}</strong> を差し引けます。`
         + (crossBal>0?`<br>別の請求先にも過入金 ${yen(crossBal)} があります（グループ会社間で回す場合は充当画面で選べます）。`:"")
       : `${esc(billToOf(s))} 自身の過入金はありませんが、<strong>別の請求先に過入金 ${yen(crossBal)}</strong> があります。グループ会社間で回す場合は充当画面で充当元を選んでください。`;
-    cbtn.style.display="";
+    // 発送済（請求書がまだ）のうちは充当できないので、ボタンの代わりに順番を案内する（2026-12-26）
+    if(!canApplyCredit(s)) cbox.innerHTML += `<br>${esc(CREDIT_NOT_INVOICED_MSG)}`;
+    cbtn.style.display = canApplyCredit(s) ? "" : "none";
   }else{
     cbox.style.display="none";
     cbtn.style.display="none";
@@ -3808,7 +3810,12 @@ async function deletePayment(idx){
 // 別請求先（グループ会社）の過入金は「選べるが既定はオフ」にする＝勝手に他社の入金を回さない。
 // 充当元には overpayUsed を積み、充当先には creditApplied と充当元の内訳（creditFrom）を残す。
 let creditTargetShip=null;
+// 充当できるのは請求書を出した（請求済の）出荷だけ（2026-12-26）。発送済のまま充当すると、請求書なしで請求済に変わる、
+// または充当したあとに金額・請求先を直せてしまい、お預かりしている過入金が合わなくなる
+const CREDIT_NOT_INVOICED_MSG="過入金の充当は、請求書を出してから行います。先に出荷の一覧の「請求済にする」を押し、そのあと請求済の行の「過入金を充当」から行ってください";
+const canApplyCredit=(s)=>["invoiced","paid"].includes(shipStatusOf(s));
 function openCreditModal(s){
+  if(!canApplyCredit(s)){ alert(CREDIT_NOT_INVOICED_MSG); return; }
   creditTargetShip=s;
   const remain=payRemain(s);
   const same=creditSourcesFor(s), cross=crossCreditSourcesFor(s);
@@ -3884,24 +3891,31 @@ async function doApplyCredit(){
   }
   const btn=document.getElementById("doApplyCreditBtn"); btn.disabled=true;
   try{
-    const from=[];
-    for(const x of srcs){
-      await updateDoc(doc(db,"shipments",x.id),{
-        overpayUsed:(Number(x.ship.overpayUsed)||0)+x.amount,
-        updatedAt:serverTimestamp(), updatedBy:currentUser.displayName||currentUser.email });
-      from.push({ shipmentId:x.id, soNumber:x.ship.soNumber||"", amount:x.amount, date:today(),
-        fromBillTo:billToOf(x.ship), crossBillTo:billToKey(x.ship)!==billToKey(s),
-        appliedBy:currentUser.displayName||currentUser.email });
-    }
-    const applied=creditApplied(s)+use;
-    const newRemain=Math.max(0, shipTotalIncl(s)-applied-netPaid(s));
-    const lastPay=payList(s).slice(-1)[0];
-    await updateDoc(doc(db,"shipments",s._id),{
-      creditApplied:applied,
-      creditFrom:(Array.isArray(s.creditFrom)?s.creditFrom:[]).concat(from),
-      status: newRemain<=0 ? "paid" : "invoiced",
-      paidAt: newRemain<=0 ? (lastPay?.date || today()) : "",
-      updatedAt:serverTimestamp(), updatedBy:currentUser.displayName||currentUser.email });
+    // 充当元と充当先を、最新の内容で確かめてから1回で書く（片方だけ減る・開いている間の変更を消す、を防ぐ・2026-12-26）
+    const newRemain=await runTransaction(db, async (tx)=>{
+      const read=async (id)=>{ const d=await tx.get(doc(db,"shipments",id)); if(!d.exists()) throw new Error("出荷が見つかりません"); return { _id:id, ...d.data() }; };
+      const cur=await read(s._id);
+      const latest=[]; for(const x of srcs) latest.push({ amount:x.amount, ship:await read(x.id) });
+      if(!canApplyCredit(cur)) throw new Error(CREDIT_NOT_INVOICED_MSG);
+      if(use>payRemain(cur) || latest.some(x=>x.amount>creditBalanceOf(x.ship)) || billToKey(cur)!==billToKey(s)
+        || latest.some((x,k)=>billToKey(x.ship)!==billToKey(srcs[k].ship)))
+        throw new Error("画面を開いたあとに、金額か請求先が変わっています。いったん閉じて開き直してください");
+      const by=currentUser.displayName||currentUser.email;
+      const from=latest.map(x=>({ shipmentId:x.ship._id, soNumber:x.ship.soNumber||"", amount:x.amount, date:today(),
+        fromBillTo:billToOf(x.ship), crossBillTo:billToKey(x.ship)!==billToKey(cur), appliedBy:by }));
+      for(const x of latest) tx.update(doc(db,"shipments",x.ship._id),{
+        overpayUsed:(Number(x.ship.overpayUsed)||0)+x.amount, updatedAt:serverTimestamp(), updatedBy:by });
+      const applied=creditApplied(cur)+use;
+      const rest=Math.max(0, shipTotalIncl(cur)-applied-netPaid(cur));
+      const lastPay=payList(cur).slice(-1)[0];
+      tx.update(doc(db,"shipments",s._id),{
+        creditApplied:applied,
+        creditFrom:(Array.isArray(cur.creditFrom)?cur.creditFrom:[]).concat(from),
+        status: rest<=0 ? "paid" : "invoiced",
+        paidAt: rest<=0 ? (lastPay?.date || today()) : "",
+        updatedAt:serverTimestamp(), updatedBy:by });
+      return rest;
+    });
     document.getElementById("creditModal").classList.remove("open");
     document.getElementById("payModal").classList.remove("open");
     creditTargetShip=null; payingShip=null;
