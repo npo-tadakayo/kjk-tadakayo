@@ -16,6 +16,7 @@ import { markInvoiced } from "/js/invoice-mark.js";
 import { readSettings, settingsBlockMessage } from "/js/settings-load.js"; // 設定の読み込み（読めなければ書類を出さない・2026-12-12 CRM改良 2-3・M6）
 import { canceledOrderInvoiceConfirmText } from "/js/order-ship-rules.js"; // 受注がキャンセル済みのまま発送した出荷の確認（2026-11-15）
 import { invoiceFeeConfirmText, invoiceFeeNoticeText } from "/js/ship-fee-rules.js"; // 事業所向けは送料を請求しない（2026-11-12）
+import { invoiceBeforeSupportConfirmText } from "/js/invoice-support-rules.js"; // 後払いで支援がまだの請求書の確認（2026-12-26）
 import { renderSubsidyGuideHtml, SUBSIDY_GUIDE_STYLE, buildSubsidyGuidePdf } from "/js/subsidy-guide.js";
 import { SUPPORT_FEE_LABEL, SUPPORT_FEE_TOTAL_LABEL } from "/js/support-fee-names.js"; // 事業所向けの呼び名（2026-11-15）
 // 助成金の A・B・X の振り分け（正本・2026-11-12）。領収証の初期明細・区分ごとの丸め・手順PDFの A・B はここを通す
@@ -187,12 +188,12 @@ let docNeedsContact = false;
 let docServiceType = "";
 // 担当営業と事業種別を、案件を1回読んで取る
 async function caseInfoOf(s){
-  if(!s || !s.caseId) return { rep: "", serviceType: "" };
+  if(!s || !s.caseId) return { rep: "", serviceType: "", kase: null };
   try{
     const cs = await getDoc(doc(db,"cases",s.caseId));
     const c = cs.exists() ? cs.data() : {};
-    return { rep: c.assignedUserName || "", serviceType: typeof c.serviceType === "string" ? c.serviceType.trim() : "" };
-  }catch(_){ return { rep: "", serviceType: "" }; }
+    return { rep: c.assignedUserName || "", serviceType: typeof c.serviceType === "string" ? c.serviceType.trim() : "", kase: cs.exists() ? c : null };
+  }catch(_){ return { rep: "", serviceType: "", kase: null }; }
 }
 // 請求書を出す（印刷/PDF・メール）ときの送料の確認（2026-11-12 レビュー中-1）。
 // 事業所向けで送料が入っていて、まだ金額を直せる出荷だけ確かめる（ship-fee-rules.js の invoiceFeeConfirmText）。止めはしない
@@ -201,6 +202,12 @@ let docInvoiceShip = null;
 let docInvoiceOrder = null;
 function confirmInvoiceCanceledOrder(){
   const ask = canceledOrderInvoiceConfirmText(docInvoiceShip, docInvoiceOrder);
+  return !ask || confirm(ask);
+}
+// 後払いの案件で伴走支援がまだのときの確認（2026-12-26）。案件は書面の読み込み時に読む（caseInfoOf）
+let docInvoiceCase = null;
+function confirmInvoiceBeforeSupport(){
+  const ask = invoiceBeforeSupportConfirmText(docInvoiceShip, docInvoiceCase);
   return !ask || confirm(ask);
 }
 function confirmInvoiceShipFee(){
@@ -731,6 +738,7 @@ function setupMailDoc(kind, d, st, userEmail){
 
   document.getElementById("mailDocSend").onclick = async (e)=>{
     if(!confirmContactFilled(`この${MAIL_DOC_LABEL[kind]}`)) return;
+    if(kind==="invoice" && !confirmInvoiceBeforeSupport()) return;
     if(kind==="invoice" && !confirmInvoiceCanceledOrder()) return;
     if(kind==="invoice" && !confirmInvoiceShipFee()) return;
     const to = normalizeEmail(document.getElementById("mailDocTo").value);
@@ -918,6 +926,7 @@ onAuthStateChanged(auth, async (user)=>{
   const startPrint=()=>{
     if(settingsFailed) return; // 設定を読めず書類を出していない（2-3）
     if(!confirmContactFilled("この書面")) return;
+    if(type==="invoice" && !confirmInvoiceBeforeSupport()) return;
     if(type==="invoice" && !confirmInvoiceCanceledOrder()) return;
     if(type==="invoice" && !confirmInvoiceShipFee()) return;
     try{ document.activeElement&&document.activeElement.blur(); }catch(_){}
@@ -1003,7 +1012,8 @@ onAuthStateChanged(auth, async (user)=>{
       const feeNote = document.getElementById("feeNotice");
       const feeNoteText = invoiceFeeNoticeText(docInvoiceShip);
       if(feeNote && feeNoteText){ feeNote.textContent = feeNoteText; feeNote.style.display = "block"; }
-      const ci = docNeedsContact ? await caseInfoOf(d) : { rep: "", serviceType: "" };
+      const ci = docNeedsContact ? await caseInfoOf(d) : { rep: "", serviceType: "", kase: null };
+      docInvoiceCase = type==="invoice" ? ci.kase : null;
       docContactName = ci.rep;
       docServiceType = ci.serviceType;
       document.getElementById("body").innerHTML =

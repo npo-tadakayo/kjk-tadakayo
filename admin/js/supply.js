@@ -25,6 +25,7 @@ import { SHIPPING_FEES, unitPriceFor, partnerTierIndex, LETTERPACK_FEE_DEF, YUPA
 import { parseOrderFile } from "/js/partner-order-import.js";
 import { billsOffice, autoShipFee, returnToShipFee, needsOfficeFeeConfirm, OFFICE_FEE_CONFIRM, feeLabelForSave,
   shipTypeChangeFeeNote, invoiceFeeConfirmText, qtyChangeFeeConfirmText } from "/js/ship-fee-rules.js"; // 事業所向けは送料を請求しない（2026-11-12）
+import { invoiceBeforeSupportConfirmText } from "/js/invoice-support-rules.js"; // 後払いで支援がまだの請求書の確認（2026-12-26）
 import { connectionLabel, itemConnection, itemLine, findProduct } from "/js/product-label.js";
 import { PREFECTURES } from "/js/area.js";
 import { sortByName, defaultOrderer, ordererChoices } from "/js/sort-rules.js"; // 並び順の決まり（2026-12-13 2-5a・S2・S3）
@@ -3989,7 +3990,7 @@ async function sendDunning(){
 // Google Chat の Webhook はファイルを添付できない仕様のため、PDFはメールに添付し Chat にはリンクを載せる。
 // 「経理へ報告する」を外せば報告なしで請求済にできる（再発行のときはこちら）。
 let invReportShip = null;
-let invReportCtx = null; // { id, st, salesRepName, serviceType, invoicedAt } 開いた請求書の描画材料
+let invReportCtx = null; // { id, st, salesRepName, serviceType, invoicedAt, kase（案件・読めなければ null） } 開いた請求書の描画材料
 let invReportOnly = false; // true = すでに請求済のものを後から報告する（ステータスは変えない）
 async function openInvoiceReport(s, opts){
   invReportShip = s;
@@ -4059,14 +4060,16 @@ async function openInvoiceReport(s, opts){
   // PDF生成の対象。請求書の発行日は請求済にする当日＝請求書PDFの記載と支払期限を揃える
   // 書面の「担当」は案件の担当営業（無ければ空欄のまま）。
   // ⚠ この関数には送付先担当者の contactName が既にあるので別名にする
+  let kase = null; // 支援がまだかの確認に使う（2026-12-26）
   let salesRepName = "";
   // 事業種別（cases.serviceType・2026-11-01）。印刷画面の請求書（supply-print.js）と同じく、入っていれば書面に出す
   let serviceType = "";
   if(s.caseId){
-    try{ const cs = await getDoc(doc(db,"cases",s.caseId)); if(cs.exists()){ salesRepName = cs.data().assignedUserName || ""; serviceType = typeof cs.data().serviceType === "string" ? cs.data().serviceType.trim() : ""; } }catch(_){}
+    try{ const cs = await getDoc(doc(db,"cases",s.caseId)); if(cs.exists()){ kase = cs.data(); salesRepName = cs.data().assignedUserName || ""; serviceType = typeof cs.data().serviceType === "string" ? cs.data().serviceType.trim() : ""; } }catch(_){}
   }
   // PDF はこの文脈からその場で作り直す（プレビュー枠の中身を使うと、更新前に押したとき前の案件の請求書が入る・2026-10-09）
   invReportCtx = { id: s._id, st, salesRepName, serviceType, invoicedAt };
+  invReportCtx.kase = kase;
   document.getElementById("invReportPreview").innerHTML =
     `<style>${INVOICE_STYLE}</style>` + renderInvoiceHtml({ ...s, invoicedAt, dueDate: due }, st, { products, contactName: salesRepName, serviceType, issueDate: jpYmd(invoicedAt) });
   document.getElementById("invReportError").style.display="none";
@@ -4119,6 +4122,12 @@ async function doInvoiceReport(){
     try{ const ps=await getDoc(doc(db,"partnerOrders",String(s.partnerOrderId))); po=ps.exists()?ps.data():null; }catch(_){ /* 読めなければ画面の受注一覧で判定 */ }
     const poAsk = canceledOrderInvoiceConfirmText(s, po);
     if(poAsk && !confirm(poAsk)) return;
+  }
+  // 後払いの案件で伴走支援がまだなら確かめる（止めはしない・2026-12-26）。
+  // 案件は窓を開いたときに読んだもの（invReportCtx.kase）を使う。ここで読み直すと、待つ間に窓を閉じる・二重に押すことができてしまう
+  if(!invReportOnly){
+    const supAsk = invoiceBeforeSupportConfirmText(s, invReportCtx && invReportCtx.id===s._id ? invReportCtx.kase : null);
+    if(supAsk && !confirm(supAsk)) return;
   }
   // 請求書の発行日（2026-10-19 #6）。後追い報告では使わない（既存の請求日のまま）
   const issueYmd = invReportOnly ? "" : document.getElementById("invReportDate").value;
