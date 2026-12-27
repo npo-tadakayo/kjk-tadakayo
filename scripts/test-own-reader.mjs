@@ -18,6 +18,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+// 「今日」を固定する（2026-12-28）。見本の見積もりは期限が 2026-12-28 で、その日を過ぎると「有効期限を過ぎています」の帯が出て固定の出力と食い違うため
+const RealDate = Date, NOW_MS = RealDate.parse("2026-12-01T00:00:00+09:00");
+globalThis.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(NOW_MS); } static now() { return NOW_MS; } };
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
 const read = (p) => readFileSync(path.join(root, p), "utf8");

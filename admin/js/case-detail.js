@@ -61,6 +61,7 @@ import { shipCancelNoticeOf } from "/js/ship-cancel-case.js"; // 点検9: 出荷
 import { orderByConsentOn, statusChangeGuard, blockedStatusOptions, manualStatusNote } from "/js/order-consent.js";
 // 進み具合の帯（2026-11-12・CRM改善2 §3.5）。状態を変えるときに statusChangedAt・statusChangedTo も書く
 import { tabHelp, helpLinkHtml } from "/js/help-links.js"; // 「?」（マニュアルへ・2026-12-13 U5）
+import { prepayBadgeHtml } from "/js/prepay.js"; // 「前払い」の印（2026-12-28）
 import { stageChecks, nextStepOf, phaseBarHtml, checksHtml } from "/js/case-stage.js"; // 段階バー・確かめること・次にやること（2026-12-13 U4b）
 import { caseProgress, stageSince, stageDays, staleLevel, resolveStaleConfig, progressBandHtml, statusChangePatch } from "/js/case-progress.js";
 
@@ -174,9 +175,16 @@ function renderCaseHeader(c) {
   statusSel.value = String(c.status || 1);
   applyStatusGuard(c);
   renderLostReason(c);
+  renderPrepay();
   const vd = document.getElementById("visitDateInput");
   if (vd) vd.value = c.visitDate || "";
   renderVisitExtras(c);
+}
+
+// ステータスの横の「前払い」の印（2026-12-28）。出荷が届いたときも描き直す（案件に支払い方法の記録が無い古い受注は、出荷の記録で分かるため）
+function renderPrepay() {
+  const el = document.getElementById("prepayInfo");
+  if (el) el.innerHTML = prepayBadgeHtml(currentCase, shipmentsCache);
 }
 
 // 状態の選択の制限（発5・スイッチがオンのとき）。受注前（1・2）の案件は 3〜12 を選べなくする（管理者は選べて、理由を聞く）
@@ -1158,14 +1166,14 @@ function renderNextStep() {
 
   document.getElementById("nextStepBtn")?.addEventListener("click", () => {
     if (na.tab) activateTab(na.tab);
-    if (na.focus) {
-      const el = document.getElementById(na.focus);
-      if (el) { el.focus(); el.scrollIntoView({ behavior: "smooth", block: "center" }); }
-    }
+    const el = na.focus ? document.getElementById(na.focus) : null;
+    if (el) { el.focus(); el.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    else if (na.tab) showTabArea(); // 行き先がタブだけのとき（出荷・請求・入金 など）
   });
   document.getElementById("nextStepMoneyLink")?.addEventListener("click", (e) => {
     e.preventDefault();
     activateTab("shipping");
+    showTabArea();
   });
 }
 
@@ -2160,6 +2168,15 @@ function activateTab(name) {
   renderTabHelp(tabName);
 }
 
+// 開いたタブが見える位置まで画面を動かす（2026-12-28）。タブは画面の下のほうにあり、切り替えただけでは
+// 「ボタンを押しても動かない」ように見えるため。キーボードの位置も開いたタブへ移す
+function showTabArea() {
+  const tab = document.querySelector(".tab.active");
+  if (!tab) return;
+  tab.focus({ preventScroll: true });
+  (tab.closest(".tabs") || tab).scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 // 開いているタブの説明（マニュアルへの「?」）。1か所に置いて、切り替えるたびに行き先を替える（js/help-links.js が対応表）
 function renderTabHelp(tabName) {
   const el = document.getElementById("tabHelp");
@@ -2631,6 +2648,7 @@ onAuthStateChanged(auth, async (user) => {
     shipmentsLoaded = true;
     renderShippingTab(shipmentsCache);
     renderShipDupBanner(shipmentsCache);
+    renderPrepay(); // 案件に支払い方法の記録が無い古い受注は、出荷の記録で「前払い」と分かる
     renderNextStep(); // 次の一手2行目（お金の流れ）を同じデータで更新
     refreshSubsidyAuto(shipmentsCache).catch((e) => console.warn("subsidy auto:", e.message || e)); // 申請タブ「申請で入れる値」
   }, (err) => {
