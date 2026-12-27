@@ -153,6 +153,32 @@ t("お金が残る案件は、必ず1つの節だけに出る（出荷が混ざ�
   }
 });
 
+t("発送・お渡しの記録がまだの案件は、7日を待たずに、選んだ内容に合わせて知らせる（2026-12-27）", () => {
+  const A = "a@tadakayo.jp", draft = { status: "draft", soNumber: "SH-1" };
+  const run = (c, ships = [draft]) => N.classifyCases([base({ id: "k", caseNumber: "7", assignedUserId: A, updatedAt: daysAgo(NOW, 0), ...c })],
+    { now: NOW, shipments: ships.map((x) => ({ ...x, caseId: "k" })) });
+  const left = (c, s) => run(c, s).assignees[A]?.handoverLeft.map((e) => e.note) || [];
+  assert.deepEqual(left({ status: 8 }), ["渡したか、これから送るかを確かめる"]);
+  assert.deepEqual(left({ status: 8, readerHandover: { choice: "handed" } }), ["渡した日と保管場所を記録する"]);
+  assert.deepEqual(left({ status: 9, readerHandover: { choice: "later" } }, [{ status: "requested", soNumber: "SH-1" }]), ["倉庫の発送を待っている"]);
+  assert.deepEqual(left({ status: 8, readerHandover: { choice: "later" } }), ["出荷を依頼する"]); // 下書きのままなら、待たせない
+  assert.deepEqual(left({ status: 8, readerHandover: { choice: "own" } }, [{ status: "requested" }]), ["出荷の依頼を取り消して、見積もりを「事業所が購入」に直す"]);
+  assert.deepEqual(left({ status: 8, readerHandover: { choice: "handed" } }, [{ status: "canceled" }]), ["出荷を登録する"]);
+  assert.deepEqual(left({ status: 8 }, []), []);
+  assert.deepEqual(left({ status: 8 }, [{ status: "draft", items: [{ sku: "support-fee", qty: 1 }] }]), []); // 物の無い下書き
+  assert.deepEqual(left({ status: 12, readerHandover: { choice: "own" } }), ["見積もりを「事業所が購入」に直す"]);
+  assert.deepEqual(left({ status: 7, readerHandover: { choice: "handed" } }), ["渡した日と保管場所を記録する"]); // 状態を進める前でも、渡したなら
+  assert.deepEqual(left({ status: 7, readerHandover: { choice: "later" } }), []); // 支援はこれから
+  for (const status of [4, 13]) assert.deepEqual(left({ status, readerHandover: { choice: "handed" } }), [], String(status));
+  for (const s of ["shipped", "invoiced", "paid", "canceled"]) assert.deepEqual(left({ status: 8 }, [{ status: s }]), [], s);
+  const m = N.buildAssigneeDigest({ displayName: "佐藤" }, run({ status: 8, readerHandover: { choice: "handed" } }).assignees[A], { regionOf: () => "" });
+  assert.ok(m.includes("*📦 カードリーダーの発送・お渡しの記録がまだ（1件）*\n・#7 "), m);
+  assert.ok(m.includes("SH-1：渡した日と保管場所を記録する"), m);
+  const o = N.classifyCases([base({ id: "k", status: 8, assignedUserId: "", updatedAt: daysAgo(NOW, 0) })], { now: NOW, shipments: [{ ...draft, caseId: "k" }] });
+  assert.equal(o.overall.handoverLeft.length, 1);
+  assert.ok(N.buildOverallDigest(o, {}).includes("発送・お渡しの記録がまだ（担当なし）"));
+});
+
 t("同じ日数なら案件番号順・日付の境目は日本時間", () => {
   const A = "a@tadakayo.jp";
   const mk = (id, o = {}) => base({ id, caseNumber: id, status: 6, assignedUserId: A, updatedAt: daysAgo(NOW, 9), ...o });

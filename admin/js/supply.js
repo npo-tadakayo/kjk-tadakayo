@@ -1413,12 +1413,13 @@ async function shipWithStock(s, action){
       if(poPlan.action==="block") throw new Error(poPlan.reason);
       if(poPlan.action==="set") tx.update(po.ref, { status:"shipped", updatedAt: serverTimestamp() });
     });
-  }catch(e){ alert(`${doneWord}にできませんでした: ${e.message}`); return; }
+  }catch(e){ alert(`${doneWord}にできませんでした: ${e.message}`); return false; }
   const head = `${s.soNumber} を${doneWord}にしました${moved ? "（在庫から引き落としました）" : ""}`;
-  if(action==="recordShipped"){ toast(`${head}。${NO_NOTICE_MSG}`); return; }
+  if(action==="recordShipped"){ toast(`${head}。${NO_NOTICE_MSG}`); return true; }
   toast(head);
   const msg = await postShipDone(s._id);
   if(msg) toast(`${head}。${msg}`);
+  return true;
 }
 function markShipped(s){ return shipWithStock(s, "markShipped"); }
 function recordShippedDirect(s){ return shipWithStock(s, "recordShipped"); }
@@ -3006,6 +3007,30 @@ function scrollToShipmentFromUrl(){
   row.style.transition = "background-color .3s";
   row.style.backgroundColor = "var(--color-warning-soft)";
   setTimeout(()=>{ row.style.backgroundColor = ""; }, 3000);
+}
+// 深いリンク: supply.html?tab=shipments&so=SH-…&do=record（2026-12-27）。案件の画面で「カードリーダーを渡した」を選んだときに開く。
+// 出荷・商品・保管場所がそろったら、その出荷の「すでに発送済（記録のみ）」（依頼済なら「発送済にする」）の窓を1回だけ出す。
+// 記録できたら、支援が済んだ案件・前払いの案件は、続けて「請求済にする」の窓を開く。
+let recordLinkDone = false;
+async function openRecordFromUrl(){
+  if(recordLinkDone || !shipDeepLinkTried || !products.length || !locations.length) return;
+  const sp = new URLSearchParams(location.search);
+  if(sp.get("do")!=="record" || !sp.get("so")) { recordLinkDone = true; return; }
+  recordLinkDone = true;
+  // 画面を読み直しても、もう一度は出さない
+  sp.delete("do"); history.replaceState(null, "", `${location.pathname}?${sp}`);
+  const s = shipments.find(x=>x.soNumber===sp.get("so"));
+  if(!s) return;
+  const st = shipStatusOf(s);
+  if(!["draft","requested"].includes(st)) return;
+  const ok = st==="draft" ? await recordShippedDirect(s) : await markShipped(s);
+  if(!ok) return;
+  try{
+    const [shipDoc, caseDoc] = await Promise.all([getDoc(doc(db,"shipments",s._id)), s.caseId ? getDoc(doc(db,"cases",s.caseId)) : null]);
+    const k = caseDoc && caseDoc.exists() ? caseDoc.data() : null;
+    if(!k || !(Number(k.status)>=8 || k.payMethod==="before") || !shipDoc.exists()) return;
+    await openInvoiceReport({ _id: shipDoc.id, ...shipDoc.data() });
+  }catch(e){ console.warn("請求の窓を開けませんでした:", e); }
 }
 // 出荷指示の投稿状況（2026-10-19 #4）。出すかどうかは ship-flow.js の shipNotifyShown（依頼済は必ず出す。
 // 発送済以降は新ルール以降の出荷か、投稿を試みた出荷だけ。それより前の出荷は仕組みが無かったので「未投稿」と出さない）
@@ -4760,12 +4785,14 @@ onAuthStateChanged(auth, async (user)=>{
     renderProducts();
     renderLocations();   // 保管場所の「在庫合計」は商品側の数字から出しているので、ここでも描き直す
     if(shipCaseId && !prefilled){ prefilled=true; prefillShipFromCase(shipCaseId); }
+    openRecordFromUrl();
   });
   // 保管場所（在庫の内訳・出荷元の選択肢に使う）
   onSnapshot(query(collection(db,"locations")),(snap)=>{
     locations=snap.docs.map(d=>({_id:d.id,...d.data()}))
       .sort((a,b)=>(Number(a.sort)||0)-(Number(b.sort)||0)||String(a.name||"").localeCompare(String(b.name||"")));
     renderLocations(); renderProducts(); renderTransfers();
+    openRecordFromUrl();
   });
   // 保管場所間の移動（2026-09-30）
   onSnapshot(query(collection(db,"stockTransfers")),(snap)=>{
@@ -4782,6 +4809,7 @@ onAuthStateChanged(auth, async (user)=>{
     renderShipmentsView();
     if(partnerOrdersCache.length) renderPartnerOrders(partnerOrdersCache);
     if(!shipDeepLinkTried){ shipDeepLinkTried=true; scrollToShipmentFromUrl(); }
+    openRecordFromUrl();
   });
   // 出荷の担当＝元の案件の担当営業（絞り込み用）
   {

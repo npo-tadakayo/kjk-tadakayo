@@ -29,6 +29,7 @@ import { areaOf } from "/js/area.js"; // 市町村で探すため（住所から
 import { completionWarnings } from "/js/case-complete-check.js";
 import { isCompleting, completionConfirmText, completionActivityNote,
   isFinishingSupport, invoicePending, invoicePromptText, invoicePromptUrl, invoicePromptNote } from "/js/screen-rules.js";
+import { handoverNeeded, askReaderHandover, handoverUrl, handoverNote, handoverPatch } from "/js/reader-handover.js"; // カードリーダーをどうしたか（2026-12-27）
 import { statusChangePatch } from "/js/case-progress.js"; // 状態を変えた日時（進み具合の帯・2026-11-12）
 
 const app = initializeApp(firebaseConfig);
@@ -300,8 +301,18 @@ async function changeStatus(id, newStatus) {
   if (isFinishingSupport(prev, newStatus)) {
     try {
       const shipSnap = await getDocs(query(collection(db, "shipments"), where("caseId", "==", id)));
-      const pend = invoicePending(shipSnap.docs.map((d) => ({ _id: d.id, ...d.data() })));
-      const msg = invoicePromptText(pend);
+      const ships = shipSnap.docs.map((d) => ({ _id: d.id, ...d.data() }));
+      // まだ発送していない出荷（または出荷の登録なし）があれば、カードリーダーをどうしたかを必ず選ぶ（2026-12-27）。やめたら変えない
+      const need = handoverNeeded(ships);
+      if (need) {
+        const choice = await askReaderHandover(need, { heading: `#${c.caseNumber || "—"} ${c.officeName || ""}`, initial: c.readerHandover?.choice });
+        if (!choice) { renderBoard(); return; }
+        warnNote = handoverNote(choice, need);
+        Object.assign(patch, handoverPatch(choice, currentUser, serverTimestamp()));
+        invUrl = handoverUrl(choice, need, id) || (choice === "own" ? `/case-detail.html?id=${encodeURIComponent(id)}` : "");
+      }
+      const pend = invoicePending(ships);
+      const msg = need ? "" : invoicePromptText(pend);
       if (msg) {
         const ok = confirm(`#${c.caseNumber || "—"} ${c.officeName || ""}\n\n${msg}`);
         warnNote = invoicePromptNote(pend, ok);

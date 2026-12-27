@@ -115,6 +115,31 @@ const MONEY_LEFT = {
   pay: "入金の確認がまだ", receipt: "領収証がまだ",
 };
 
+// 伴走支援が終わったのに、カードリーダーの発送・お渡しの記録が無い出荷（2026-12-27）。7日を待たずに毎朝知らせる。
+// 対象: 伴走支援実施済(8)〜アフターフォロー中(12)、または案件で「渡した」を選んだのに記録がまだの案件（失注・完了は除く）
+// 案件で選んだ内容（cases.readerHandover.choice・admin/js/reader-handover.js）で、次にすることを変える
+export const HANDOVER_LEFT = {
+  handed: "渡した日と保管場所を記録する", later: "出荷を依頼する", own: "見積もりを「事業所が購入」に直す",
+};
+// 物（カードリーダー）のある出荷か。明細を読んでいない出荷は、あるものとして扱う（ship-flow.js の shipQtySummary と同じ決まり）
+const hasGoods = (s) => !Array.isArray(s.items)
+  || s.items.some((i) => i && !i.nonStock && !["support-fee", "discount"].includes(String(i.sku || "")) && Number(i.qty) > 0);
+export function handoverLeftOf(c, shipments) {
+  const st = Number(c && c.status);
+  if (TERMINAL.includes(st) || !Array.isArray(shipments)) return null;
+  const choice = String((c.readerHandover && c.readerHandover.choice) || "");
+  if (st < SUPPORT_DONE && choice !== "handed") return null;
+  // 選んだのに出荷の登録が無いまま
+  if (Object.hasOwn(HANDOVER_LEFT, choice) && !shipments.some((s) => s && s.status !== "canceled")) return { sos: [], note: "出荷を登録する" };
+  const wait = shipments.filter((s) => s && (s.status === "draft" || s.status === "requested") && hasGoods(s));
+  if (!wait.length) return null;
+  const allRequested = wait.every((s) => s.status === "requested"), anyRequested = wait.some((s) => s.status === "requested");
+  let note = Object.hasOwn(HANDOVER_LEFT, choice) ? HANDOVER_LEFT[choice] : "渡したか、これから送るかを確かめる";
+  if (choice === "later" && allRequested) note = "倉庫の発送を待っている";
+  if (choice === "own" && anyRequested) note = "出荷の依頼を取り消して、見積もりを「事業所が購入」に直す";
+  return { sos: wait.map((s) => cleanText(s.soNumber) || "番号なし"), note };
+}
+
 /**
  * 7日以上動いていない担当案件に、いま残っていること（1案件1つ）。知らせるものが無ければ null。
  * 🔴 助成金の申請（書類・申請日・採択の結果）は知らせない（2026-12-26 次田さん決定・当面）。
@@ -160,7 +185,7 @@ export function classifyCases(cases, { now = new Date(), deadline = DEADLINE, ho
   const today = jstDateString(now);
   const deadlineDays = Math.ceil((deadline.getTime() - nowMs) / DAY_MS);
   const deadlineNear = deadlineDays <= DEADLINE_NEAR_DAYS;
-  const overall = { firstContactOver: [], newUnassigned: [], engagedUnassigned: [], staleUnassigned: [], invoicePending: [] };
+  const overall = { firstContactOver: [], newUnassigned: [], engagedUnassigned: [], staleUnassigned: [], invoicePending: [], handoverLeft: [] };
   // 案件ごとの「発送済のまま請求書を出していない出荷」（状態が空の古い出荷は数えない＝昔の記録で騒がないため）
   const shippedByCase = new Map();
   const allByCase = new Map(); // 案件ごとの全部の出荷（お金の進み具合に使う）
@@ -177,7 +202,7 @@ export function classifyCases(cases, { now = new Date(), deadline = DEADLINE, ho
   let deadlineNearAll = 0;
   const bucketOf = (email) => (assignees[emailKey(email)] ||= {
     email: String(email).trim(), newReceived: [], awaitingDeposit: [], deadlineNear: [], firstContactOver: [],
-    invoicePending: [], ...Object.fromEntries(TASK_KEYS.map((k) => [k, []])),
+    invoicePending: [], handoverLeft: [], ...Object.fromEntries(TASK_KEYS.map((k) => [k, []])),
   });
 
   for (const c of cases || []) {
@@ -195,8 +220,12 @@ export function classifyCases(cases, { now = new Date(), deadline = DEADLINE, ho
     // 請求書の出し忘れ: 伴走支援実施済(8)以降（失注を除く）で、発送済のまま請求書を出していない出荷がある
     const pend = st >= SUPPORT_DONE && st !== 4 ? (shippedByCase.get(String(c.id || c._id || "")) || []) : [];
     const invEntry = pend.length ? { c, days: oldestDays(pend, nowMs), sos: pend.map((x) => cleanText(x.soNumber) || "番号なし") } : null;
+    const own = Array.isArray(shipments) ? (allByCase.get(String(c.id || c._id || "")) || []) : null;
+    const left = invEntry ? null : handoverLeftOf(c, own); // 請求書の出し忘れがあれば、そちらを先に（1つの案件は1つの節だけ）
+    const leftEntry = left ? { c, days: null, ...left } : null;
     if (!assigned) {
       if (invEntry) overall.invoicePending.push(invEntry);
+      if (leftEntry) overall.handoverLeft.push(leftEntry);
       if (st === 1) overall.newUnassigned.push({ c, days: null });
       if (ENGAGED_STATUSES.includes(st)) overall.engagedUnassigned.push({ c, days: null });
       if (isStale) overall.staleUnassigned.push({ c, days: since });
@@ -204,14 +233,15 @@ export function classifyCases(cases, { now = new Date(), deadline = DEADLINE, ho
     }
     const b = bucketOf(c.assignedUserId);
     if (st === 1) b.newReceived.push({ c, days: null });
-    if (isStale) {
-      const task = remainingTaskOf(c, Array.isArray(shipments) ? (allByCase.get(String(c.id || c._id || "")) || []) : null, today);
+    if (isStale && !leftEntry) { // 発送・お渡しの記録の節に載る案件は、二重に出さない
+      const task = remainingTaskOf(c, own, today);
       if (task) b[task.key].push({ c, days: since, note: task.note });
     }
     if (st === 11 && since != null && since >= AWAIT_DEPOSIT_DAYS) b.awaitingDeposit.push({ c, days: since });
     if (isNear) b.deadlineNear.push({ c, days: null });
     if (fcOver > 0) b.firstContactOver.push({ c, days: fcOver });
     if (invEntry) b.invoicePending.push(invEntry);
+    if (leftEntry) b.handoverLeft.push(leftEntry);
   }
   // 「残っていること」は、長く止まっているものを上に（同じなら案件番号の順）
   for (const b of Object.values(assignees)) {
@@ -222,7 +252,7 @@ export function classifyCases(cases, { now = new Date(), deadline = DEADLINE, ho
   return { deadline, deadlineDays, deadlineNearAll, overall, assignees };
 }
 
-const ASSIGNEE_KEYS = ["newReceived", ...TASK_KEYS, "awaitingDeposit", "deadlineNear", "firstContactOver", "invoicePending"];
+const ASSIGNEE_KEYS = ["newReceived", ...TASK_KEYS, "awaitingDeposit", "deadlineNear", "firstContactOver", "invoicePending", "handoverLeft"];
 
 // 出荷のうち、発送済にしてからいちばん日数がたったもの（shippedAt が無ければ null）
 function oldestDays(list, nowMs) {
@@ -248,6 +278,7 @@ function section(title, entries, regionOf, extra) {
 }
 const fcExtra = (e) => ` 初期連絡 ${e.days}営業日超過`;
 const staleExtra = (e) => ` ${e.days}日更新なし`;
+const leftExtra = (e) => ` ${(e.sos || []).length ? `${e.sos.join("・")}：` : ""}${e.note}`;
 const invExtra = (e) => ` ${(e.sos || []).join("・")}${e.days != null ? `（発送から${e.days}日）` : ""}`;
 
 // 「残っていること」の1行: ・#123 【大阪府 豊中市】○○事業所（補足）。状態の名前と日数は出さない（節の見出しがやること）
@@ -280,6 +311,7 @@ export function buildOverallDigest(cls, { regionOf } = {}) {
     section("⏳ 未割当の新規案件", o.newUnassigned, regionOf),
     section("👤 受注確定以降で担当営業が決まっていない案件", o.engagedUnassigned, regionOf),
     section(`⚠️ 担当なしで${STALE_DAYS}日以上更新なし`, o.staleUnassigned, regionOf, staleExtra),
+    section("📦 カードリーダーの発送・お渡しの記録がまだ（担当なし）", o.handoverLeft || [], regionOf, leftExtra),
     section("🧾 伴走支援が終わったのに請求書を出していない（担当なし）", o.invoicePending || [], regionOf, invExtra),
   ].filter(Boolean);
   if (!body.length) return null;
@@ -310,6 +342,7 @@ export function buildAssigneeDigest(user, bucket, { regionOf, deadlineDays } = {
     taskSection("✅ 案件完了にしてよいか確かめる", bucket.taskFinish, regionOf),
     section(`💰 入金待ちが${AWAIT_DEPOSIT_DAYS}日以上`, bucket.awaitingDeposit, regionOf, staleExtra),
     section(`📋 申請期限が近い未申請${days}`, bucket.deadlineNear, regionOf),
+    section("📦 カードリーダーの発送・お渡しの記録がまだ", bucket.handoverLeft || [], regionOf, leftExtra),
     section("🧾 伴走支援が終わったのに請求書を出していない", bucket.invoicePending || [], regionOf, invExtra),
   ].filter(Boolean);
   return [

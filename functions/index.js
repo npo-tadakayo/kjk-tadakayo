@@ -3592,7 +3592,7 @@ async function buildDailyPlan(now = new Date()) {
   // 出荷は全部の状態を読む（請求書の出し忘れの節・2026-11-08／担当ごとの「残っていること」のお金の進み具合・2026-12-26）
   const [caseSnap, officeSnap, userSnap, settings, shipSnap] = await Promise.all([
     db.collection("cases").get(), db.collection("offices").get(), db.collection("users").get(), getSettings(),
-    db.collection("shipments").select("caseId", "status", "soNumber", "shippedAt", "receiptIssuedAt").get(),
+    db.collection("shipments").select("caseId", "status", "soNumber", "shippedAt", "receiptIssuedAt", "items").get(),
   ]);
   const cases = caseSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   const users = userSnap.docs.map((d) => ({ ...d.data(), email: d.id }));

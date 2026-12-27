@@ -51,6 +51,8 @@ import { completionWarnings } from "/js/case-complete-check.js";
 import { isCompleting, completionConfirmText, completionActivityNote,
   caseDuplicateBanner, preShipCountAfterMerge,
   isFinishingSupport, invoicePending, invoicePromptText, invoicePromptUrl, invoicePromptNote } from "/js/screen-rules.js";
+// カードリーダーをどうしたかを選ぶ（記録の確定・伴走支援実施済にするとき・2026-12-27）
+import { handoverNeeded, askAtConfirm, askReaderHandover, handoverUrl, handoverNote, handoverPatch } from "/js/reader-handover.js";
 // 手で「受注確定」にしたときの受注日の補い（設計書 CRM改善_設計書_20261110 §3 点検10・2026-11-10）
 import { orderedAtFillNeeded, ORDERED_AT_FILLED_NOTE } from "/js/record-gaps.js";
 import { orderConsentNoticeOf } from "/js/record-gaps.js"; // 承諾書の取り直し（2026-11-12）
@@ -1200,8 +1202,8 @@ async function saveSubsidyInfo() {
 // ステータス変更
 // lost: 失注にするときの { reason, note }（それ以外は null）。失注から戻すときは理由を消す。
 // warnNote: 完了(13)の警告を確認して続行したときの1行（completionActivityNote の戻り。無ければ ""）
-async function changeStatus(newStatus, userId, userName, lost = null, warnNote = "", manualNote = "") {
-  const patch = { status: Number(newStatus), updatedAt: serverTimestamp(), ...statusChangePatch(newStatus, serverTimestamp()) };
+async function changeStatus(newStatus, userId, userName, lost = null, warnNote = "", manualNote = "", extraPatch = {}) {
+  const patch = { status: Number(newStatus), updatedAt: serverTimestamp(), ...statusChangePatch(newStatus, serverTimestamp()), ...extraPatch };
   // 13 以外 → 13 にしたときだけ完了日時を残す（13 のまま保存し直しても上書きしない）
   if (isCompleting(currentCase?.status, newStatus)) patch.completedAt = serverTimestamp();
   // 手で受注確定(3)にしたとき、受注日が無ければこの操作の日時を受注日にする（すでにあれば上書きしない・2026-11-10 点検10）
@@ -1235,6 +1237,14 @@ async function changeStatus(newStatus, userId, userName, lost = null, warnNote =
     console.warn("ステータス変更の記録に失敗", err);
     showToast(`ステータスは変更しましたが、対応記録に残せませんでした。対応記録タブから手で1行足してください。（${err.message || err}）`);
   }
+}
+
+// この案件の出荷を読み直す（画面に出ている一覧は届く前のことがあるため）。読めなければ null（止めずに今までの確認へ）
+async function caseShipmentsNow() {
+  try {
+    const snap = await getDocs(query(collection(db, "shipments"), where("caseId", "==", caseId)));
+    return snap.docs.map((d) => ({ _id: d.id, ...d.data() }));
+  } catch (err) { console.warn("出荷を読めませんでした", err); return null; }
 }
 
 // ===== 対象外化 / 解除 / 完全削除 / 統合 =====
@@ -2196,6 +2206,26 @@ onAuthStateChanged(auth, async (user) => {
     getActorUid: () => currentUser?.uid || "",
     // 「同じ事業所の他の案件にも写す」（提案2）は閲覧のみ以外（コピーで案件を作るのと同じ範囲）
     canEdit: () => canCopy,
+    // 「当日の記録を確定」の前に、カードリーダーをどうしたかを選ぶ（2026-12-27）
+    askHandover: async () => {
+      const ships = await caseShipmentsNow();
+      if (!ships) return { ok: true }; // 出荷を読めないときは「登録なし」と取り違えないよう、聞かずに進める
+      const need = askAtConfirm(currentCase, ships);
+      if (!need) return { ok: true };
+      const choice = await askReaderHandover(need);
+      if (!choice) return { ok: false };
+      const url = handoverUrl(choice, need, caseId);
+      const tab = url ? window.open("about:blank", "_blank") : null;
+      return {
+        ok: true, note: handoverNote(choice, need), patch: handoverPatch(choice, currentUser, serverTimestamp()),
+        saved: () => {
+          if (currentCase) currentCase.readerHandover = { choice };
+          if (!url) return;
+          if (tab) tab.location.href = url; else location.href = url;
+        },
+        failed: () => { if (tab) tab.close(); },
+      };
+    },
     onVisitDate: (d) => { onsiteVisitDate = d || ""; applySessionDateDefault(); },
   });
 
@@ -2417,9 +2447,22 @@ onAuthStateChanged(auth, async (user) => {
     // 伴走支援実施済(8)以降にしたときは、請求書を出していない出荷を知らせる（止めない・2026-11-08）。
     // ポップアップを止められないよう、OK を押したその場で空のタブを開き、保存のあとで行き先を入れる
     let invTab = null, invUrl = "";
+    let handover = {};
     if (isFinishingSupport(currentCase.status, e.target.value)) {
-      const pend = invoicePending(shipmentsCache);
-      const msg = invoicePromptText(pend);
+      const ships = await caseShipmentsNow();
+      // まだ発送していない出荷（または出荷の登録なし）があれば、カードリーダーをどうしたかを必ず選ぶ（2026-12-27）。
+      // やめたら状態を変えない。選んだら、請求書の確認の窓は重ねて出さない
+      const need = ships ? handoverNeeded(ships) : null;
+      if (need) {
+        const choice = await askReaderHandover(need, { initial: currentCase.readerHandover?.choice });
+        if (!choice) { e.target.value = String(currentCase.status || 1); return; }
+        warnNote = handoverNote(choice, need);
+        handover = handoverPatch(choice, user, serverTimestamp());
+        invUrl = handoverUrl(choice, need, caseId);
+        if (invUrl) invTab = window.open("about:blank", "_blank");
+      }
+      const pend = invoicePending(ships || shipmentsCache);
+      const msg = need ? "" : invoicePromptText(pend);
       if (msg) {
         const ok = confirm(msg);
         warnNote = invoicePromptNote(pend, ok);
@@ -2427,7 +2470,7 @@ onAuthStateChanged(auth, async (user) => {
       }
     }
     try {
-      await changeStatus(e.target.value, user.uid, user.displayName || user.email, lost, warnNote, manualNote);
+      await changeStatus(e.target.value, user.uid, user.displayName || user.email, lost, warnNote, manualNote, handover);
     } catch (err) {
       if (invTab) invTab.close();
       e.target.value = String(currentCase.status || 1);
@@ -2436,6 +2479,7 @@ onAuthStateChanged(auth, async (user) => {
     }
     if (invUrl) { if (invTab) invTab.location.href = invUrl; else location.href = invUrl; }
     currentCase.status = Number(e.target.value);
+    if (handover.readerHandover) currentCase.readerHandover = handover.readerHandover;
     renderTimeline(latestActivities); // 返事待ちの印は案件の状態が進むと外れる（U10）
     applyStatusGuard(currentCase);
     renderLostReason(currentCase);
