@@ -198,7 +198,10 @@ t("当日タブに「当日の記録を確定」。二重防止は押した時�
   const body = sc.slice(sc.indexOf("async function confirmOnsite("), sc.indexOf("const confirmBtn ="));
   assert.match(body, /getDocs\(query\(collection\(db, "activities"\), where\("caseId", "==", caseId\)\)\)/);
   assert.match(body, /if \(findOnsiteConfirmation\(acts, d\)\) \{ showConfirmStatus\(`記録済み/);
-  assert.ok(body.indexOf("findOnsiteConfirmation") < body.indexOf("addDoc("), "書く前に確かめる");
+  // 対応記録と案件は1つの書き込みにまとめる（2026-12-27）。確かめる → カードリーダーを選ぶ → 書く の順
+  const at = (w) => { const i = body.indexOf(w); assert.ok(i >= 0, `${w} が無い`); return i; };
+  assert.ok(at("findOnsiteConfirmation") < at("opts.askHandover()") && at("opts.askHandover()") < at("writeBatch("), "書く前に確かめる");
+  assert.ok(at('batch.set(doc(collection(db, "activities"))') < at("batch.commit()") && !body.includes("addDoc("), "1回で書く");
   assert.match(sc, /async function saveSection\(sec\) \{\n\s+await setDoc\(ref, \{ \[sec\]: state\[sec\], updatedAt: serverTimestamp\(\) \}, \{ merge: true \}\);\n\s+\}/);
   assert.match(cd, /supportChecklist\?\.setActivities\?\.\(latestActivities\);/);
 });

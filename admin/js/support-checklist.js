@@ -15,7 +15,7 @@
 //     判定・検証の純粋関数は support-evaluation.js（scripts/test-support-evaluation.mjs）
 
 import { esc as escapeHtml } from "./html-escape.js"; // HTML の文字の置き換えの正本（2026-12-13 CRM改良 2-7・M7）
-import { doc, setDoc, updateDoc, addDoc, getDoc, getDocs, collection, query, where, onSnapshot, serverTimestamp, getProdFirestore, runTransaction, isPracticeMode }
+import { doc, setDoc, updateDoc, addDoc, getDoc, getDocs, collection, query, where, onSnapshot, serverTimestamp, getProdFirestore, runTransaction, writeBatch, isPracticeMode }
   from "/js/fs.js";
 import { ref as storageRef, uploadBytes, getDownloadURL, deleteObject }
   from "/js/st.js";
@@ -1063,25 +1063,37 @@ export function initSupportChecklist(db, caseId, storage, opts = {}) {
     const btn = $("sc-onsite-confirm");
     confirmBusy = true;
     if (btn) btn.disabled = true;
+    let handover = null;
     try {
       // 二重に足さない: 押した時点の対応記録を読み直して確かめる（購読の到着待ちで漏れないように）
       const snap = await getDocs(query(collection(db, "activities"), where("caseId", "==", caseId)));
       const acts = snap.docs.map((x) => ({ _id: x.id, ...x.data() }));
       if (findOnsiteConfirmation(acts, d)) { showConfirmStatus(`記録済み（訪問日 ${d}）`); return; }
+      // カードリーダーをどうしたかを選ぶ（まだ発送していない出荷があるときだけ・2026-12-27）。やめたら何も書かない
+      if (opts.askHandover) {
+        handover = await opts.askHandover();
+        if (!handover.ok) { showConfirmStatus("カードリーダーをどうしたかを選ぶと、確定できます", true); return; }
+      }
       // 訪問日欄の値が保存済みと違う（案件の訪問予定日を出しているだけ等）なら、その日を訪問日として保存する
       if (vd.needsSave) { state.onsite.visitDate = d; await saveSection("onsite"); }
       const summary = onsiteConfirmSummary({
         onsite: state.onsite, cp: state.cp, visitDate: d,
         stepKeys: ONSITE_STEPS.map((i) => i.key), cpStepKeys: CP_STEPS.map((i) => i.key), cpInstalled: cpInstalled(state.cp),
       });
-      await addDoc(collection(db, "activities"), {
+      if (handover?.note) summary.body += `\n${handover.note}`;
+      // 対応記録と案件は1回で書く（片方だけ残ると「記録済み」になり、選んだ内容が案件に入らないままやり直せない・2026-12-27）
+      const batch = writeBatch(db);
+      batch.set(doc(collection(db, "activities")), {
         ...onsiteConfirmActivity({ caseId, visitDate: d, summary,
           userId: opts.getActorUid ? opts.getActorUid() : "", userName: opts.getActor ? opts.getActor() : "" }),
         occurredAt: serverTimestamp(),
       });
-      await updateDoc(doc(db, "cases", caseId), { updatedAt: serverTimestamp() });
+      batch.update(doc(db, "cases", caseId), { updatedAt: serverTimestamp(), ...(handover?.patch || {}) });
+      await batch.commit();
       showConfirmStatus(`対応記録に残しました（訪問日 ${d}）`);
+      handover?.saved?.();
     } catch (e) {
+      handover?.failed?.();
       showConfirmStatus("記録に失敗しました（時間をおいて再試行）", true);
       console.error("[supportChecklist] onsite confirm failed", e);
     } finally {
