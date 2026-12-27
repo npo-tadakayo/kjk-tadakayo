@@ -164,6 +164,8 @@ t("発送・お渡しの記録がまだの案件は、7日を待たずに、選�
   assert.deepEqual(left({ status: 8, readerHandover: { choice: "later" } }), ["出荷を依頼する"]); // 下書きのままなら、待たせない
   assert.deepEqual(left({ status: 8, readerHandover: { choice: "own" } }, [{ status: "requested" }]), ["出荷の依頼を取り消して、見積もりを「事業所が購入」に直す"]);
   assert.deepEqual(left({ status: 8, readerHandover: { choice: "handed" } }, [{ status: "canceled" }]), ["出荷を登録する"]);
+  for (const other of ["paid", "draft"]) assert.deepEqual(left({ status: 8, readerHandover: { choice: "handed" } }, [{ status: other }, { status: "draft" }]), ["重複した登録ならキャンセルし、渡した分だけ記録する"], other);
+  assert.deepEqual(left({ status: 8, readerHandover: { choice: "handed" } }, [{ status: "canceled" }, { status: "draft" }]), ["渡した日と保管場所を記録する"]);
   assert.deepEqual(left({ status: 8 }, []), []);
   assert.deepEqual(left({ status: 8 }, [{ status: "draft", items: [{ sku: "support-fee", qty: 1 }] }]), []); // 物の無い下書き
   assert.deepEqual(left({ status: 12, readerHandover: { choice: "own" } }), ["見積もりを「事業所が購入」に直す"]);

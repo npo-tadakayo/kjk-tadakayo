@@ -135,6 +135,9 @@ export function handoverLeftOf(c, shipments) {
   if (!wait.length) return null;
   const allRequested = wait.every((s) => s.status === "requested"), anyRequested = wait.some((s) => s.status === "requested");
   let note = Object.hasOwn(HANDOVER_LEFT, choice) ? HANDOVER_LEFT[choice] : "渡したか、これから送るかを確かめる";
+  // 重複の登録かもしれない（画面の maybeDuplicate と同じ決まり）。言われるまま記録すると、在庫が二重に引かれる
+  const sent = shipments.some((s) => s && !["draft", "requested", "canceled"].includes(s.status) && hasGoods(s));
+  if (choice === "handed" && (wait.length > 1 || sent)) note = "重複した登録ならキャンセルし、渡した分だけ記録する";
   if (choice === "later" && allRequested) note = "倉庫の発送を待っている";
   if (choice === "own" && anyRequested) note = "出荷の依頼を取り消して、見積もりを「事業所が購入」に直す";
   return { sos: wait.map((s) => cleanText(s.soNumber) || "番号なし"), note };
