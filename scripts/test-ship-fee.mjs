@@ -192,7 +192,7 @@ t("⑪ 確認の配線を判定の関数で動かす（新規・修正・請求�
   const fakeDoc = (label) => ({ getElementById: () => ({ value: label }) });
   const newShip = (shipType, partnerEmail, shippingFee, label, answer) => run(
     `${nsLabel.replace(/^const /, "var ")}\n${nsAsk}\nreturn "続行:"+shippingLabel;`,
-    { document: fakeDoc(label), noGoods: false, pickup: false, shipType, partnerEmail, shippingFee }, answer);
+    { document: fakeDoc(label), noGoods: false, pickup: false, shipType, partnerEmail, shippingFee, prefillCaseId: "" }, answer); // 見積もりとの照合は test-subsidy-follow.mjs
   let r = newShip("direct", "", 600, "レターパック 1通（送料は当法人負担）", false);
   assert.equal(r.ret, undefined); assert.equal(r.asked.length, 1);
   assert.ok(r.asked[0].startsWith(OFFICE_FEE_CONFIRM) && r.asked[0].includes("「送料（レターパック 1通）」"));
