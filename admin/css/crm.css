@@ -491,6 +491,9 @@ tbody tr { cursor: pointer; }
 .badge-12 { background: #e8f3ec; color: #246b34; } /* アフターフォロー中 */
 .badge-13 { background: #e8f3ec; color: #246b34; } /* 案件完了 */
 
+.tabs { scroll-margin-top: calc(var(--mode-bar-h, 0px) + 72px); } /* 「次にやること」からタブへ動いたとき、スマホの上の帯に隠れない（2026-12-28） */
+.prepay-badge { font-size: 12px; font-weight: 700; white-space: nowrap; } /* 「前払い」の印（2026-12-28） */
+
 /* 事業種別のラベル（cases.serviceType・2026-11-01）。ステータスと見分けるため枠線つき・ドットなし。
    名前が長い（例: 地域密着型介護老人福祉施設入所者生活介護）ので折り返してよい。
    文字色 #5b4a2e / 背景 #fff8ec のコントラスト比は約 8.1:1、未設定 #6b6255 は白地で約 6.0:1（いずれも WCAG AA 以上） */

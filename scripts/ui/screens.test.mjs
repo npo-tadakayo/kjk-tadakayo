@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, SUBF, putSubsidyFollowShip, readSubsidyFollowShip, deleteSubsidyFollowShip, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, putNoAreaCase, deleteNoAreaCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, PREFO, putPrefOffices, deletePrefOffices, readActivities, putMissingCaseReply, MISSING_CASE_ACT, putGroupReplyMarks, deleteReplyWaitData, readReplyWaitDays, TRIAGE, putTriageData, deleteTriageData, readTriageSettings, readRewardRates, deleteRewardRates } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, PREPAY, putPrepayCases, deletePrepayCases, SUBF, putSubsidyFollowShip, readSubsidyFollowShip, deleteSubsidyFollowShip, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, putNoAreaCase, deleteNoAreaCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, PREFO, putPrefOffices, deletePrefOffices, readActivities, putMissingCaseReply, MISSING_CASE_ACT, putGroupReplyMarks, deleteReplyWaitData, readReplyWaitDays, TRIAGE, putTriageData, deleteTriageData, readTriageSettings, readRewardRates, deleteRewardRates } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
@@ -1576,6 +1576,71 @@ async function runSimulator(browser) {
   await ctx.close();
 }
 
+// 「前払い」の印と、「次にやること」からタブへ移る動き（2026-12-28 藤田博之さん・齋藤さんの要望）
+async function runPrepay(browser) {
+  const role = "admin", S = "前払いの印";
+  const ctx = await browser.newContext({ locale: "ja-JP", timezoneId: "Asia/Tokyo", viewport: { width: 1280, height: 720 } });
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on("pageerror", (e) => errs.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error") errs.push(`console.error: ${m.text()}`); });
+  const shot = async (name) => { if (process.env.UI_SHOTS) await page.screenshot({ path: `${process.env.UI_SHOTS}/${name}.png` }); };
+  const openCase = async (c) => {
+    await page.goto(`${BASE}/case-detail.html?id=${c.id}&emu=1`);
+    await waitText(page, "#nextStep", ["次にやること", "お金の流れ"]); // 出荷が届いたあと
+  };
+  const inView = () => page.waitForFunction(() => {
+    const r = document.querySelector(".tab.active").getBoundingClientRect(), h = document.querySelector(".mobile-header")?.getBoundingClientRect();
+    // 画面の上のほうに来ている（中身が短くて下まで動ききったときは、タブが全部見えていればよい）
+    const end = Math.ceil(scrollY + innerHeight) >= document.documentElement.scrollHeight - 2;
+    return scrollY > 0 && r.top >= (h?.height || 0) - 1 && r.bottom <= innerHeight && (r.top < innerHeight * 0.4 || end);
+  }, null, { timeout: WAIT });
+  try {
+    await check(role, S, "一覧: 前払いの案件だけに「前払い」が出る", async () => {
+      await putPrepayCases();
+      await login(ctx, page, USERS.admin);
+      await page.goto(`${BASE}/cases.html?emu=1`);
+      const row = (c) => page.locator(`tr[data-href="/case-detail.html?id=${c.id}"]`);
+      await row(PREPAY.before).locator(".prepay-badge").waitFor({ state: "attached", timeout: WAIT });
+      assert((await row(PREPAY.before).locator(".prepay-badge").innerText()).trim() === "前払い", "印の文字");
+      assert((await row(PREPAY.after).locator(".prepay-badge").count()) === 0, "後払いに出ている");
+      await row(PREPAY.before).scrollIntoViewIfNeeded(); await shot("list");
+    });
+    await check(role, S, "詳細: ステータスの横に出る。後払いには出ない。出荷の記録だけが前払いでも出る", async () => {
+      await openCase(PREPAY.after);
+      assert((await page.locator("#prepayInfo .prepay-badge").count()) === 0, "後払いに出ている");
+      await openCase(PREPAY.old);
+      await page.locator("#prepayInfo .prepay-badge").waitFor({ state: "visible", timeout: WAIT });
+      await openCase(PREPAY.before);
+      await page.locator("#prepayInfo .prepay-badge").waitFor({ state: "visible", timeout: WAIT });
+      await shot("detail");
+    });
+    await check(role, S, "「お金の流れ」のリンクで、出荷のタブが開いて見える位置まで動く", async () => {
+      await page.evaluate(() => scrollTo(0, 0));
+      await page.click("#nextStepMoneyLink");
+      await inView();
+      assert((await page.locator(".tab.active").getAttribute("data-tab")) === "shipping", "出荷のタブではない");
+    });
+    for (const [name, vp] of [["パソコン", { width: 1280, height: 720 }], ["スマホ", { width: 390, height: 780 }]]) {
+      await check(role, S, `${name}: 「次にやること」のボタン（行き先がタブだけ）で、開いたタブが見える位置まで動く`, async () => {
+        await page.setViewportSize(vp);
+        await openCase(PREPAY.before);
+        const label = await page.locator("#nextStepBtn").innerText();
+        assert(label.includes("出荷・請求・入金へ"), `行き先: ${label}`);
+        await page.evaluate(() => scrollTo(0, 0));
+        await page.click("#nextStepBtn");
+        await inView();
+        assert((await page.evaluate(() => document.activeElement?.dataset?.tab)) === "shipping", "キーボードの位置");
+        await shot(name === "スマホ" ? "tab-mobile" : "tab-pc");
+      });
+    }
+    await check(role, S, "ページのエラー（pageerror・console.error）が0件", () => assert(errs.length === 0, errs.join(" / ").slice(0, 160)));
+  } finally {
+    await deletePrepayCases().catch(() => {});
+    await ctx.close();
+  }
+}
+
 // 出荷の機種を直したとき、補助対象台数と請求額がずれない（案件 #795・2026-12-27）。商品（BT・USB）が要るのでシミュレーターのあとに動かす
 async function runSubsidyFollow(browser) {
   const role = "admin", S = "出荷・請求（機種を直す）";
@@ -2547,6 +2612,7 @@ try {
     await runSimulator(browser);
     // 出荷の機種を直したときの補助対象台数と請求額（商品が要るので、シミュレーターのあと）
     await runSubsidyFollow(browser);
+    await runPrepay(browser);
     console.log("== 募集のご案内（管理者）");
     await runPartnerBrief(browser);
     console.log("== 設定を読めないとき（管理者・2-3）");

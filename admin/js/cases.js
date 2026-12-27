@@ -33,6 +33,7 @@ import { caseProgress, caseStaleLevel, resolveStaleConfig, staleFilterMatch,
 import { matchesSearch, caseSearchFields } from "/js/search-rules.js"; // 文字のゆれを吸収する検索（2026-12-13 2-5b・S5・S6）
 import { attachSelectFilterById } from "/js/select-filter.js"; // 打って絞れる入力欄（2-5b・S7）
 import { AREA_NONE, areaMatch, areaFilterState, placeLabel, comparePlace, officeCodeOf } from "/js/case-area.js"; // 住所の絞り込み・所在地（2026-12-22）
+import { isPrepay, prepayBadgeHtml } from "/js/prepay.js"; // 「前払い」の印（2026-12-28）
 import { orderByConsentOn } from "/js/order-consent.js"; // 「発注（承諾書）」の名前（スイッチがオンのとき）
 
 const app = initializeApp(firebaseConfig);
@@ -389,7 +390,7 @@ function renderCases() {
     const pg = progressOf(c, now);
     const rowStyle = c.archived ? "opacity:.55" : (over > 0 ? "background:#FFF4F6;box-shadow:inset 4px 0 0 #c02828" : "");
     return `
-    <tr tabindex="0" role="link" data-href="/case-detail.html?id=${c._id}" aria-label="案件 #${c.caseNumber || ""} ${escHtml(c.officeName || "")} の詳細を開く。${escHtml(progressAriaLabel(pg.p, pg.days, pg.level))}${over > 0 ? `（初期連絡 超過${over}日）` : ""}"${rowStyle ? ` style="${rowStyle}"` : ""}>
+    <tr tabindex="0" role="link" data-href="/case-detail.html?id=${c._id}" aria-label="案件 #${c.caseNumber || ""} ${escHtml(c.officeName || "")} の詳細を開く。${escHtml(progressAriaLabel(pg.p, pg.days, pg.level))}${isPrepay(c) ? "（前払い）" : ""}${over > 0 ? `（初期連絡 超過${over}日）` : ""}"${rowStyle ? ` style="${rowStyle}"` : ""}>
       <td><strong>#${c.caseNumber || "—"}</strong></td>
       <td class="col-office">
         <div style="font-weight:500">${escHtml(c.officeName || "—")}${c.archived ? archivedBadge(c) : ""}</div>
@@ -398,7 +399,7 @@ function renderCases() {
         <div style="margin-top:2px">${serviceTypeBadge(c, escHtml)}</div>
       </td>
       <td>${escHtml(placeLabel(c._area)) || areaBlank()}</td>
-      <td><span class="badge badge-${c.status}"${Number(c.status) === LOST ? ` title="失注の理由: ${escHtml(lostReasonLabel(c))}${c.lostReasonNote ? `（${escHtml(c.lostReasonNote)}）` : ""}"` : ""}>${STATUS_LABELS[c.status] || "—"}</span>${Number(c.status) === LOST ? `<div style="font-size:11px;color:var(--color-ink-muted);margin-top:2px">${escHtml(lostReasonLabel(c))}</div>` : ""}${over > 0 ? ` <span style="display:inline-block;font-size:11px;font-weight:700;color:#fff;background:#c02828;border-radius:10px;padding:1px 8px;white-space:nowrap" title="申込から${FIRST_CONTACT_LIMIT}営業日を超えています">初期連絡 超過${over}日</span>` : ""}${progressDotsHtml(pg.p, pg.days, pg.level, pg.cfg)}</td>
+      <td><span class="badge badge-${c.status}"${Number(c.status) === LOST ? ` title="失注の理由: ${escHtml(lostReasonLabel(c))}${c.lostReasonNote ? `（${escHtml(c.lostReasonNote)}）` : ""}"` : ""}>${STATUS_LABELS[c.status] || "—"}</span>${Number(c.status) === LOST ? `<div style="font-size:11px;color:var(--color-ink-muted);margin-top:2px">${escHtml(lostReasonLabel(c))}</div>` : ""}${over > 0 ? ` <span style="display:inline-block;font-size:11px;font-weight:700;color:#fff;background:#c02828;border-radius:10px;padding:1px 8px;white-space:nowrap" title="申込から${FIRST_CONTACT_LIMIT}営業日を超えています">初期連絡 超過${over}日</span>` : ""}${prepayCellHtml(c)}${progressDotsHtml(pg.p, pg.days, pg.level, pg.cfg)}</td>
       <td class="col-assignee">${assigneeCellHtml(c)}</td>
       <td class="col-triage">${escHtml(triagedLabel(c, userNames)) || "—"}</td>
       <td>${escHtml(c.contactName || "") || "—"}</td>
@@ -409,6 +410,12 @@ function renderCases() {
       <td>${formatDate(c.updatedAt)}</td>
     </tr>
   `; }).join("");
+}
+
+// ステータスの下の「前払い」の印（前払いの案件だけ）。一覧では出荷を読まないので、案件の記録だけで決める
+function prepayCellHtml(c) {
+  const b = prepayBadgeHtml(c);
+  return b ? `<div style="margin-top:4px">${b}</div>` : "";
 }
 
 // 事業所名の下の事業所番号（無ければ何も出さない）

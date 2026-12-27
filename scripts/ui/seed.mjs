@@ -588,6 +588,35 @@ export async function readTriageSettings() {
   return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, (v.arrayValue?.values || []).map((x) => x.stringValue)]));
 }
 
+// 「前払い」の印と、「次にやること」からタブへ移る動き（2026-12-28）。
+// before = 案件に前払いの記録・次の行き先が出荷タブだけ ／ after = 支援の後 ／ old = 案件に記録が無く、出荷の記録だけが前払い（#764 の形）
+export const PREPAY = {
+  before: { id: "ui-case-prepay", caseNumber: 81, name: "【確認用】前払いの案件" },
+  after: { id: "ui-case-postpay", caseNumber: 82, name: "【確認用】後払いの案件" },
+  old: { id: "ui-case-prepay-old", caseNumber: 83, name: "【確認用】出荷だけ前払い" },
+};
+const prepayDocs = () => {
+  const now = new Date(), o = OFFICES.A, out = {};
+  for (const [k, c] of Object.entries(PREPAY)) {
+    out[`cases/${c.id}`] = { caseNumber: c.caseNumber, officeId: o.id, officeName: c.name, corpName: o.corpName, contactName: "テスト 担当", contactEmail: "contact@example.com",
+      contactPhone: "050-0000-0000", source: "manual", status: 6, assignedUserId: USERS.staff.email, assignedUserName: USERS.staff.name, referralSource: null,
+      receivedAt: now, updatedAt: now, cardReaders: [], ...(k === "old" ? {} : { payMethod: k }) };
+    out[`shipments/ui-ship-${c.id}`] = { caseId: c.id, officeId: o.id, officeName: c.name, company: o.corpName, soNumber: `SH-UI-08${c.caseNumber}`, shipType: "direct", status: "requested", // 事前準備中＋依頼済み＝「次にやること」の行き先が出荷タブだけになる（#794 の形）
+      payMethod: k === "after" ? "after" : "before", shippingFee: 0, createdAt: now, updatedAt: now, items: [{ sku: "cir415a-01", name: "テスト用 BT", qty: 3, unitPrice: 14500 }] };
+  }
+  return out;
+};
+export async function putPrepayCases() {
+  assertLocal();
+  const base = `projects/${PROJECT}/databases/(default)/documents`;
+  await req("POST", `http://${FS}/v1/${base}:commit`, { writes: Object.entries(prepayDocs()).map(([k, d]) => ({ update: { name: `${base}/${k}`, fields: fields(d) } })) });
+}
+export async function deletePrepayCases() {
+  assertLocal();
+  const base = `projects/${PROJECT}/databases/(default)/documents`;
+  await req("POST", `http://${FS}/v1/${base}:commit`, { writes: Object.keys(prepayDocs()).map((k) => ({ delete: `${base}/${k}` })) });
+}
+
 // 出荷の機種を直したときの補助対象台数と請求額（案件 #795・2026-12-27）。runSimulator のあと（商品 BT・USB が入ってから）に使う。
 // 見積もり 64,000円・USB 3台で作った依頼前の出荷。screens.test.mjs の runSubsidyFollow が BT 3台に直す
 export const SUBF = { shipId: "ui-ship-subf", quoteId: "ui-quote-subf", soNumber: "SH-UI-0795", total: 64000, noAccId: "ui-ship-subf-na" };
