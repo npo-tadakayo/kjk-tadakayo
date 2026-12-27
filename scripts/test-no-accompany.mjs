@@ -6,6 +6,7 @@
 //   ④ 確認メール・出荷の明細・サーバーの配線
 //
 // 実行: node scripts/test-no-accompany.mjs
+import { autoSubsidyTargets } from "../admin/js/subsidy-follow.js";
 import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -266,9 +267,9 @@ t("供給管理: 出荷そのものの印（noAccompany）があれば、端数�
 t("案件から手で作る新規出荷: 見積もりが伴走支援費なしなら、伴走支援費を自動で入れず、金額調整と noAccompany・区分・補助対象台数が付く（請求書が43,000円になる）", () => {
   const sup = read("admin/js/supply.js");
   const adj = extract(sup, "function noAccompanyAdjustItems(", "function pmDiscountItems(");
-  const patch = extract(sup, "function noAccShipPatch(", "function subsidyPlanMissing(");
-  const mk = (pre, auto = false, manual = false) => new vm.Script(`(function(editingShip, subsidyEnabled, manualEnabled, window, prefillNoAcc){ ${adj}; ${patch}; return { adjust: noAccompanyAdjustItems, patch: noAccShipPatch }; })`)
-    .runInThisContext()(null, () => auto, () => manual, { EstimatePricing: P }, pre);
+  const patch = extract(sup, "function readerQtyOfItems(", "function subsidyProductQty(") + extract(sup, "function noAccShipPatch(", "// 補助対象の台数が");
+  const mk = (pre, auto = false, manual = false) => new vm.Script(`(function(editingShip, subsidyEnabled, manualEnabled, window, prefillNoAcc, autoSubsidyTargets){ ${adj}; ${patch}; return { adjust: noAccompanyAdjustItems, patch: noAccShipPatch }; })`)
+    .runInThisContext()(null, () => auto, () => manual, { EstimatePricing: P }, pre, autoSubsidyTargets);
   const three = [{ sku: "cir415a-01", qty: 3 }];
   const f = mk({ plan: "houmon" });
   assert.deepEqual(f.adjust(three).map((i) => i.unitPrice), [-500]);
@@ -276,6 +277,8 @@ t("案件から手で作る新規出荷: 見積もりが伴走支援費なしな
   assert.deepEqual(f.patch(three), { noAccompany: true, subsidyCategory: "houmon", subsidyQty: { bt: 3, usb: 0 } });
   assert.deepEqual(f.adjust([{ sku: "cir415a-01", qty: 2 }]), []);                       // 端数の出ない台数は金額調整なし（印は付く）
   assert.equal(f.patch([{ sku: "cir415a-01", qty: 2 }]).noAccompany, true);
+  // 出荷の修正（案件からの印が無い）でも、もとの出荷の区分を渡せば引き継ぐ（2026-12-27）
+  assert.deepEqual(mk(null).patch(three, "houmon"), { noAccompany: true, subsidyCategory: "houmon", subsidyQty: { bt: 3, usb: 0 } });
   assert.deepEqual(f.patch([{ sku: "cir415a-01", qty: 5 }]).subsidyQty, { bt: 3, usb: 0 }); // 上限超えは補助対象外
   // 印が無い（ふつうの案件）・伴走支援費を手で入れた場合は何もしない
   const none = mk(null);

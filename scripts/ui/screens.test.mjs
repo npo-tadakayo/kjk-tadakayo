@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 import { createRequire } from "node:module";
-import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, putNoAreaCase, deleteNoAreaCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, PREFO, putPrefOffices, deletePrefOffices, readActivities, putMissingCaseReply, MISSING_CASE_ACT, putGroupReplyMarks, deleteReplyWaitData, readReplyWaitDays, TRIAGE, putTriageData, deleteTriageData, readTriageSettings, readRewardRates, deleteRewardRates } from "./seed.mjs";
+import { seed, seedSimulator, seedPartnerPricing, SHIPMENT, BRIEF_PARTNER_PRICING, BRIEF_PARTNER_CONTACT, SIM_PRODUCTS, SIM_SAVED, SUBF, putSubsidyFollowShip, readSubsidyFollowShip, deleteSubsidyFollowShip, USERS, STOPPED_USERS, CASES, OFFICES, PARTNER, PARTNER_ORDER, PROJECT, NOSVC_CASE, putNoServiceCase, readCaseServiceType, deleteNoServiceCase, putNoAreaCase, deleteNoAreaCase, SENDQ, putSendQuoteCase, readSendQuote, deleteSendQuoteCase, GRPJ, putGroupJoinCases, readGroupJoinBase, deleteGroupJoinCases, GRPC, putGroupCreateCases, readGroupCreateState, deleteGroupCreateCases, GRPS, putGroupSendCases, readGroupSendState, deleteGroupSendCases, REPLYW, putReplyWaitActivities, PREFO, putPrefOffices, deletePrefOffices, readActivities, putMissingCaseReply, MISSING_CASE_ACT, putGroupReplyMarks, deleteReplyWaitData, readReplyWaitDays, TRIAGE, putTriageData, deleteTriageData, readTriageSettings, readRewardRates, deleteRewardRates } from "./seed.mjs";
 import { yen } from "../../admin/js/money-format.js";
 import { caseFigures, buildGroups } from "../../admin/js/simulator-model.js";
 const EP = createRequire(import.meta.url)("../../functions/estimate-pricing.js"); // 料金の正本（売上シミュレーターの期待値）
@@ -1576,6 +1576,98 @@ async function runSimulator(browser) {
   await ctx.close();
 }
 
+// 出荷の機種を直したとき、補助対象台数と請求額がずれない（案件 #795・2026-12-27）。商品（BT・USB）が要るのでシミュレーターのあとに動かす
+async function runSubsidyFollow(browser) {
+  const role = "admin", S = "出荷・請求（機種を直す）";
+  const ctx = await browser.newContext({ locale: "ja-JP", timezoneId: "Asia/Tokyo" });
+  const page = await ctx.newPage();
+  const errs = [], dialogs = [];
+  let answer = true;
+  page.on("pageerror", (e) => errs.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error") errs.push(`console.error: ${m.text()}`); });
+  page.on("dialog", (d) => { dialogs.push(d.message()); (answer ? d.accept() : d.dismiss()).catch(() => {}); });
+  const qty = (sku, n) => page.fill(`#shipItems .qty-input[data-sku="${sku}"]`, String(n));
+  const open = async (id = SUBF.shipId) => {
+    dialogs.length = 0;
+    await page.locator(`.edit-ship[data-id="${id}"]`).first().click({ timeout: WAIT });
+    await page.locator("#shipModal.open").waitFor({ state: "visible", timeout: WAIT });
+  };
+  const saved = () => page.locator("#shipModal.open").waitFor({ state: "detached", timeout: WAIT }).catch(() => { throw new Error(`保存されない: ${dialogs.join(" / ").slice(0, 120)}`); });
+  const targets = async () => `${await page.inputValue("#shipSubsidyBt")}・${await page.inputValue("#shipSubsidyUsb")}`;
+  let opened = false;
+  try {
+    await check(role, S, "USB 3台・64,000円の出荷を修正で開ける", async () => {
+      await putSubsidyFollowShip();
+      await login(ctx, page, USERS.admin);
+      await page.goto(`${BASE}/supply.html?emu=1&tab=shipments&assignee=all`);
+      await open();
+      assert(await targets() === "0・3", `補助対象: ${await targets()}`);
+      opened = true;
+    });
+    if (!opened) return;
+    await check(role, S, "BT 3台に直すと補助対象も BT 3台になり、確認なしで 64,000円のまま保存される", async () => {
+      await qty("cir315a-02", 0); await qty("cir415a-01", 3);
+      assert(await targets() === "3・0", `補助対象: ${await targets()}`);
+      assert((await textOf(page, "#shipSubsidyBreakdown")).includes(yen(64000)), "内訳の合計");
+      await page.click("#saveShipBtn"); await saved();
+      const d = await readSubsidyFollowShip();
+      assert(d.total === SUBF.total && d.bt === 3 && d.usb === 0, JSON.stringify(d));
+      assert(dialogs.length === 0, dialogs.join(" / ").slice(0, 160));
+    });
+    await check(role, S, "補助対象が商品と食い違うままだと保存できない", async () => {
+      await open();
+      await page.fill("#shipSubsidyBt", "0"); await page.fill("#shipSubsidyUsb", "3");
+      await page.click("#saveShipBtn");
+      await page.waitForFunction(() => !document.getElementById("saveShipBtn").disabled, null, { timeout: WAIT });
+      assert(dialogs.length === 1 && dialogs[0].includes("補助対象台数が、商品の台数より多く"), dialogs.join(" / ").slice(0, 160));
+      assert((await readSubsidyFollowShip()).total === SUBF.total, "保存されている");
+      await page.fill("#shipSubsidyBt", "3"); await page.fill("#shipSubsidyUsb", "0");
+    });
+    await check(role, S, "追加の2台で請求額が変わると確認が出る。キャンセルで保存せず、OKで保存する", async () => {
+      dialogs.length = 0; answer = false;
+      await qty("cir415a-01", 5);
+      await page.click("#saveShipBtn");
+      await page.waitForFunction(() => !document.getElementById("saveShipBtn").disabled, null, { timeout: WAIT });
+      assert(dialogs.length === 1 && dialogs[0].includes(`${yen(64000)} → ${yen(93000)}`) && dialogs[0].includes(`見積もりの合計: ${yen(64000)}`), dialogs.join(" / ").slice(0, 200));
+      assert((await readSubsidyFollowShip()).total === SUBF.total, "キャンセルしたのに保存されている");
+      answer = true; await page.click("#saveShipBtn"); await saved();
+      assert((await readSubsidyFollowShip()).total === 93000, "OKで保存されない");
+    });
+    await check(role, S, "送付先だけの修正では、金額も台数も変わらず、確認も出ない", async () => {
+      await open();
+      await page.fill("#shipAddress", "東京都テスト区9-9-9");
+      await page.click("#saveShipBtn"); await saved();
+      const d = await readSubsidyFollowShip();
+      assert(d.total === 93000 && d.bt === 3 && d.usb === 0 && d.address === "東京都テスト区9-9-9", JSON.stringify(d));
+      assert(dialogs.length === 0, dialogs.join(" / ").slice(0, 160));
+    });
+    await check(role, S, "補助対象の合計が区分の上限（3台）を超えると保存できない", async () => {
+      await open();
+      await qty("cir415a-01", 3); await qty("cir315a-02", 3); await page.fill("#shipSubsidyUsb", "3");
+      await page.click("#saveShipBtn");
+      await page.waitForFunction(() => !document.getElementById("saveShipBtn").disabled, null, { timeout: WAIT });
+      assert(dialogs.length === 1 && dialogs[0].includes("上限（3台）を超えています"), dialogs.join(" / ").slice(0, 160));
+      await page.evaluate(() => document.getElementById("shipModal").classList.remove("open"));
+    });
+    await check(role, S, "伴走支援費なしの出荷は、住所だけ直しても区分が残り、台数を変えると金額が正しく出る", async () => {
+      await open(SUBF.noAccId);
+      await page.fill("#shipAddress", "東京都テスト区8-8-8");
+      await page.click("#saveShipBtn"); await saved();
+      let d = await readSubsidyFollowShip(SUBF.noAccId);
+      assert(d.total === 43000 && d.plan === "houmon" && d.bt === 3, JSON.stringify(d));
+      await open(SUBF.noAccId);
+      await qty("cir415a-01", 2);
+      await page.click("#saveShipBtn"); await saved();
+      d = await readSubsidyFollowShip(SUBF.noAccId);
+      assert(d.total === 29000 && d.bt === 2, JSON.stringify(d));
+    });
+    await check(role, S, "ページのエラー（pageerror・console.error）が0件", () => assert(errs.length === 0, errs.join(" / ").slice(0, 160)));
+  } finally {
+    await deleteSubsidyFollowShip().catch(() => {});
+    await ctx.close();
+  }
+}
+
 // 「募集のご案内」（説明資料・2026-12-12 2-2e・ズレ一覧 N10・決定28）: 管理者だけ。シミュレーターのあとに動かす。
 // 卸価格が読めないときは作らずに知らせ、読めるときは料金・送料設定の卸価格の表と、正本から計算した粗利が出る（「パススルー」は出ない）
 async function runPartnerBrief(browser) {
@@ -2453,6 +2545,8 @@ try {
   if (roles.includes("admin")) {
     console.log("== 売上シミュレーター（管理者）");
     await runSimulator(browser);
+    // 出荷の機種を直したときの補助対象台数と請求額（商品が要るので、シミュレーターのあと）
+    await runSubsidyFollow(browser);
     console.log("== 募集のご案内（管理者）");
     await runPartnerBrief(browser);
     console.log("== 設定を読めないとき（管理者・2-3）");

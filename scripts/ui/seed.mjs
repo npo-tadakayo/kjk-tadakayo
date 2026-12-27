@@ -587,3 +587,47 @@ export async function readTriageSettings() {
   if (!m) return null;
   return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, (v.arrayValue?.values || []).map((x) => x.stringValue)]));
 }
+
+// 出荷の機種を直したときの補助対象台数と請求額（案件 #795・2026-12-27）。runSimulator のあと（商品 BT・USB が入ってから）に使う。
+// 見積もり 64,000円・USB 3台で作った依頼前の出荷。screens.test.mjs の runSubsidyFollow が BT 3台に直す
+export const SUBF = { shipId: "ui-ship-subf", quoteId: "ui-quote-subf", soNumber: "SH-UI-0795", total: 64000, noAccId: "ui-ship-subf-na" };
+export async function putSubsidyFollowShip() {
+  assertLocal();
+  const base = `projects/${PROJECT}/databases/(default)/documents`, c = CASES.A;
+  const docs = {
+    [`quotes/${SUBF.quoteId}`]: { caseId: c.id, estNo: "EST-UI-0795", version: 1, status: "accepted", plan: "houmon", amounts: { totalIncl: SUBF.total } },
+    [`shipments/${SUBF.shipId}`]: {
+      caseId: c.id, officeId: c.office.id, officeName: c.office.officeName, company: c.office.corpName, quoteId: SUBF.quoteId, soNumber: SUBF.soNumber,
+      shipType: "direct", status: "draft", subsidyCategory: "houmon", subsidyQty: { bt: 0, usb: 3 }, shippingFee: 0, createdAt: new Date(), updatedAt: new Date(),
+      items: [
+        { sku: "cir315a-02", name: "テスト用 USB（Type-A）", qty: 3, unitPrice: 6500 },
+        { sku: "support-fee", name: "接続サポート等経費（伴走支援費・補助対象3台）", qty: 1, unitPrice: 50000, nonStock: true },
+        { sku: "discount", name: "金額調整", qty: 1, unitPrice: -5500, nonStock: true },
+      ],
+    },
+    // 伴走支援費なし（カードリーダーのみ・29,000円）。住所だけ直しても、区分と台数が残ること
+    [`shipments/${SUBF.noAccId}`]: {
+      caseId: c.id, officeId: c.office.id, officeName: c.office.officeName, company: c.office.corpName, soNumber: "SH-UI-0796",
+      shipType: "direct", status: "draft", noAccompany: true, subsidyCategory: "houmon", subsidyQty: { bt: 3, usb: 0 }, shippingFee: 0, createdAt: new Date(), updatedAt: new Date(),
+      items: [{ sku: "cir415a-01", name: "テスト用 BT", qty: 3, unitPrice: 14500 }, { sku: "discount", name: "金額調整", qty: 1, unitPrice: -500, nonStock: true, noAccompany: true }],
+    },
+  };
+  // 定価（出荷の単価）。シミュレーターの商品には入っていないので、ここで足す
+  const prices = { "cir415a-01": 14500, "cir315a-02": 6500 };
+  await req("POST", `http://${FS}/v1/${base}:commit`, { writes: [
+    ...Object.entries(docs).map(([k, d]) => ({ update: { name: `${base}/${k}`, fields: fields(d) } })),
+    ...Object.entries(prices).map(([k, listPrice]) => ({ update: { name: `${base}/products/${k}`, fields: fields({ listPrice }) }, updateMask: { fieldPaths: ["listPrice"] } })),
+  ] });
+}
+export async function readSubsidyFollowShip(id = SUBF.shipId) {
+  const r = await req("GET", `http://${FS}/v1/projects/${PROJECT}/databases/(default)/documents/shipments/${id}`);
+  const f = (typeof r?.json === "function" ? await r.json() : r).fields, num = (v) => Number(v?.integerValue ?? v?.doubleValue ?? 0);
+  const items = f.items.arrayValue.values.map((v) => v.mapValue.fields).map((i) => ({ sku: i.sku.stringValue, qty: num(i.qty), unitPrice: num(i.unitPrice) }));
+  const q = f.subsidyQty.mapValue.fields;
+  return { items, total: items.reduce((a, i) => a + i.qty * i.unitPrice, 0), bt: num(q.bt), usb: num(q.usb), address: f.address?.stringValue || "", plan: f.subsidyCategory?.stringValue || "" };
+}
+export async function deleteSubsidyFollowShip() {
+  assertLocal();
+  const base = `projects/${PROJECT}/databases/(default)/documents`;
+  await req("POST", `http://${FS}/v1/${base}:commit`, { writes: [`shipments/${SUBF.shipId}`, `shipments/${SUBF.noAccId}`, `quotes/${SUBF.quoteId}`].map((k) => ({ delete: `${base}/${k}` })) });
+}
