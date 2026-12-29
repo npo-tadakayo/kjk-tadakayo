@@ -2762,6 +2762,13 @@
                 placeholder="例：info@example.jp" required autocomplete="email"
                 aria-describedby="email-error">
               <span id="email-error" class="form-error-msg" role="alert" aria-live="assertive" hidden>メールアドレスを入力してください</span>
+              <label class="form-label" for="email-confirm" style="margin-top:12px">
+                メールアドレス（確認のため、もう一度）<span class="required">必須</span>
+              </label>
+              <input class="form-input" type="email" id="email-confirm" data-email-confirm="email"
+                placeholder="例：info@example.jp" required autocomplete="off"
+                aria-describedby="email-confirm-error">
+              <span id="email-confirm-error" class="form-error-msg" role="alert" aria-live="assertive" hidden>確認のため、メールアドレスをもう一度入力してください</span>
             </div>
           </div>
 
@@ -2918,6 +2925,7 @@
   </footer>
 
   <!-- Firebase App Check（M-1 フォーム保護 / reCAPTCHA Enterprise・観察モード対応） -->
+  <script src="js/email-guard.js?v=20261229a"></script>
   <script src="js/split-city.js"></script>
   <script src="js/service-type-plan.js?v=20261204a"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -3228,6 +3236,10 @@
         if (firstInvalid) firstInvalid.focus();
         return;
       }
+      // メールの打ち間違い（似た記号・形・よくある間違い・確認用との一致）。理由は欄の下に出る
+      const mailNg = EmailGuard.check(document.getElementById('email'), document.getElementById('email-confirm'));
+      if (mailNg) { mailNg.el.focus(); return; }
+      data.set('email', document.getElementById('email').value); // 直した値で送る
 
       const submitBtn = form.querySelector('[type="submit"]');
       submitBtn.disabled = true;

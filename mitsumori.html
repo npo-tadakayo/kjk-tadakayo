@@ -853,6 +853,10 @@
         <label class="form-label" for="contactEmail">メールアドレス<span class="req">*</span></label>
         <input type="email" id="contactEmail" placeholder="例: info@example.jp" required autocomplete="email">
       </div>
+      <div class="form-group">
+        <label class="form-label" for="contactEmailConfirm">メールアドレス（確認のため、もう一度）<span class="req">*</span></label>
+        <input type="email" id="contactEmailConfirm" data-email-confirm="contactEmail" placeholder="例: info@example.jp" required autocomplete="off">
+      </div>
       <p style="font-size:11px;color:var(--muted);line-height:1.6;margin-top:-4px;">
         ※ 必須項目（法人・ご担当者情報＋各事業所の情報＋カードリーダー構成）すべて入力し、最後に同意にチェックすると<br>
         　 見積もり内容が表示され、PDFをダウンロードできます。<br>
@@ -956,7 +960,7 @@
         <li data-key="corpName">法人名</li>
         <li data-key="contactName">ご担当者名</li>
         <li data-key="contactTel">電話番号</li>
-        <li data-key="contactEmail">メールアドレス</li>
+        <li data-key="contactEmail">メールアドレス（確認用も同じもの）</li>
         <li data-key="officesOK">各事業所の情報・サービス種別・カードリーダー構成（1台以上）</li>
         <li data-key="consentCheck">同意（介護事業所関係者である旨）</li>
       </ul>
@@ -1086,6 +1090,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-check-compat.js"></script>
 <script src="js/estimate-pricing.js"></script>
 <script src="js/service-type-plan.js?v=20261204a"></script>
+<script src="js/email-guard.js?v=20261229a"></script>
 <script src="js/split-city.js"></script>
 <script src="js/order-consent-page.js?v=20261213a"></script>
 <script src="js/vendor/html2pdf.bundle.min.js" defer></script>
@@ -1272,6 +1277,8 @@
       if (zipDigits.length === 7 && (sv('city') || sv('addressDetail')) && contactZipAutofill) contactZipAutofill.markLookedUp(zipDigits);
       Object.entries(map).forEach(([k, id]) => {
         const el = document.getElementById(id); const v = sv(k);
+        // 問い合わせのときに確かめたアドレスなので、確認用の欄にも同じものを入れる
+        if (id === 'contactEmail' && v && !el.value) document.getElementById('contactEmailConfirm').value = v;
         if (el && v && !el.value) { el.value = v; filled++; el.dispatchEvent(new Event('input', { bubbles: true })); }
       });
       leadToken = t;
@@ -1562,7 +1569,7 @@
 
     contactZipAutofill = officeZipAutofills[0];
 
-    ['corpName', 'contactName', 'contactTel', 'contactEmail'].forEach(id => {
+    ['corpName', 'contactName', 'contactTel', 'contactEmail', 'contactEmailConfirm'].forEach(id => {
       document.getElementById(id).addEventListener('input', () => { render(); updateLock(); });
     });
 
@@ -1602,7 +1609,7 @@
       corpName: !!val('corpName'),
       contactName: !!val('contactName'),
       contactTel: !!val('contactTel'),
-      contactEmail: !!val('contactEmail') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val('contactEmail')),
+      contactEmail: EmailGuard.error(EmailGuard.clean(val('contactEmail'))) === null && EmailGuard.same(val('contactEmail'), val('contactEmailConfirm')),
       consentCheck: document.getElementById('consentCheck').checked,
     };
     const officesReq = getAllOfficeData().map((o) => {
@@ -1684,7 +1691,12 @@
       const headers = { 'Content-Type': 'application/json' };
       if (appCheckToken) headers['X-Firebase-AppCheck'] = appCheckToken;
       const res = await fetch(WEBHOOK_URL, { method: 'POST', headers, body: JSON.stringify(payload) });
-      if (!res.ok) { console.warn('見積もり登録エラー:', res.status); return; }
+      if (!res.ok) {
+        console.warn('見積もり登録エラー:', res.status);
+        // メールが届かないアドレスと分かったときは、その理由を返して見積書を出さない（2026-12-29）
+        const ng = res.status === 400 ? await res.json().catch(() => null) : null;
+        return ng && ng.code === 'bad_email' ? { badEmail: ng.message } : undefined;
+      }
       const data = await res.json().catch(() => null);
       if (!data) return;
       orderConsent = (data.orderByConsent === true && window.OrderConsentPage && OrderConsentPage.isValidDocument(data.consentDocument))
@@ -2005,15 +2017,22 @@
   }
 
   async function openOrderModal(fromIntent) {
+    // 発行したあとに欄を書き換えていても、確認用との一致などをもう一度見る（2026-12-29）
+    if (!validateContact()) {
+      document.getElementById('formError').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     const btn = document.getElementById('orderBtn');
     const orig = btn.innerHTML;
     btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader-2"></i>お見積もりを確認しています...';
     const beforeIds = officeIdx.map((seq) => (officeQuoteInfo[seq] || {}).quoteId || null);
+    let badEmail = '';
     try {
       // いま画面に出ている構成でサーバに登録し直す。
       // 同じ内容なら既存の見積もりが返り、変えていれば新しい版が作られる。
       // これで「画面の金額」と「実際に申し込まれる見積もり」が必ず一致する。
-      await notifyWebhook(buildNotifyPayload('order'));
+      const sent = await notifyWebhook(buildNotifyPayload('order'));
+      badEmail = (sent && sent.badEmail) || '';
       const afterIds = officeIdx.map((seq) => (officeQuoteInfo[seq] || {}).quoteId || null);
       const changed = afterIds.some((id, i) => id && id !== beforeIds[i]);
       if (changed) {
@@ -2025,6 +2044,7 @@
       applyOrderMode(); // 処理中に切り替わっていたら、ここで文言を合わせる（オフのままなら何もしない）
     }
 
+    if (badEmail) { alert(badEmail); document.getElementById('contactEmail').focus(); return; }
     const offices = getAllOfficeData();
     const ready = offices.length <= 1
       ? !!(quoteInfo && quoteInfo.quoteToken)
@@ -2387,7 +2407,15 @@
     if (active) active.innerHTML = '<i class="ti ti-loader-2"></i>お見積書を作成しています...';
     try {
       // まだ登録していない、または内容が変わっていれば登録し直す（同じ内容なら既存の版が返る）
-      await notifyWebhook(buildNotifyPayload(intent));
+      const sent = await notifyWebhook(buildNotifyPayload(intent));
+      if (sent && sent.badEmail) {
+        const err = document.getElementById('formError');
+        err.textContent = sent.badEmail; err.style.display = 'block';
+        const el = document.getElementById('contactEmail');
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus({ preventScroll: true });
+        setQuoteMailNote('error', sent.badEmail);
+        return;
+      }
       const offices = getAllOfficeData();
       const succeeded = offices.length <= 1
         ? !!(quoteInfo && quoteInfo.quoteToken)
@@ -2445,7 +2473,8 @@
     ];
     reqCommon.forEach((f) => { if (!val(f.id)) missing.push(f.label); });
     const emailVal = val('contactEmail');
-    if (emailVal && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) missing.push('メールアドレス（形式が正しくありません）');
+    const mailNg = emailVal ? EmailGuard.check(document.getElementById('contactEmail'), document.getElementById('contactEmailConfirm')) : null;
+    if (mailNg) missing.push(`メールアドレス（${mailNg.message.replace(/。$/, '')}）`);
 
     const offices = getAllOfficeData();
     offices.forEach((o, i) => {

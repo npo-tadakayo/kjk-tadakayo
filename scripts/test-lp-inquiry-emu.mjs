@@ -177,6 +177,18 @@ section("E. 同じ事業所の動いている案件への追記");
   check("同じ種別なら追記される", same.status === 200 && same.body.existing === true && same.body.caseId === "caseE", JSON.stringify(same));
 }
 
+section("F. メールアドレスの打ち間違い（2026-12-29）");
+{
+  const before = await count("cases");
+  const ng = await http("webhookLpInquiry", base({ email: "info.example.test", officeName: "F事業所", serviceCode: "11", serviceType: "訪問介護" }));
+  check("形の誤りは 400・code bad_email", ng.status === 400 && ng.body.code === "bad_email" && /「@」がありません/.test(ng.body.message), JSON.stringify(ng));
+  const ngM = await http("webhookMitsumori", { email: "info@example", officeName: "F事業所", serviceCode: "11", serviceType: "訪問介護" });
+  check("見積もりの受け口も 400・code bad_email", ngM.status === 400 && ngM.body.code === "bad_email", JSON.stringify(ngM));
+  check("  案件は作らない", (await count("cases")) === before);
+  const ok1 = await http("webhookLpInquiry", base({ email: "info−k＠example.test", officeName: "F事業所", serviceCode: "11", serviceType: "訪問介護" }));
+  check("似た記号は半角に直して保存する", ok1.status === 200 && (await get(cd(ok1.body.caseId))).contactEmail === "info-k@example.test", JSON.stringify(ok1));
+}
+
 console.log(results.join("\n"));
 console.log(`\n合計: ${pass} 合格 / ${fail} 不合格`);
 process.exit(fail ? 1 : 0);
