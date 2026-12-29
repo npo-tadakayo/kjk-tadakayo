@@ -7,6 +7,7 @@ const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const { GoogleGenAI } = require("@google/genai");
 const { GoogleAuth } = require("google-auth-library");
+const MailAddressCheck = require("./mail-address-check"); // 公開フォームのメールの誤り（似た記号・形・届かないドメイン）
 const { normalizeEmail, normalizePhone } = require("./normalize"); // メール・電話の全角→半角（正本 admin/js/normalize.js）
 const Pricing = require("./estimate-pricing"); // 見積もりの価格ロジック（公開ページと同じ計算）
 const ServiceTypePlan = require("./service-type-plan"); // サービス種別→助成金の区分（公開ページと同じ表・2026-12-04）
@@ -497,6 +498,13 @@ exports.webhookLpInquiry = onRequest(
         return;
       }
       body.prefecture = lpCheck.prefecture; // 前後の空白を除いた値で保存する
+      // 届かないアドレスのまま受け付けない（2026-12-29）。空欄はこれまでどおり通す
+      const lpMail = await MailAddressCheck.checkSubmittedEmail(body.email);
+      if (!lpMail.ok) {
+        res.status(400).json({ status: "error", code: "bad_email", message: lpMail.message });
+        return;
+      }
+      if (body.email != null) body.email = lpMail.email;
       const lpCaseType = lpCheck.caseType; // 案件の事業種別（cases.serviceType）に入れる名前。無ければ null
 
       // 重複チェック（同じメール＋同じ事業所名＋5分以内）。
@@ -960,6 +968,13 @@ exports.webhookMitsumori = onRequest(
 
     try {
       const body = normalizeContactBody(req.body || {});
+      // 届かないアドレスのまま見積もりを作らない（2026-12-29）。画面は code を見て、欄の直しをお願いする
+      const mMail = await MailAddressCheck.checkSubmittedEmail(body.email);
+      if (!mMail.ok) {
+        res.status(400).json({ status: "error", code: "bad_email", message: mMail.message });
+        return;
+      }
+      if (body.email != null) body.email = mMail.email;
       // 承諾書のサイン＝発注 第2段（2026-11-12）: スイッチがオンのときだけ、申込の画面に出す承諾書の条文（v1.2 全文）と
       // 各見積もりの「承諾書に焼き込む形」（consentEntry）を応答に足す。オフのときは応答を一字も変えない。
       // 公開ページは未ログインで appConfig を読めないため、スイッチの状態と条文はここで渡す（設定は毎回読み直す）。
