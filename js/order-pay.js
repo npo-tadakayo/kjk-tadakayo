@@ -35,13 +35,13 @@
     return v === "before" && confirmed !== true ? "confirm" : "go";
   }
   /** 受け付けたあとの表示に足す1行（すでに受付済みのときは、前に選んだ方法と違うことがあるので出さない） */
-  function doneLine(v, already, goodsOnly) {
+  function doneLine(v, already, goodsOnly, contact) { // contact=連絡先（電話番号はページ側に置く・T3-2）
     if (!isPay(v) || already === true) return "";
     return "<br><b>お支払い方法：" + namesOf(goodsOnly)[v] + "</b><br>"
       + (goodsOnly === true
         ? (v === "before" ? "請求書をお送りします。カードリーダーの発送の前にお振り込みください。" : "請求書は、カードリーダーの発送の後にお送りします。")
         : (v === "before" ? "請求書をお送りします。伴走支援の日までにお振り込みください。" : "請求書は、伴走支援の後にお送りします。"))
-      + "変更をご希望の場合は、介護情報基盤伴走支援サポートデスク（050-8894-9502・平日10:00〜17:00）へご連絡ください。";
+      + (contact ? "変更をご希望の場合は、" + contact + "へご連絡ください。" : "");
   }
   root.OrderPay = { NAMES: NAMES, TEXT: TEXT, isPay: isPay, nameOf: nameOf, barText: barText, nextStep: nextStep, cardTexts: cardTexts, confirmAccepted: confirmAccepted, CONFIRM_GUARD_MS: CONFIRM_GUARD_MS, doneLine: doneLine };
 })(typeof window !== "undefined" ? window : globalThis);

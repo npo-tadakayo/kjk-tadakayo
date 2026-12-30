@@ -2180,6 +2180,7 @@
   }
 
   /* ──────── お支払い方法（2026-12-30。文言と判定は js/order-pay.js）──────── */
+  const PAY_CONTACT = '介護情報基盤伴走支援サポートデスク（050-8894-9502・平日10:00〜17:00）';
   let payOpenedAt = 0; // 確認を開いた時刻（続けて2回押したときの素通りを防ぐ）
   let payConfirmed = false; // 「前払いで進む」を押した直後の1回だけ true
   function payValue() { return (document.querySelector('input[name="odPay"]:checked') || {}).value || ''; }
@@ -2353,7 +2354,7 @@
           + `確認のメールを ${esc(val('contactEmail'))} 宛にお送りしました。<br>`
           + `このあと担当スタッフから、カードリーダーの発送と伴走支援の日程についてご連絡します。`;
       }
-      done.innerHTML += OrderPay.doneLine(pay, data.status === 'already', payGoodsOnly());
+      done.innerHTML += OrderPay.doneLine(pay, data.status === 'already', payGoodsOnly(), PAY_CONTACT);
       done.style.display = 'block';
       done.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } catch (e) {
@@ -2498,7 +2499,7 @@
         consentUrl, email: OrderConsentPage.LINK_TEXT.doneEmail, mailed: data.mailed, already: data.status === 'already',
         noAccompany: linkOrder.entries.length > 0 && linkOrder.entries.every((e) => e && e.amounts && e.amounts.noAccompany === true),
       });
-      done.innerHTML += OrderPay.doneLine(pay, data.status === 'already', payGoodsOnly());
+      done.innerHTML += OrderPay.doneLine(pay, data.status === 'already', payGoodsOnly(), PAY_CONTACT);
       done.style.display = 'block';
       done.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } catch (e) {

@@ -15,7 +15,8 @@ eq(P.barText(""), "お支払い方法：まだ選ばれていません");
 ok(P.barText("before").includes("前払い（伴走支援の前")); ok(P.barText("after").includes("後払い（伴走支援の後"));
 ok(/日までにお振り込み/.test(P.doneLine("before"))); ok(/後にお送りします/.test(P.doneLine("after")));
 eq(P.doneLine("before", true), "", "受付済みのときは出さない");
-ok(P.doneLine("after").includes("050-8894-9502"));
+ok(P.doneLine("after", false, false, "窓口（電話）").includes("窓口（電話）へご連絡ください")); ok(!/変更をご希望/.test(P.doneLine("after")));
+ok(/const PAY_CONTACT = '介護情報基盤伴走支援サポートデスク（/.test(h)); eq(h.split("payGoodsOnly(), PAY_CONTACT)").length - 1, 2);
 // 続けて2回押したときは進まない・カードリーダーのみのご注文では伴走支援に触れない
 eq(P.confirmAccepted(1000, 1599), false); eq(P.confirmAccepted(1000, 1600), true);
 eq(h.split("if (!OrderPay.confirmAccepted(").length - 1, 2);
