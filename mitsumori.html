@@ -245,6 +245,25 @@
     #orderModal .order-actions #orderError { flex: 0 0 100%; }
     /* 申込の画面のボタンは、スイッチ（承諾書で発注）のオン・オフに関わらず高さ 44px 以上（2026-11-13。オフのときだけ 41px だった） */
     #orderModal .modal-btn { min-height: 44px; }
+    /* お支払い方法の選択と確認（2026-12-30） */
+    .pay-field { border: 0; padding: 0; min-width: 0; }
+    .pay-card { display: flex; gap: 10px; align-items: flex-start; border: 2px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 8px; cursor: pointer; }
+    .pay-card input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+    .pay-card:has(input:checked) { border-color: var(--primary); background: #fff5f5; }
+    .pay-card:focus-within { outline: 2px solid var(--text); outline-offset: 2px; }
+    .pay-body { display: block; min-width: 0; }
+    .pay-name { display: block; font-size: 14px; line-height: 1.6; }
+    .pay-name em { font-style: normal; color: var(--primary); }
+    .pay-flow { display: block; font-size: 12px; line-height: 1.7; margin-top: 2px; }
+    .pay-note { display: block; font-size: 12px; line-height: 1.7; color: #555; }
+    #orderModal .order-actions .pay-bar { flex: 0 0 100%; margin: 0; font-size: 13px; font-weight: 700; line-height: 1.6; }
+    #orderModal .order-actions .pay-bar.is-empty { color: #555; font-weight: 400; }
+    #orderModal .order-actions .pay-confirm { flex: 0 0 100%; border: 2px solid var(--primary); border-radius: 8px; background: #fff5f5; padding: 10px 12px; }
+    .pay-confirm-title { font-size: 14px; font-weight: 700; line-height: 1.6; outline: none; }
+    .pay-confirm-text { font-size: 12.5px; line-height: 1.7; margin: 2px 0 8px; }
+    .pay-confirm-btns { display: flex; gap: 8px; }
+    /* 確認を出している間は、下の「やめる」「申し込む」を隠して、押すボタンを確認の2つだけにする */
+    #orderModal .order-actions.is-confirming > .modal-btn, #orderModal .order-actions.is-confirming > .pay-bar { display: none; }
     .modal-close-row { display: flex; justify-content: flex-end; margin-bottom: 8px; }
     .modal-close-btn {
       background: none; border: none; cursor: pointer;
@@ -1041,13 +1060,26 @@
       <input type="text" id="odContact" placeholder="ご担当者名">
       <input type="tel" id="odPhone" placeholder="電話番号" style="margin-top:6px" autocomplete="tel">
     </div>
-    <div class="modal-field">
-      <label class="modal-label" for="odPay">お支払い方法</label>
-      <select id="odPay">
-        <option value="after" selected>伴走支援の後にお支払い（請求書をお送りします）</option>
-        <option value="before">先にお支払い（前払い。支援の当日に助成金の申請までお手伝いできます）</option>
-      </select>
-    </div>
+    <!-- お支払い方法（2026-12-30）。最初はどちらも選ばれていない。文言の部品は js/order-pay.js -->
+    <fieldset class="modal-field pay-field" id="odPayField">
+      <legend class="modal-label">お支払い方法（どちらかを選んでください）<span class="req">*</span></legend>
+      <label class="pay-card">
+        <input type="radio" name="odPay" value="after">
+        <span class="pay-body">
+          <b class="pay-name">後払い（伴走支援の<em>後</em>にお支払い）</b>
+          <span class="pay-flow">伴走支援 → 請求書 → お振り込み → 領収証 → 助成金の申請</span>
+          <span class="pay-note">支援が終わってから、請求書をお送りします。</span>
+        </span>
+      </label>
+      <label class="pay-card">
+        <input type="radio" name="odPay" value="before">
+        <span class="pay-body">
+          <b class="pay-name">前払い（伴走支援の<em>前</em>にお支払い）</b>
+          <span class="pay-flow">請求書 → お振り込み → 領収証 → 伴走支援 → 助成金の申請</span>
+          <span class="pay-note">支援の前に請求書をお送りします。<b>支援の日までにお振り込みが必要です。</b>お振り込みが済んでいれば、支援の当日に助成金の申請までお手伝いできます。</span>
+        </span>
+      </label>
+    </fieldset>
     <div class="modal-field">
       <label class="modal-label" for="odDate">ご希望の時期（任意）</label>
       <input type="text" id="odDate" placeholder="例: 10月中旬の午後、〇月〇日以降 など">
@@ -1079,6 +1111,16 @@
          押したときに帯の裏に隠れて「押しても何も起きない」ように見えていた（2026-11-12 画面確認 中-1） -->
     <div class="modal-actions order-actions">
       <p id="orderError" role="alert" aria-live="assertive" style="display:none;color:var(--primary);font-size:12px;margin:0;line-height:1.6"></p>
+      <p id="payBar" class="pay-bar is-empty" aria-live="polite">お支払い方法：まだ選ばれていません</p>
+      <!-- 前払いのときだけ、送る前に出す確認（2026-12-30） -->
+      <div id="payConfirm" class="pay-confirm" role="group" aria-labelledby="payConfirmTitle" hidden>
+        <p class="pay-confirm-title" id="payConfirmTitle" tabindex="-1">「前払い」が選ばれています。よろしいですか？</p>
+        <p class="pay-confirm-text" id="payConfirmText">伴走支援の<b>前</b>に請求書をお送りします。支援の日までに、お振り込みをお願いします。</p>
+        <div class="pay-confirm-btns">
+          <button type="button" class="modal-btn modal-btn-cancel" id="payToAfter">後払いに変える</button>
+          <button type="button" class="modal-btn modal-btn-ok" id="payGoBefore">前払いで進む</button>
+        </div>
+      </div>
       <button type="button" class="modal-btn modal-btn-cancel" id="orderCancel">やめる</button>
       <button type="button" class="modal-btn modal-btn-ok" id="orderSubmit">この内容で申し込む</button>
     </div>
@@ -1093,6 +1135,7 @@
 <script src="js/email-guard.js?v=20261229a"></script>
 <script src="js/split-city.js"></script>
 <script src="js/order-consent-page.js?v=20261213a"></script>
+<script src="js/order-pay.js?v=20261230a"></script>
 <script src="js/vendor/html2pdf.bundle.min.js" defer></script>
 <script>
   (function () {
@@ -1584,6 +1627,7 @@
     document.getElementById('orderBtn').addEventListener('click', () => openOrderModal(false));
     document.getElementById('orderCancel').addEventListener('click', () => document.getElementById('orderModal').classList.remove('open'));
     document.getElementById('orderSubmit').addEventListener('click', submitOrder);
+    initPay();
     document.getElementById('orderModal').addEventListener('click', (e) => {
       if (e.target === document.getElementById('orderModal')) document.getElementById('orderModal').classList.remove('open');
     });
@@ -2131,7 +2175,73 @@
     set('odContact', val('contactName'));
     set('odPhone', val('contactTel'));
     document.getElementById('orderError').style.display = 'none';
+    refreshPay();
     document.getElementById('orderModal').classList.add('open');
+  }
+
+  /* ──────── お支払い方法（2026-12-30。文言と判定は js/order-pay.js）──────── */
+  let payOpenedAt = 0; // 確認を開いた時刻（続けて2回押したときの素通りを防ぐ）
+  let payConfirmed = false; // 「前払いで進む」を押した直後の1回だけ true
+  function payValue() { return (document.querySelector('input[name="odPay"]:checked') || {}).value || ''; }
+  function payConfirmOpen(on) {
+    document.getElementById('payConfirm').hidden = !on;
+    if (on) payOpenedAt = Date.now();
+    document.querySelector('#orderModal .order-actions').classList.toggle('is-confirming', on);
+  }
+  /** カードリーダーのみ（伴走支援費なし）のご注文か。リンクからのご注文だけにある */
+  function payGoodsOnly() {
+    return !!linkOrder && linkOrder.entries.length > 0 && linkOrder.entries.every((e) => e && e.amounts && e.amounts.noAccompany === true);
+  }
+  function applyPayTexts() {
+    const t = OrderPay.cardTexts(payGoodsOnly());
+    if (!t) return;
+    ['after', 'before'].forEach((k) => {
+      const card = document.querySelector(`input[name="odPay"][value="${k}"]`).closest('.pay-card');
+      card.querySelector('.pay-name').textContent = t[k + 'Name'];
+      card.querySelector('.pay-flow').textContent = t[k + 'Flow'];
+      card.querySelector('.pay-note').textContent = t[k + 'Note'];
+    });
+    document.getElementById('payConfirmText').textContent = t.confirm;
+  }
+  function refreshPay() {
+    applyPayTexts();
+    payConfirmed = false; payConfirmOpen(false);
+    const bar = document.getElementById('payBar');
+    bar.textContent = OrderPay.barText(payValue(), payGoodsOnly());
+    bar.classList.toggle('is-empty', !payValue());
+  }
+  /** 送ってよければ true。選ばれていなければ選択欄へ戻し、前払いなら確認を出して false */
+  function payReady(show) {
+    const step = OrderPay.nextStep(payValue(), payConfirmed);
+    payConfirmed = false;
+    if (step === 'missing') {
+      show(OrderPay.TEXT.missing);
+      document.getElementById('odPayField').scrollIntoView({ block: 'center' });
+      document.querySelector('input[name="odPay"]').focus({ preventScroll: true });
+      return false;
+    }
+    if (step === 'confirm') {
+      document.getElementById('orderError').style.display = 'none';
+      payConfirmOpen(true);
+      document.getElementById('payConfirmTitle').focus({ preventScroll: true });
+      return false;
+    }
+    return true;
+  }
+  function initPay() {
+    document.querySelectorAll('input[name="odPay"]').forEach((el) => el.addEventListener('change', () => {
+      refreshPay(); document.getElementById('orderError').style.display = 'none';
+    }));
+    document.getElementById('payGoBefore').addEventListener('click', () => {
+      if (!OrderPay.confirmAccepted(payOpenedAt, Date.now())) return;
+      payConfirmOpen(false); payConfirmed = true; submitOrder();
+    });
+    document.getElementById('payToAfter').addEventListener('click', () => {
+      if (!OrderPay.confirmAccepted(payOpenedAt, Date.now())) return;
+      document.querySelector('input[name="odPay"][value="after"]').checked = true;
+      refreshPay(); // 後払いに変えただけでは送らない。もう一度「申し込む」を押してもらう
+      document.getElementById('orderSubmit').focus({ preventScroll: true });
+    });
   }
 
   async function submitOrder() {
@@ -2152,11 +2262,14 @@
       show(orderConsent ? OrderConsentPage.TEXT.agreeMissing : '個人情報保護方針と利用規約への同意にチェックをお願いします');
       return;
     }
+    if (!payReady(show)) return;
+    const pay = payValue(); // 確かめた時点の値を、送る内容と完了の表示の両方で使う
     const consentDoc = orderConsent ? orderConsent.document : null;
 
     const btn = document.getElementById('orderSubmit');
     const orig = btn.textContent;
     btn.disabled = true; btn.textContent = '送信中...';
+    document.getElementById('odPayField').disabled = true; // 送信中は選び直せない
     try {
       const appCheckToken = await getAppCheckToken();
       const headers = { 'Content-Type': 'application/json' };
@@ -2166,7 +2279,7 @@
       if (offices.length <= 1) {
         body = {
           quoteId: quoteInfo.quoteId, quoteToken: quoteInfo.quoteToken,
-          agreedName: v('odName'), agreedPolicy: true, payMethod: v('odPay') || 'after',
+          agreedName: v('odName'), agreedPolicy: true, payMethod: pay,
           preferredDate: v('odDate'), note: v('odNote'),
           delivery: {
             company: v('odCompany'), officeName: v('odOffice'),
@@ -2185,7 +2298,7 @@
             address: [v('odPref'), v('odCity'), v('odAddress')].filter(Boolean).join(''),
             contactName: v('odContact'), phone: v('odPhone'),
           } : {},
-          payMethod: v('odPay') || 'after', preferredDate: v('odDate'), note: v('odNote'),
+          payMethod: pay, preferredDate: v('odDate'), note: v('odNote'),
           agreedName: v('odName'), agreedPolicy: true,
         };
       }
@@ -2240,12 +2353,14 @@
           + `確認のメールを ${esc(val('contactEmail'))} 宛にお送りしました。<br>`
           + `このあと担当スタッフから、カードリーダーの発送と伴走支援の日程についてご連絡します。`;
       }
+      done.innerHTML += OrderPay.doneLine(pay, data.status === 'already', payGoodsOnly());
       done.style.display = 'block';
       done.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } catch (e) {
       show('お申し込みの送信に失敗しました。お手数ですが、お電話またはメールでご連絡ください。');
     } finally {
       btn.disabled = false; btn.textContent = orig;
+      document.getElementById('odPayField').disabled = false;
       applyOrderMode(); // 処理中に切り替わっていたら、ここで文言を合わせる（オフのままなら何もしない）
     }
   }
@@ -2323,6 +2438,7 @@
     set('odCompany', first.corpName || '');
     if (linkOrder.entries.length <= 1) set('odOffice', first.officeName || '');
     document.getElementById('orderError').style.display = 'none';
+    refreshPay();
     document.getElementById('orderModal').classList.add('open');
   }
 
@@ -2339,12 +2455,14 @@
       if (!v('odPref') || !v('odCity') || !v('odAddress')) { show('お届け先の住所（都道府県・市町村・番地）をご入力ください'); return; }
     }
     if (!document.getElementById('odAgree').checked) { show(OrderConsentPage.TEXT.agreeMissing); return; }
+    if (!payReady(show)) return;
+    const pay = payValue(); // 確かめた時点の値を、送る内容と完了の表示の両方で使う
     const delivery = needsDeliveryFields ? {
       company: v('odCompany'), officeName: v('odOffice'), postalCode: v('odZip'),
       address: [v('odPref'), v('odCity'), v('odAddress')].filter(Boolean).join(''),
       contactName: v('odContact'), phone: v('odPhone'),
     } : {};
-    const common = { agreedName: v('odName'), agreedPolicy: true, payMethod: v('odPay') || 'after', preferredDate: v('odDate'), note: v('odNote') };
+    const common = { agreedName: v('odName'), agreedPolicy: true, payMethod: pay, preferredDate: v('odDate'), note: v('odNote') };
     const body = multi
       ? { quotes: linkOrder.pairs.map((p) => ({ quoteId: p.quoteId, quoteToken: p.quoteToken })), deliveryMode: mode, delivery, ...common }
       : { quoteId: linkOrder.pairs[0].quoteId, quoteToken: linkOrder.pairs[0].quoteToken, delivery, ...common };
@@ -2353,6 +2471,7 @@
     const btn = document.getElementById('orderSubmit');
     const orig = btn.textContent;
     btn.disabled = true; btn.textContent = OrderConsentPage.TEXT.sending;
+    document.getElementById('odPayField').disabled = true; // 送信中は選び直せない
     try {
       const appCheckToken = await getAppCheckToken();
       const headers = { 'Content-Type': 'application/json' };
@@ -2379,12 +2498,14 @@
         consentUrl, email: OrderConsentPage.LINK_TEXT.doneEmail, mailed: data.mailed, already: data.status === 'already',
         noAccompany: linkOrder.entries.length > 0 && linkOrder.entries.every((e) => e && e.amounts && e.amounts.noAccompany === true),
       });
+      done.innerHTML += OrderPay.doneLine(pay, data.status === 'already', payGoodsOnly());
       done.style.display = 'block';
       done.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } catch (e) {
       show('ご発注の送信に失敗しました。お手数ですが、お見積書のメールにご返信いただくか、お電話でご連絡ください。');
     } finally {
       btn.disabled = false; btn.textContent = orig;
+      document.getElementById('odPayField').disabled = false;
     }
   }
 
