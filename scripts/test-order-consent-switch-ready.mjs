@@ -182,7 +182,7 @@ t("見積もりページ（2026-11-12 画面確認）: 文言（上の承諾書�
 });
 t("見積もりページ（2026-11-12 画面確認）: エラーの文はボタンの帯の中・読み上げに伝わる", () => {
   const h = read("mitsumori.html");
-  const m = h.match(/<div class="modal-actions order-actions">\s*<p id="orderError" role="alert"[^>]*><\/p>\s*<button[^>]*id="orderCancel"/);
+  const m = h.match(/<div class="modal-actions order-actions">\s*<p id="orderError" role="alert"[^>]*><\/p>\s*<p id="payBar"[^>]*>[^<]*<\/p>\s*(?:<!--[^>]*-->\s*)?<div id="payConfirm"[\s\S]*?<\/div>\s*<\/div>\s*<button[^>]*id="orderCancel"/); // 間は支払い方法の表示と確認（2026-12-30）
   assert.ok(m, "#orderError が .modal-actions（下に貼り付く帯）の中で、ボタンの前にある");
   assert.equal((h.match(/id="orderError"/g) || []).length, 1);
   assert.match(h, /#orderModal \.order-actions \{ flex-wrap: wrap; \}/);
