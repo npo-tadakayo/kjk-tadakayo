@@ -37,7 +37,7 @@ const GUIDE = [
   { id: "L-B", label: "約束", mark: "約", title: "伴走支援者の約束", duration: "4分11秒", version: "v1.2", updated: "2026-11-12",
     desc: "個人情報・安全・困ったときの止め方。10の約束（承諾書§4〜§7に合わせたもの）", file: "learn-pledge",
     roles: ["全員"], note: "育成コースの STEP1 で見る動画です。事業所と取り交わす伴走支援承諾書（§4〜§7）に合わせた、伴走支援者が必ず守る10の約束です。" },
-  { id: "G-A", label: "ご案内", mark: "案", title: "事業所向け「伴走支援のご案内」", duration: "3分30秒", version: "v1.1", updated: "2026-10-26",
+  { id: "G-A", label: "ご案内", mark: "案", title: "事業所向け「伴走支援のご案内」", duration: "3分30秒", version: "v1.2", updated: "2026-12-31",
     desc: "事業所の方にお送りしている動画。4つの段階、事前に準備するもの、当日のお願い、設定中の注意（証明書の画面で「キャンセル」を押さない）、助成金は後払い", file: "guide-annai",
     roles: ["全員"], note: "申し込みのあった事業所の方にお送りしている動画です。事業所が何を聞いているかを知っておくために見てください。" },
   { id: "G0", label: "PART0", mark: "0", title: "まるわかり編", duration: "11分14秒", version: "Ver.2026-1.1", updated: "2026-08-16",
