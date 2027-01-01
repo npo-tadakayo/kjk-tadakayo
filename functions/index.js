@@ -5740,6 +5740,11 @@ const Reward = require("./reward")({ db, admin, requireStaff, SA_BATCH });
 exports.getRewardReport = Reward.getRewardReport;
 exports.closeRewardMonth = Reward.closeRewardMonth;
 exports.reopenRewardMonth = Reward.reopenRewardMonth;
+// 報酬の請求の記録（2027-01-01）。請求済みにする・ロック・取り消し（管理者だけ）。本体は functions/reward-claim.js
+const RewardClaim = require("./reward-claim")({ db, admin, requireStaff, SA_BATCH, ...Reward.internals });
+exports.getRewardClaims = RewardClaim.getRewardClaims;
+exports.markRewardClaimed = RewardClaim.markRewardClaimed;
+exports.cancelRewardClaim = RewardClaim.cancelRewardClaim;
 
 // ===== 振り分けた人を変える（2026-12-21 提案「担当の並びと振り分けの表示・変更・締め後のロック」決定3・4）=====
 // setCaseTriage（管理者と、その案件の県の振り分け担当だけ。完了月を締めたあとは管理者だけ・理由つき）。本体は functions/triage-edit.js。

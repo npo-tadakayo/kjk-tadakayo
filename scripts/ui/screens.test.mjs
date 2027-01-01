@@ -2219,17 +2219,30 @@ function rwFixture(scope, state) {
     closedMonths: state.closed ? [RW.month] : [], generatedAt: "2026-12-14T00:00:00.000Z",
   });
 }
+// 請求の状況（2027-01-01・getRewardClaims）: 未請求1件・別の人が請求済みの未請求1件・請求済み1件。スタッフ・閲覧のみは自分の分だけ
+function rwClaims(role, state) {
+  const R = (no, user, name, x = {}) => ({ key: `rw${no}__${user}__support`, caseId: `rw${no}`, caseNumber: no, officeName: `事業所${no}`, serviceType: "訪問介護", userId: user, userName: name, slot: "support", roles: ["performer"],
+    recordDate: "2026-11-05", invoiceDate: "2026-11-10", month: "2026-11", reason: null, due: 15000, claims: [], claimed: 0, state: "unclaimed", conflict: false, ...x });
+  const C = (id, month) => ({ id, month, amount: 15000, source: "crm", note: "", claimedByName: "", claimedAt: null });
+  const sa = "uitest-staff@tadakayo.jp", ot = "other@example.com";
+  const rows = [R(201, sa, "テスト職員"), R(202, ot, "トレーナーの人", { conflict: true }), R(203, sa, "テスト職員", { state: "claimed", claimed: 15000, claims: [C("rw203c", "2026-11")] })];
+  for (const x of rows) if (state.claimed.includes(x.key)) Object.assign(x, { state: "claimed", claimed: 15000, claims: [C(x.key, "2026-12")] });
+  return { ok: true, scope: role === "admin" ? "all" : "self", canClaim: role !== "viewer", rows: role === "admin" ? rows : rows.filter((x) => x.userId === sa), closedMonths: state.closed ? [RW.month] : [], nowMonth: "2026-12" };
+}
 async function rwStub(page, role, state) {
   const h = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
   const j = (b) => ({ status: 200, headers: { ...h, "content-type": "application/json" }, body: JSON.stringify(b) });
   const build = rwFixture(role === "admin" ? "all" : "self", state);
-  await page.route(/\/(getRewardReport|closeRewardMonth|reopenRewardMonth)(\?|$)/, async (route) => {
+  await page.route(/\/(getRewardReport|closeRewardMonth|reopenRewardMonth|getRewardClaims|markRewardClaimed|cancelRewardClaim)(\?|$)/, async (route) => {
     const req = route.request();
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: h });
-    const name = /\/(getRewardReport|closeRewardMonth|reopenRewardMonth)/.exec(req.url())[1];
+    const name = /\/(getRewardReport|closeRewardMonth|reopenRewardMonth|getRewardClaims|markRewardClaimed|cancelRewardClaim)/.exec(req.url())[1];
     const data = JSON.parse(req.postData() || "{}").data || {};
     state.calls.push({ name, data });
     if (name === "getRewardReport") return route.fulfill(j({ result: build(data.month) }));
+    if (name === "getRewardClaims") return route.fulfill(j({ result: rwClaims(role, state) }));
+    if (name === "markRewardClaimed") { state.claimed.push(...data.items); return route.fulfill(j({ result: { ok: true } })); }
+    if (name === "cancelRewardClaim" && role === "admin") { state.claimed = state.claimed.filter((k) => k !== data.claimId); return route.fulfill(j({ result: { ok: true } })); }
     if (role !== "admin") return route.fulfill(j({ error: { status: "PERMISSION_DENIED", message: "この操作は管理者だけができます" } }));
     state.closed = name === "closeRewardMonth";
     return route.fulfill(j({ result: { ok: true, month: data.month } }));
@@ -2247,7 +2260,7 @@ async function runRewardsRole(browser, role) {
   page.on("pageerror", (e) => errs.push(`pageerror: ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|ERR_|net::/.test(m.text())) errs.push(`console.error: ${m.text()}`); });
   page.on("dialog", (d) => { dialogs.push(d.message()); d.accept().catch(() => {}); });
-  const state = { closed: false, calls: [] };
+  const state = { closed: false, calls: [], claimed: [] };
   await rwStub(page, role, state);
   const url = (m = RW.month) => `${BASE}/rewards.html?emu=1&month=${m}`;
   const bodyText = () => textOf(page, "#bodyEl");
@@ -2264,6 +2277,37 @@ async function runRewardsRole(browser, role) {
     assert(active.length === 1 && active[0].includes("伴走実績・報酬"), `強調: ${active.join("|")}`);
     assert((await textOf(page, "#rwIntro")).includes("記録と請求書の両方がそろった件を、遅いほうの月で数えます"), "説明が無い");
     assert((await page.locator("#monthSel").inputValue()) === RW.month, "月の既定");
+  });
+  await check(role, S, "請求の状況: 月ごとの請求数・未請求の一覧が出る。スタッフは自分の分だけ・閲覧のみは請求できない・取り消すボタンは管理者だけ", async () => {
+    await page.locator("#rcRows").waitFor({ state: "visible", timeout: WAIT });
+    assert((await textOf(page, '#rcMonths tr[data-claim-month="2026-11"]')).includes("1件"), "11月の請求数");
+    assert((await page.locator("#rcRows tr[data-claim-key]").count()) === (role === "admin" ? 2 : 1), "未請求の行の数");
+    if (role !== "admin") assert(!(await textOf(page, "#claimCard")).includes("トレーナーの人"), "ほかの人の名前");
+    assert((await page.locator("[data-rc-pick]").count()) === { admin: 2, staff: 1, viewer: 0 }[role], "選べる行の数");
+    await page.selectOption("#rcState", "claimed");
+    assert((await page.locator("#rcRows tr[data-claim-key]").count()) === 1 && (await page.locator("[data-rc-pick]").count()) === 0, "請求済みはロックされる（選べない）");
+    assert((await page.locator("[data-rc-cancel]").count()) === (role === "admin" ? 1 : 0), "取り消すボタン");
+    await page.selectOption("#rcState", "unclaimed");
+  });
+  if (role !== "viewer") await check(role, S, "請求済みにする: まとめて選ぶと「別の人が請求済み」は入らない・確認の窓 → 月つきで渡る → 一覧が請求済みになる", async () => {
+    const key = "rw201__uitest-staff@tadakayo.jp__support", n = dialogs.length;
+    await page.check("#rcAll");
+    assert((await page.locator("[data-rc-pick]:checked").count()) === 1 && (await textOf(page, "#rcMarkText")).includes("1件（¥15,000）"), await textOf(page, "#rcMarkText"));
+    await page.selectOption("#rcClaimMonth", "2026-12");
+    await page.click("#rcMark");
+    await page.locator('#rcMonths tr[data-claim-month="2026-12"]').waitFor({ state: "visible", timeout: WAIT });
+    const c = state.calls.filter((x) => x.name === "markRewardClaimed");
+    assert(c.length === 1 && c[0].data.month === "2026-12" && c[0].data.items.join() === key && dialogs.length === n + 1, JSON.stringify(c));
+    if (role === "staff") { dialogs.pop(); return; } // スタッフの確認の窓はこの1回だけ（下の「管理者の操作のときだけ」から除く）
+    await page.selectOption("#rcState", "claimed");
+    await page.click(`[data-rc-cancel="${key}"]`);
+    await page.click("#rcCancelBtn");
+    await waitText(page, "#toast", ["理由"]);
+    assert(!state.calls.some((x) => x.name === "cancelRewardClaim"), "理由なしで取り消した");
+    await page.fill("#rcReason", "月の間違い");
+    await page.click("#rcCancelBtn");
+    await page.locator('#rcMonths tr[data-claim-month="2026-12"]').waitFor({ state: "detached", timeout: WAIT });
+    assert(state.calls.find((x) => x.name === "cancelRewardClaim").data.reason === "月の間違い", "理由が渡らない");
   });
   if (role === "admin") {
     await check(role, S, "管理者: 人ごとの表（3人・件数・金額は3桁区切り）と合計・全員分の表示", async () => {
@@ -2417,7 +2461,7 @@ async function runRewardsPractice(browser) {
   page.on("pageerror", (e) => errs.push(`pageerror: ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|ERR_|net::/.test(m.text())) errs.push(`console.error: ${m.text()}`); });
   page.on("dialog", (d) => { d.accept().catch(() => {}); });
-  page.on("request", (r) => { if (/\/(getRewardReport|closeRewardMonth|reopenRewardMonth)(\?|$)/.test(r.url())) real.push(r.url()); });
+  page.on("request", (r) => { if (/\/(getRewardReport|closeRewardMonth|reopenRewardMonth|getRewardClaims|markRewardClaimed|cancelRewardClaim)(\?|$)/.test(r.url())) real.push(r.url()); });
   await check(role, S, "練習モードで開ける: 本物の Callable は呼ばず、代役が練習DBから数える（空でも壊れない）。単価の欄は止まる", async () => {
     await login(ctx, page, USERS[role]);
     await page.evaluate(() => localStorage.setItem("crm.mode", "practice"));

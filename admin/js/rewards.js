@@ -11,7 +11,8 @@ import { getFunctions, httpsCallable } from "/js/fn.js";
 import { gateRole, applyViewerMode } from "/js/role.js";
 import { jstDateTimeStr } from "/js/jst-date.js";
 import { yen } from "/js/money-format.js";
-import { ROLE_LABEL, reportCsvRows } from "/js/reward-core.js";
+import { ROLE_LABEL, reportCsvRows, claimPeople, claimCsvRows, claimMonths, CLAIM_SLOT_LABEL } from "/js/reward-core.js";
+import { filterClaims, monthsHtml, peopleHtml as claimPeopleHtml, rowsHtml as claimRowsHtml } from "/js/reward-claims-view.js";
 import { monthChoices, jstMonthOf, isMonth, monthLabel, csvText, csvFileName, parseRates, sortOjt, DIFF_LABEL, ALMOST_LABEL } from "/js/reward-view.js";
 
 const app = initializeApp(firebaseConfig);
@@ -21,6 +22,9 @@ const functions = getFunctions(app, "asia-northeast1");
 const getReportFn = httpsCallable(functions, "getRewardReport");
 const closeFn = httpsCallable(functions, "closeRewardMonth");
 const reopenFn = httpsCallable(functions, "reopenRewardMonth");
+const getClaimsFn = httpsCallable(functions, "getRewardClaims");
+const markFn = httpsCallable(functions, "markRewardClaimed");
+const cancelFn = httpsCallable(functions, "cancelRewardClaim");
 
 export const ALMOST_SHOW = 100; // 「あと一歩」の一覧に出す最大の件数（残りは件数だけ）
 
@@ -182,13 +186,78 @@ async function load(month) {
   }
 }
 
+// ===== 請求の状況（2027-01-01）=====
+let claims = null;          // 最後に読んだ getRewardClaims の結果
+const cf = { slot: "support", state: "unclaimed", userId: "", month: "" }; // 絞り込み（最初は未請求だけ）
+const claimOpt = () => ({ admin: claims.scope === "all", canClaim: claims.canClaim, closedMonths: claims.closedMonths });
+const option = (v, label, cur) => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(label)}</option>`;
+
+function renderClaims() {
+  const el = $("claimEl");
+  const { admin, canClaim } = claimOpt();
+  const inSlot = filterClaims(claims.rows, { slot: cf.slot });
+  const rows = filterClaims(claims.rows, cf);
+  const openMonths = monthChoices(Date.now(), 12).filter((m) => !claims.closedMonths.includes(m.value));
+  $("claimCsvBtn").style.display = admin ? "" : "none";
+  el.innerHTML = `<h3 style="font-size:14px;margin:8px 16px 0">月ごとの請求数</h3>${monthsHtml(claims.rows, claims.closedMonths)}
+    ${admin ? `<h3 style="font-size:14px;margin:16px 16px 0">担当者ごと</h3>` : ""}${claimPeopleHtml(inSlot)}
+    <h3 style="font-size:14px;margin:16px 16px 0" id="rcListTitle">案件ごと</h3>
+    <div class="filter-bar" data-viewer-ok style="margin:8px 16px">
+      <select id="rcState" aria-label="状態で絞る">${[["", "すべての状態"], ["unclaimed", "未請求"], ["claimed", "請求済み"], ["waiting", "まだ請求できない"], ["problem", "確かめる件"]].map(([v, l]) => option(v, l, cf.state)).join("")}</select>
+      ${admin ? `<select id="rcUser" aria-label="担当者で絞る">${option("", "すべての担当者", cf.userId)}${claimPeople(inSlot).map((p) => option(p.userId, p.userName, cf.userId)).join("")}</select>` : ""}
+      <select id="rcMonth" aria-label="請求した月で絞る">${option("", "請求した月：すべて", cf.month)}${claimMonths(inSlot).map((m) => option(m.month, `${monthLabel(m.month)}に請求`, cf.month)).join("")}</select>
+      <select id="rcSlot" aria-label="区分">${Object.entries(CLAIM_SLOT_LABEL).map(([v, l]) => option(v, l, cf.slot)).join("")}</select>
+      <span class="todo-hint" id="rcCount" style="margin:0">${rows.length}件・${yen(rows.reduce((s, r) => s + (r.claims.length ? r.claimed : r.due), 0))}</span>
+    </div>
+    ${claimRowsHtml(rows, claimOpt())}
+    ${canClaim && rows.some((r) => r.state === "unclaimed") ? `<div class="filter-bar" id="rcBar" style="margin:12px 16px">
+      <label for="rcClaimMonth" style="font-size:13px">請求した月（業務報告に入れた月）</label>
+      <select id="rcClaimMonth">${openMonths.map((m) => option(m.value, m.label, openMonths[0].value)).join("")}</select>
+      <button class="btn btn-primary" id="rcMark" type="button" disabled><i class="ti ti-lock" aria-hidden="true"></i> <span id="rcMarkText">選んだ件を請求済みにする</span></button></div>` : ""}
+    <div id="rcCancelForm" style="display:none;margin:12px 16px">
+      <label class="form-label" for="rcReason" id="rcReasonLabel">請求の記録を取り消す理由（記録に残ります）</label>
+      <textarea class="form-control" id="rcReason" rows="2" maxlength="500"></textarea>
+      <button class="btn btn-danger" id="rcCancelBtn" type="button" style="margin-top:8px">請求の記録を取り消す</button></div>`;
+}
+const pickedKeys = () => [...document.querySelectorAll("[data-rc-pick]:checked")].map((x) => x.dataset.rcPick);
+function updatePicked() {
+  const keys = new Set(pickedKeys());
+  const sum = claims.rows.filter((r) => keys.has(r.key)).reduce((s, r) => s + r.due, 0);
+  if ($("rcMark")) $("rcMark").disabled = !keys.size;
+  if ($("rcMarkText")) $("rcMarkText").textContent = keys.size ? `選んだ ${keys.size}件（${yen(sum)}）を請求済みにする` : "選んだ件を請求済みにする";
+}
+async function loadClaims() {
+  try {
+    claims = (await getClaimsFn({})).data;
+    renderClaims();
+  } catch (e) {
+    claims = null;
+    $("claimCsvBtn").style.display = "none";
+    $("claimEl").innerHTML = `<div class="empty-state"><p>請求の状況を読み込めませんでした。画面を読み込み直してください。（${esc(errText(e))}）</p></div>`;
+  }
+}
+async function runClaim(btn, fn, okMsg) {
+  if (busy) return;
+  busy = true; btn.disabled = true;
+  try {
+    const r = await fn();
+    toast(r && r.data && r.data.practice ? "練習モードのため、実際には変えていません" : okMsg);
+    await loadClaims();
+  } catch (e) {
+    toast(errText(e));
+    await loadClaims(); // ほかの人が先に変えていることがあるので、いまの状態に戻す
+  } finally { busy = false; }
+}
+
 // ===== 操作 =====
 function csvDownload() {
-  const rows = reportCsvRows({ people: data.report.people }, data.diffs);
+  saveCsv(reportCsvRows({ people: data.report.people }, data.diffs), csvFileName(data.month));
+}
+function saveCsv(rows, name) {
   const blob = new Blob([csvText(rows)], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = csvFileName(data.month);
+  a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -199,7 +268,7 @@ async function run(btn, fn, okMsg) {
   try {
     const r = await fn();
     toast(r && r.data && r.data.practice ? "練習モードのため、実際には変えていません" : okMsg);
-    await load(data.month);
+    await Promise.all([load(data.month), loadClaims()]);
   } catch (e) {
     toast(errText(e));
     btn.disabled = false;
@@ -213,6 +282,22 @@ function bindActions() {
     load(m);
   });
   $("csvBtn").addEventListener("click", csvDownload);
+  $("claimCsvBtn").addEventListener("click", () => { if (claims) saveCsv(claimCsvRows(claims.rows), `報酬の請求の状況_${claims.nowMonth}.csv`); });
+  $("claimEl").addEventListener("change", (ev) => {
+    const t = ev.target;
+    const key = { rcState: "state", rcUser: "userId", rcMonth: "month", rcSlot: "slot" }[t.id];
+    if (key) {
+      cf[key] = t.value;
+      if (key === "slot") { cf.userId = ""; cf.month = ""; }
+      if (key === "month" && t.value && ["unclaimed", "waiting"].includes(cf.state)) cf.state = ""; // 未請求には請求した月が無い＝必ず0件になる
+      if (key === "state" && ["unclaimed", "waiting"].includes(t.value)) cf.month = "";
+      renderClaims();
+      $(t.id)?.focus();
+      return;
+    }
+    if (t.id === "rcAll") document.querySelectorAll("[data-rc-pick]:not([data-rc-conflict])").forEach((x) => { x.checked = t.checked; });
+    if (t.id === "rcAll" || t.dataset.rcPick) updatePicked();
+  });
   document.addEventListener("click", (ev) => {
     const t = ev.target.closest && ev.target.closest("button");
     if (!t) return;
@@ -226,7 +311,10 @@ function bindActions() {
       const m = data.month;
       const dt = diffTotals(data.diffs);
       const carryMsg = dt.count ? `\n\n締め後の差分（前の月までの分）${dt.count}件・合計 ${dt.net < 0 ? "−" : ""}${yen(Math.abs(dt.net))} も、この月の分として締めます。` : "";
-      if (!confirm(`${monthLabel(m)}を締めます。いまの数字（${data.report.totals.people}人・${data.report.totals.count}件・合計 ${yen(data.report.totals.total)}）が固定されます。${carryMsg}\n\nよろしいですか？`)) return;
+      if (!claims) { toast("請求の状況を読み込めていないので、締められません。画面を読み込み直してください"); return; }
+      const cm = claimMonths(claims.rows).find((x) => x.month === m) || { count: 0, total: 0 };
+      const claimMsg = `\n\nこの月に請求済みの ${cm.count}件・合計 ${yen(cm.total)} も固定され、請求の追加も取り消しもできなくなります。`;
+      if (!confirm(`${monthLabel(m)}を締めます。いまの数字（${data.report.totals.people}人・${data.report.totals.count}件・合計 ${yen(data.report.totals.total)}）が固定されます。${carryMsg}${claimMsg}\n\nよろしいですか？`)) return;
       run(t, () => closeFn({ month: m }), `${monthLabel(m)}を締めました`);
     } else if (t.id === "reopenOpenBtn") {
       $("reopenForm").style.display = "";
@@ -236,6 +324,30 @@ function bindActions() {
       if (!reason) { toast("締めを外す理由を入れてください"); return; }
       if (!confirm(`${monthLabel(data.month)}の締めを外します。外した記録（理由つき）は残ります。よろしいですか？`)) return;
       run(t, () => reopenFn({ month: data.month, reason }), `${monthLabel(data.month)}の締めを外しました`);
+    } else if (t.dataset.rcPerson) {
+      cf.userId = claims.scope === "all" ? t.dataset.rcPerson : ""; cf.state = ""; cf.month = "";
+      renderClaims();
+      $("rcListTitle").scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (t.id === "rcMark") {
+      const items = pickedKeys(), m = $("rcClaimMonth").value;
+      if (!items.length) { toast("請求済みにする件を選んでください"); return; }
+      if (items.length > 100) { toast("一度に選べるのは100件までです"); return; }
+      const rs = claims.rows.filter((r) => items.includes(r.key));
+      const sum = rs.reduce((s, r) => s + r.due, 0);
+      const dup = rs.filter((r) => r.conflict).map((r) => `#${r.caseNumber} ${r.officeName}`);
+      const warn = dup.length ? `【注意】次の件は、別の人がもう請求しています。二重払いにならないか確かめてください。\n${dup.join("\n")}\n\n` : "";
+      if (!confirm(`${warn}${items.length}件・合計 ${yen(sum)} を、${monthLabel(m)}に請求済みにします。\n\n請求済みにすると、ロックされます（取り消せるのは管理者だけです）。業務報告シートには入れましたか？`)) return;
+      runClaim(t, () => markFn({ items, month: m }), `${items.length}件を請求済みにしました`);
+    } else if (t.dataset.rcCancel) {
+      const row = claims.rows.find((r) => r.claims.some((c) => c.id === t.dataset.rcCancel));
+      $("rcCancelForm").style.display = ""; $("rcCancelBtn").dataset.claimId = t.dataset.rcCancel;
+      $("rcReasonLabel").textContent = `#${row.caseNumber} ${row.officeName}（${row.userName}さん）の請求の記録を取り消す理由（記録に残ります）`;
+      $("rcReason").focus();
+    } else if (t.id === "rcCancelBtn") {
+      const reason = $("rcReason").value.trim();
+      if (!reason) { toast("取り消す理由を入れてください"); return; }
+      if (!confirm("請求の記録を取り消し、未請求に戻します。業務報告シートに入れた分は、別に直してください。よろしいですか？")) return;
+      runClaim(t, () => cancelFn({ claimId: t.dataset.claimId, reason }), "請求の記録を取り消しました");
     } else if (t.id === "rateSaveBtn") {
       const p = parseRates({ performer: $("ratePerformer").value, trainee: $("rateTrainee").value, triage: $("rateTriage").value });
       if (!p.ok) { toast(p.error); return; }
@@ -256,5 +368,5 @@ onAuthStateChanged(auth, async (u) => {
   const q = new URLSearchParams(location.search).get("month");
   const month = isMonth(q) ? q : nowMonth;
   renderMonthSel(month, []);
-  await load(month);
+  await Promise.all([load(month), loadClaims()]);
 });
