@@ -50,6 +50,15 @@
         <!-- 締め後の差分（前の月を締めてあって、違いがあるときだけ） -->
         <section id="diffEl" class="card" style="display:none;margin-bottom:16px"></section>
 
+        <!-- 請求の状況（2027-01-01・月の選択とは別に、これまでの全部を出す） -->
+        <section class="card" id="claimCard" style="margin-bottom:16px">
+          <div class="card-header"><h2 style="font-size:16px;margin:0">請求の状況（これまでの全部）</h2>
+            <button class="btn btn-secondary" id="claimCsvBtn" type="button" data-viewer-ok style="display:none"><i class="ti ti-download" aria-hidden="true"></i> 全部の CSV を書き出す</button>
+          </div>
+          <p class="todo-hint" style="margin:0 16px 8px">業務報告シートに入れて法人に請求した件を「請求済み」にします。請求済みにした件はロックされ、同じ件をもう一度請求することはできません（取り消せるのは管理者だけです）。記録と請求書の両方がそろうと請求できます。</p>
+          <div id="claimEl"><p class="todo-hint" style="margin:8px 16px">読み込み中...</p></div>
+        </section>
+
         <section class="card" style="margin-bottom:16px">
           <div class="card-header"><h2 id="peopleTitle" style="font-size:16px;margin:0">人ごとの報酬</h2>
             <button class="btn btn-secondary" id="csvBtn" type="button" data-viewer-ok style="display:none"><i class="ti ti-download" aria-hidden="true"></i> CSV を書き出す</button>

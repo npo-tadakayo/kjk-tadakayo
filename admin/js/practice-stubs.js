@@ -20,7 +20,7 @@ import { validatePatch, composeOfficeAddress, resolveKeep, buildAliases, checkMe
 import { groupOf as joinGroupOf, pickLatest as joinPickLatest, checkJoinCandidates, planGroupAssignment, planLeave, canLeaveState, MAX_GROUP_SIZE as JOIN_MAX, TOO_MANY as JOIN_TOO_MANY, checkCreateCandidates, groupSizeAfterCreate, planCreateAssignment, carryGroupFields, isStamped as joinIsStamped } from "/js/quote-group-join-rules.js"; // まとめ見積もりに入れる・外す（2026-12-13 U9a・本物は functions/index.js の staffJoinQuoteGroup / staffLeaveQuoteGroup）
 import { sendBlockOf, sendBlockMessage } from "/js/quote-expiry.js"; // 期限切れの見積もりは送らない（2026-12-17・本物は functions/index.js の resendQuoteMail・saveQuotePdf）
 import { checkSendRequest as sendCheckRequest, groupMailSubject as sendGroupSubject, isResendMail as sendIsResend } from "/js/quote-group-send-rules.js"; // まとめて事業所へ送付の判定（2026-12-13 U9c・本物は functions/index.js の staffSendQuoteGroupMail）
-import { ratesFrom as rewardRatesFrom, buildMonthlyReport as buildRewardReport } from "/js/reward-core.js"; // 伴走実績・報酬の数え方（本物の getRewardReport と同じ正本・2026-12-14）
+import { ratesFrom as rewardRatesFrom, buildMonthlyReport as buildRewardReport, buildClaimRows } from "/js/reward-core.js"; // 伴走実績・報酬の数え方（本物の getRewardReport と同じ正本・2026-12-14）
 import { replyMarkForSend } from "/js/reply-wait.js";
 import { addActivityWithMark } from "/js/reply-wait-ui.js"; // 見積メールの対応記録に付ける「返事待ち」の印（2026-12-13 U10・本物は functions/index.js の replyMarkFor）
 import { TRAINER_PRACTICE_STUBS } from "/js/practice-stubs-trainer.js"; // トレーナー認定の代役（2026-11-12・別ファイル）
@@ -2030,6 +2030,32 @@ export const PRACTICE_STUBS = {
   async reopenRewardMonth() {
     await practiceAdmin();
     showPracticeNotice("練習モードのため、締めは外していません");
+    return { ok: true, practice: true };
+  },
+  // 報酬の請求の記録（2027-01-01・本物は functions/reward-claim.js）。練習では一覧だけ出し、請求済みの記録は作らない
+  async getRewardClaims() {
+    const u = me();
+    let user = null;
+    try { const snap = await getDoc(doc(getProdFirestore(getApp()), "users", u.email)); user = snap.exists() ? snap.data() : null; } catch (_) { user = null; }
+    const admin = isAdminRole(user);
+    let settings = {};
+    try { const ss = await getDoc(doc(db(), "appConfig", "settings")); if (ss.exists()) settings = ss.data(); } catch (_) { settings = {}; }
+    const [cs, sc, sh] = await Promise.all(["cases", "supportChecklists", "shipments"].map((c) => getDocs(collection(db(), c))));
+    const performances = {};
+    sc.docs.forEach((d) => { const p = d.data().performance; if (p && p.date) performances[d.id] = p; });
+    return {
+      ok: true, scope: admin ? "all" : "self", canClaim: true, closedMonths: [], nowMonth: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 7),
+      rows: buildClaimRows({ cases: cs.docs.map((d) => ({ _id: d.id, ...d.data() })), performances, shipments: sh.docs.map((d) => d.data()), rates: rewardRatesFrom(settings), claims: [], viewerId: admin ? undefined : u.email }),
+      generatedAt: new Date().toISOString(),
+    };
+  },
+  async markRewardClaimed() {
+    showPracticeNotice("練習モードのため、請求済みにはしていません");
+    return { ok: true, practice: true };
+  },
+  async cancelRewardClaim() {
+    await practiceAdmin();
+    showPracticeNotice("練習モードのため、請求の記録は取り消していません");
     return { ok: true, practice: true };
   },
   // 振り分けた人を変える（2026-12-21）。練習モードの画面は名前だけ出してボタンを出さないので、ふだんは呼ばれない。

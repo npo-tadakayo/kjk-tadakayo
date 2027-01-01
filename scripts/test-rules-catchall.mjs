@@ -374,6 +374,19 @@ for (const [who, email] of [["staff", STAFF], ["admin", ADMIN], ["viewer", VIEWE
     await no(deleteDoc(doc(as(email), "rewardClosings", "2026-11", "history", "h1")));
   });
 }
+// 2027-01-01 報酬の請求の記録 rewardClaims・取り消した記録 rewardClaimHistory も同じ（請求済みのロックを画面の外から外せない）
+for (const c of ["rewardClaims", "rewardClaimHistory"]) {
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), c, "x1"), { amount: 15000 }));
+  for (const [who, email] of [["staff", STAFF], ["admin", ADMIN], ["viewer", VIEWER]]) {
+    await t(`${who} は ${c} を読めない・作れない・書き換えられない・消せない`, async () => {
+      await no(getDoc(doc(as(email), c, "x1")));
+      await no(getDocs(collection(as(email), c)));
+      await no(setDoc(doc(as(email), c, "x2"), { amount: 1 }));
+      await no(updateDoc(doc(as(email), c, "x1"), { amount: 1 }));
+      await no(deleteDoc(doc(as(email), c, "x1")));
+    });
+  }
+}
 await t("未認証も rewardClosings を読めない・書けない", async () => {
   await no(getDoc(doc(anon(), "rewardClosings", "2026-11")));
   await no(setDoc(doc(anon(), "rewardClosings", "2026-12"), { month: "2026-12" }));

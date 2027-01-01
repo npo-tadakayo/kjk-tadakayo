@@ -27,7 +27,7 @@ const loadReward = () => (_rc ||= import("./reward-core.mjs"));
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const validMonth = (m) => typeof m === "string" && MONTH_RE.test(m);
 const monthEnd = (m) => `${m}-31`; // 日付の文字列の範囲検索の上端（その月のどの日より後ろ）
-const CASE_FIELDS = ["caseNumber", "officeName", "serviceType", "assignedUserId", "triagedBy", "triagedByName"];
+const CASE_FIELDS = ["caseNumber", "officeName", "serviceType", "assignedUserId", "assignedUserName", "triagedBy", "triagedByName"];
 const GETALL_CHUNK = 300;
 const REASON_MAX = 500;
 
@@ -90,6 +90,19 @@ function onlyViewer(report, viewerId) {
   };
 }
 const onlyViewerLines = (lines, viewerId) => lines.filter((l) => l.userId === idOf(viewerId));
+
+/** その月の請求の記録の合計（件数・金額・人ごと）。締めるときに一緒に固定する */
+function claimSummary(list) {
+  const people = new Map();
+  let count = 0, total = 0;
+  for (const c of list || []) {
+    const id = idOf(c.userId), a = Number(c.amount) || 0;
+    if (!people.has(id)) people.set(id, { userId: id, userName: c.userName || id, count: 0, total: 0 });
+    const p = people.get(id);
+    p.count++; p.total += a; count++; total += a;
+  }
+  return { count, total, people: [...people.values()].sort((a, b) => (a.userId < b.userId ? -1 : 1)) };
+}
 
 module.exports = function makeReward(deps) {
   // firebase-functions はここで読む（helpers だけを読むテストは、functions の依存を入れていない CI でも動くように）
@@ -244,19 +257,21 @@ module.exports = function makeReward(deps) {
       // この月の支払い＝この月の数字 ＋ 画面に出ていた「締め済みの前の月たちの差分」。差分も一緒に固定する
       const carried = pendingDiffs(RC, data, closings, month, rates, { withMoved: false }).flatMap((g) => g.lines);
       const ref = closingRef(month);
-      try {
-        // create は文書がすでにあれば失敗する＝二重に締めない（同時に2人が押しても1つだけ）
-        await ref.create({
+      // 二重に締めない（同時に2人が押しても1つだけ）。この月に「請求済み」にした件数・金額も一緒に固定する（2027-01-01・reward-claim.js）。
+      // 請求の記録を同じトランザクションで読む＝締めと同時に請求が足されても、数から漏れない
+      const claims = await db.runTransaction(async (tx) => {
+        const [cur, cs] = await Promise.all([tx.get(ref), tx.get(db.collection("rewardClaims").where("month", "==", month))]);
+        if (cur.exists) throw new HttpsError("already-exists", "この月はすでに締めてあります。画面を読み込み直してください");
+        const sum = claimSummary(cs.docs.map((d) => d.data()));
+        tx.create(ref, {
           month, status: "closed",
           report: { people: rep.people, ojt: rep.ojt, totals: rep.totals, rates },
-          carried,
+          carried, claims: sum,
           closedAt: FV.serverTimestamp(), closedBy: me.email, closedByName: me.name,
         });
-      } catch (e) {
-        if (e && (e.code === 6 || e.code === "already-exists")) throw new HttpsError("already-exists", "この月はすでに締めてあります。画面を読み込み直してください");
-        throw e;
-      }
-      return { ok: true, month, totals: rep.totals, carriedCount: carried.length };
+        return sum;
+      });
+      return { ok: true, month, totals: rep.totals, carriedCount: carried.length, claims: { count: claims.count, total: claims.total } };
     }
   );
 
@@ -275,7 +290,7 @@ module.exports = function makeReward(deps) {
         const c = snap.data();
         tx.set(ref.collection("history").doc(), {
           reopenedAt: FV.serverTimestamp(), reopenedBy: me.email, reopenedByName: me.name, reason,
-          previous: { closedAt: c.closedAt || null, closedBy: c.closedBy || "", closedByName: c.closedByName || "", report: c.report || null },
+          previous: { closedAt: c.closedAt || null, closedBy: c.closedBy || "", closedByName: c.closedByName || "", report: c.report || null, claims: c.claims || null },
         });
         tx.delete(ref);
       });
@@ -283,7 +298,7 @@ module.exports = function makeReward(deps) {
     }
   );
 
-  return { getRewardReport, closeRewardMonth, reopenRewardMonth };
+  return { getRewardReport, closeRewardMonth, reopenRewardMonth, internals: { loadData, loadRates } }; // internals は reward-claim.js が使う（同じ読み方・同じ単価）
 };
 
-module.exports.helpers = { validMonth, prevMonth, jstMonthNow, monthEnd, diffLines, diffAgainstPaid, paidLinesOf, onlyViewer, onlyViewerLines };
+module.exports.helpers = { validMonth, prevMonth, jstMonthNow, monthEnd, diffLines, diffAgainstPaid, paidLinesOf, onlyViewer, onlyViewerLines, claimSummary };

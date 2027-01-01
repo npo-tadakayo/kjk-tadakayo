@@ -234,6 +234,7 @@ ICT導入支援事業（割合型）と介護情報基盤助成金（定額型�
 
 | 日付 | 内容 |
 |---|---|
+| 2027-01-01 | 報酬の請求の記録とロック（`rewardClaims`・`functions/reward-claim.js`）、月の締めに請求数を固定。§C31 |
 | 2026-12-21 | 案件一覧の列の並び（案件番号・事業所名・ステータス・担当営業・振り分け・担当者・…）と「振り分け」列（並べ替え `triagedByName`・CSV）、案件の画面の「振り分けた人」、Callable `setCaseTriage`（`functions/triage-edit.js`）と `cases.triageChanged*`。詳細は §C30 の 12/21 追記 |
 | 2026-12-14 | 伴走実績・報酬 第3段・第4段: 画面「伴走実績・報酬」（`admin/rewards.html`）と Callable `getRewardReport`・`closeRewardMonth`・`reopenRewardMonth`、月の締め `rewardClosings`、単価 `appConfig/settings.rewardRates`。詳細は §C30 |
 | 2026-12-04 | 見積もりページの区分（プラン）の3択をやめ、サービス種別（交付要綱 別添の35種類）から区分を決める。表は `functions/service-type-plan.js`（写し `js/`）。サーバーも決め直し、`quotes.serviceType/serviceCode`・`cases.serviceType` に残す。§C29 |
@@ -1546,5 +1547,13 @@ sequenceDiagram
 **テスト**: `scripts/test-reward-core.mjs`（数え方・第2段）／`scripts/test-reward-screen.mjs`（画面の部品・サーバーの純粋関数・配線・ルールの文面）／`scripts/test-reward-emu.mjs`（Callable を Firestore エミュレータで: 管理者は全員分・スタッフは自分だけ・締め・二重に締めない・締めたあとの変更と差分・締めを外す履歴・単価）／`scripts/test-rules-catchall.mjs`（rewardClosings を読み書きできない・単価は管理者だけ）／`scripts/ui/screens.test.mjs`（管理者・スタッフ・閲覧のみ・練習モードの画面）。
 
 **出す順番**: Functions（`getRewardReport`・`closeRewardMonth`・`reopenRewardMonth` を `--only` で列挙）→ `firestore.rules` → Hosting（画面）。
+
+**請求の記録（2027-01-01・ブランチ `feat/reward-claims`）**: 担当者が法人に請求した（業務報告シートに入れた）かどうかを、案件×人×枠で持つ。枠 `slot` は `support`（実施者・トレーナー・練習生）と `triage`（振り分け）。
+- `rewardClaims/{案件ID}__{メール}__{slot}` ＝ `{ caseId, caseNumber, officeName, serviceType, userId, userName, slot, roles, amount, doneMonth, month(請求した月), source, claimedAt, claimedBy, claimedByName }`。取り消しは `rewardClaimHistory/{auto}` に元の記録と理由を残して消す。どちらもクライアントからは読み書き不可
+- Callable（`functions/reward-claim.js`）: `getRewardClaims`（管理者は全員分・ほかは自分だけ）／`markRewardClaimed({ items, month })`（自分の分だけ・管理者は全員分・閲覧のみ不可・金額はサーバーで計算・100件まで・1件でも請求できないものがあれば全部やめる）／`cancelRewardClaim({ claimId, reason })`（管理者だけ）
+- 締めた月には足せない・取り消せない。`closeRewardMonth` は同じトランザクションで、その月の請求の件数・金額・人ごとを `rewardClosings/{月}.claims` に固定する
+- 状態の判定は `reward-core.js` の `buildClaimRows`（画面の部品は `reward-claims-view.js`）。過去の請求は `scripts/import-reward-claims.mjs`（既定は書かない・`--apply` で取り込み）
+- 出す順番: Functions 5本（上の3つ＋`closeRewardMonth`・`reopenRewardMonth`）→ `firestore.rules` → Hosting → 過去分の取り込み
+- テスト: `scripts/test-reward-claim.mjs`・`scripts/test-reward-claim-emu.mjs`・`test-rules-catchall.mjs`
 
 **未対応・申し送り**: 「あと一歩」の請求書だけの案件は、この機能の前の案件も含めて出る（件数が多いと先頭100件だけ表示）。12/1 からのさかのぼりは第1段の本番のあとで一覧を見せてから。
