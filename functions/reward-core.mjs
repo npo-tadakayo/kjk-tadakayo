@@ -311,19 +311,31 @@ export function claimPeople(rows) {
 export function claimMonths(rows) {
   const m = new Map();
   for (const r of rows || []) for (const c of r.claims) {
-    if (!m.has(c.month)) m.set(c.month, { month: c.month, count: 0, total: 0, support: 0, triage: 0, _p: new Set() });
+    if (!m.has(c.month)) m.set(c.month, { month: c.month, count: 0, total: 0, support: 0, triage: 0, paidCount: 0, paidTotal: 0, _d: new Set(), _p: new Set() });
     const x = m.get(c.month);
     x.count++; x[r.slot]++; x.total += Number(c.amount) || 0; x._p.add(r.userId);
+    if (c.paidDate) { x.paidCount++; x.paidTotal += Number(c.amount) || 0; x._d.add(c.paidDate); } // 支払い済み（2027-01-02）
   }
-  return [...m.values()].map(({ _p, ...x }) => ({ ...x, people: _p.size })).sort((a, b) => (a.month < b.month ? 1 : -1));
+  return [...m.values()].map(({ _p, _d, ...x }) => ({ ...x, people: _p.size, paidDates: [..._d].sort() })).sort((a, b) => (a.month < b.month ? 1 : -1));
+}
+
+/** 支払いの記録の対象。請求した月の、人ごとの件数・金額（paid=false: 支払い待ち／true: 支払い済み）。最初の行は全員（userId は空） */
+export function paidPeople(rows, month, paid) {
+  const m = new Map(), all = { userId: "", userName: "全員", count: 0, total: 0, problems: 0 };
+  for (const r of rows || []) for (const c of r.claims) {
+    if (c.month !== month || !!c.paidDate !== !!paid) continue;
+    if (!m.has(r.userId)) m.set(r.userId, { userId: r.userId, userName: r.userName, count: 0, total: 0, problems: 0 });
+    for (const x of [all, m.get(r.userId)]) { x.count++; x.total += Number(c.amount) || 0; if (CLAIM_PROBLEM.includes(r.state)) x.problems++; }
+  }
+  return all.count ? [all, ...[...m.values()].sort((a, b) => (a.userName < b.userName ? -1 : a.userName > b.userName ? 1 : 0))] : [];
 }
 
 /** 請求の一覧の CSV 用の行 */
 export function claimCsvRows(rows) {
-  const out = [["氏名", "区分", "案件番号", "事業所", "サービス種別", "役", "実施日", "請求書の日", "完了した月", "報酬の額", "請求した額", "請求した月", "状態"]];
+  const out = [["氏名", "区分", "案件番号", "事業所", "サービス種別", "役", "実施日", "請求書の日", "完了した月", "報酬の額", "請求した額", "請求した月", "支払った日", "状態"]];
   for (const r of rows || []) {
     out.push([r.userName, CLAIM_SLOT_LABEL[r.slot], r.caseNumber, r.officeName, r.serviceType, r.roles.map((x) => ROLE_LABEL[x]).join("・"), r.recordDate, r.invoiceDate,
-      r.month || "", r.due, r.claimed, r.claims.map((c) => c.month).join("・"), CLAIM_STATE_LABEL[r.state] + (r.conflict ? "（別の人が請求済み）" : "")]);
+      r.month || "", r.due, r.claimed, r.claims.map((c) => c.month).join("・"), r.claims.map((c) => c.paidDate || "").filter(Boolean).join("・"), CLAIM_STATE_LABEL[r.state] + (r.conflict ? "（別の人が請求済み）" : "")]);
   }
   return out;
 }

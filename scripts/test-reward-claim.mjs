@@ -1,7 +1,7 @@
 // 報酬の請求の記録（2027-01-01）の、エミュレータが要らない確かめ。node scripts/test-reward-claim.mjs
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { buildClaimRows, claimPeople, claimMonths, claimCsvRows, claimIdOf } from "../admin/js/reward-core.js";
+import { buildClaimRows, claimPeople, claimMonths, claimCsvRows, claimIdOf, paidPeople } from "../admin/js/reward-core.js";
 import * as V from "../admin/js/reward-claims-view.js";
 import { planImport, nameKey } from "./import-reward-claims.mjs";
 let pass = 0, fail = 0;
@@ -77,9 +77,23 @@ t("取り込み: 名前の字の違い・二重・登録なし・案件なし", 
   assert.deepEqual(p.docs.map((d) => d.id), ["c1__a@x__support", "c1__a@x__support__2", "unknown__a@x__support__2026-10-05", "c1__a@x__triage"]); assert.equal(p.errors.length, 4);
   assert.equal(planImport([I()], cs, us, ["c1__a@x__support"]).docs.length, 0); // 取り消した記録は戻さない
 });
-t("配線: Callable 3つ・ルール・代役・画面・エミュレータのテスト", () => {
+t("支払い済み: 月の件数・金額・日付、対象の人、絞り込み、表示", () => {
+  const p = buildClaimRows({ ...base, claims: [C(5, "a@x", 15000, "2026-11", { paidDate: "2026-12-25" }), C(1, "a@x", 15000, "2026-11"), C(7, "b@x", 15000, "2026-11"), C(3, "a@x", 15000)] });
+  const m = claimMonths(p).find((x) => x.month === "2026-11");
+  assert.deepEqual([m.count, m.paidCount, m.paidTotal, m.paidDates], [3, 1, 15000, ["2026-12-25"]]); assert.equal(claimMonths(p)[0].paidCount, 0);
+  assert.deepEqual(paidPeople(p, "2026-11", false).map((x) => [x.userId, x.count, x.total, x.problems]), [["", 2, 30000, 0], ["a@x", 1, 15000, 0], ["b@x", 1, 15000, 0]]);
+  assert.deepEqual(paidPeople(p, "2026-11", true).map((x) => x.userId), ["", "a@x"]); assert.deepEqual(paidPeople(p, "2026-12", true), []);
+  assert.equal(paidPeople(p, "2026-12", false)[0].problems, 1); // 記録か請求書なし
+  assert.deepEqual(V.filterClaims(p, { state: "paid" }).map((r) => r.caseNumber), [5]); assert.equal(V.filterClaims(p, { state: "unpaid" }).length, 3);
+  const adm = V.monthsHtml(p, ["2026-11"], { admin: true }), own = V.monthsHtml(p, [], {});
+  assert.ok(adm.includes("一部だけ（1件・") && adm.includes('data-rc-paid="mark" data-month="2026-11"') && adm.includes('data-rc-paid="undo" data-month="2026-11"') && !adm.includes('data-rc-paid="undo" data-month="2026-12"'));
+  assert.ok(!own.includes("data-rc-paid") && own.includes("2026/12/25"));
+  const h = V.rowsHtml(p.filter((r) => r.caseNumber === 5), { admin: true, canClaim: true, closedMonths: [] });
+  assert.ok(h.includes("支払い済み 2026/12/25") && !h.includes("data-rc-cancel")); // 支払い済みは請求を取り消せない
+});
+t("配線: Callable 5つ・ルール・代役・画面・エミュレータのテスト", () => {
   const rd = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
-  for (const n of ["getRewardClaims", "markRewardClaimed", "cancelRewardClaim"]) {
+  for (const n of ["getRewardClaims", "markRewardClaimed", "cancelRewardClaim", "markRewardPaid", "undoRewardPaid"]) {
     assert.ok(rd("functions/index.js").includes(`exports.${n} = RewardClaim.${n};`)); assert.match(rd("admin/js/practice-stubs.js"), new RegExp(`async ${n}\\(`)); assert.ok(rd("admin/js/rewards.js").includes(`httpsCallable(functions, "${n}")`));
   }
   const r = rd("firestore.rules");

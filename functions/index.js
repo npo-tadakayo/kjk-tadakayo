@@ -5745,6 +5745,8 @@ const RewardClaim = require("./reward-claim")({ db, admin, requireStaff, SA_BATC
 exports.getRewardClaims = RewardClaim.getRewardClaims;
 exports.markRewardClaimed = RewardClaim.markRewardClaimed;
 exports.cancelRewardClaim = RewardClaim.cancelRewardClaim;
+exports.markRewardPaid = RewardClaim.markRewardPaid;
+exports.undoRewardPaid = RewardClaim.undoRewardPaid;
 
 // ===== 振り分けた人を変える（2026-12-21 提案「担当の並びと振り分けの表示・変更・締め後のロック」決定3・4）=====
 // setCaseTriage（管理者と、その案件の県の振り分け担当だけ。完了月を締めたあとは管理者だけ・理由つき）。本体は functions/triage-edit.js。

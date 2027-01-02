@@ -2,12 +2,18 @@
 //   getRewardClaims()                        … 案件 × 人の一覧（未請求・請求済み・まだ請求できない）。管理者は全員分、それ以外は自分の分だけ
 //   markRewardClaimed({ items, month })      … 請求済みにする。スタッフは自分の分だけ・管理者は全員分。金額はサーバーが数え直した額（画面の額は使わない）
 //   cancelRewardClaim({ claimId, reason })   … 管理者だけ。請求の記録を取り消す（理由つきで rewardClaimHistory に残す）
-// 請求済みの記録は動かせない（ロック）: 更新する関数は無く、消せるのは管理者だけ。請求した月を締めたら、その月の記録は足せない・取り消せない。
+//   markRewardPaid({ month, userId, paidDate, count, total }) … 管理者だけ（2027-01-02）。その月に請求した分のうち、まだの件を支払い済みにする。userId が空なら全員
+//   undoRewardPaid({ month, userId, count, total, reason })   … 管理者だけ。支払い済みを取り消す（理由つきで rewardClaimHistory に残す）
+// 支払いの記録は、月を締めたあとでも付けられる（振込は締めのあとになるため）。支払い済みの件は、支払いの記録を取り消すまで請求を取り消せない。
+// 請求済みの記録は動かせない（ロック）: 金額・月を変える関数は無く、消せるのは管理者だけ。請求した月を締めたら、その月の記録は足せない・取り消せない。
 // 置き場 rewardClaims・rewardClaimHistory はクライアントから読み書きできない（firestore.rules）。文書IDは 案件__人__枠＝同じものは二重に作れない。
 let _rc;
 const loadReward = () => (_rc ||= import("./reward-core.mjs"));
 const MAX_ITEMS = 100;
 const REASON_MAX = 500;
+const PAID_MAX = 400; // 1つのトランザクションで書ける数（500）の内側
+const jstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+const validDate = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 const idOf = (s) => String(s || "").trim().toLowerCase();
 
 module.exports = function makeRewardClaim(deps) {
@@ -26,7 +32,7 @@ module.exports = function makeRewardClaim(deps) {
     return RC.buildClaimRows({ ...data, rates, claims: snap.docs.map((d) => ({ _id: d.id, ...d.data() })), viewerId });
   }
   const outClaim = (c) => ({
-    id: c._id, month: c.month, amount: c.amount, source: c.source || "crm", note: c.note || "", claimedByName: c.claimedByName || "",
+    id: c._id, month: c.month, amount: c.amount, source: c.source || "crm", note: c.note || "", claimedByName: c.claimedByName || "", paidDate: c.paidDate || "",
     claimedAt: c.claimedAt && typeof c.claimedAt.toDate === "function" ? c.claimedAt.toDate().toISOString() : null,
   });
 
@@ -93,6 +99,7 @@ module.exports = function makeRewardClaim(deps) {
       if (!snap.exists) throw new HttpsError("failed-precondition", "この請求の記録はもうありません。画面を読み込み直してください");
       const c = snap.data();
       const cl = await tx.get(closingRef(c.month));
+      if (c.paidDate) throw new HttpsError("failed-precondition", "この件は支払い済みなので、取り消せません。先に、支払いの記録を取り消してください");
       if (cl.exists) throw new HttpsError("failed-precondition", "請求した月が締めてあるので、取り消せません。先に、その月の締めを外してください");
       tx.create(db.collection("rewardClaimHistory").doc(), {
         claimId, previous: c, reason, canceledAt: FV.serverTimestamp(), canceledBy: me.email, canceledByName: me.name,
@@ -102,5 +109,52 @@ module.exports = function makeRewardClaim(deps) {
     return { ok: true };
   });
 
-  return { getRewardClaims, markRewardClaimed, cancelRewardClaim };
+  // 支払いの記録の対象（請求した月 × 人。人が空なら全員）。画面に出ていた件数・金額と違えば、1件も書かずに止める（見ていない件まで支払い済みにしない）
+  async function paidTargets(tx, d, paid) {
+    const userId = idOf(d.userId);
+    const snap = await tx.get(claims.where("month", "==", d.month));
+    const docs = snap.docs.filter((x) => (!userId || idOf(x.data().userId) === userId) && !!x.data().paidDate === paid);
+    if (!docs.length) throw new HttpsError("failed-precondition", paid ? "支払い済みの件がありません。画面を読み込み直してください" : "支払い待ちの件がありません。画面を読み込み直してください");
+    if (docs.length > PAID_MAX) throw new HttpsError("failed-precondition", `一度に記録できるのは ${PAID_MAX} 件までです。人ごとに分けてください`);
+    const total = docs.reduce((s, x) => s + (Number(x.data().amount) || 0), 0);
+    if (docs.length !== d.count || total !== d.total) throw new HttpsError("aborted", "画面を開いたあとで、件数か金額が変わっています。画面を読み込み直して、もう一度確かめてください");
+    return { docs, total, userId };
+  }
+
+  const markRewardPaid = onCall(opts, async (request) => {
+    const me = await requireStaff(request, { allow: "admin" });
+    const d = request.data || {};
+    if (!validMonth(d.month)) throw new HttpsError("invalid-argument", "請求した月は YYYY-MM の形で指定してください");
+    if (!validDate(d.paidDate)) throw new HttpsError("invalid-argument", "支払った日を正しく入れてください");
+    if (d.paidDate > jstToday()) throw new HttpsError("failed-precondition", "先の日付では支払い済みにできません");
+    if (d.paidDate < `${d.month}-01`) throw new HttpsError("failed-precondition", "支払った日が、請求した月より前です");
+    const r = await db.runTransaction(async (tx) => {
+      const t = await paidTargets(tx, d, false);
+      for (const x of t.docs) tx.update(x.ref, { paidDate: d.paidDate, paidAt: FV.serverTimestamp(), paidBy: me.email, paidByName: me.name });
+      return t;
+    });
+    return { ok: true, count: r.docs.length, total: r.total };
+  });
+
+  const undoRewardPaid = onCall(opts, async (request) => {
+    const me = await requireStaff(request, { allow: "admin" });
+    const d = request.data || {};
+    const reason = String(d.reason || "").trim();
+    if (!validMonth(d.month)) throw new HttpsError("invalid-argument", "請求した月は YYYY-MM の形で指定してください");
+    if (!reason) throw new HttpsError("invalid-argument", "取り消す理由を入れてください");
+    if (reason.length > REASON_MAX) throw new HttpsError("invalid-argument", `理由は ${REASON_MAX} 字までです`);
+    const r = await db.runTransaction(async (tx) => {
+      const t = await paidTargets(tx, d, true);
+      tx.create(db.collection("rewardClaimHistory").doc(), {
+        kind: "paid-undo", month: d.month, userId: t.userId, count: t.docs.length, total: t.total, reason,
+        previous: t.docs.map((x) => { const c = x.data(); return { claimId: x.id, paidDate: c.paidDate, paidAt: c.paidAt || null, paidBy: c.paidBy || "", amount: c.amount }; }),
+        canceledAt: FV.serverTimestamp(), canceledBy: me.email, canceledByName: me.name,
+      });
+      for (const x of t.docs) tx.update(x.ref, { paidDate: FV.delete(), paidAt: FV.delete(), paidBy: FV.delete(), paidByName: FV.delete() });
+      return t;
+    });
+    return { ok: true, count: r.docs.length, total: r.total };
+  });
+
+  return { getRewardClaims, markRewardClaimed, cancelRewardClaim, markRewardPaid, undoRewardPaid };
 };
