@@ -233,7 +233,7 @@ function openPaidForm(kind, month) {
   el.style.display = "";
   el.innerHTML = `<p style="font-weight:700;margin:0 0 8px" id="rcPaidTitle">${esc(monthLabel(month))}に請求した分${undo ? "の、支払いの記録を取り消す" : "を、支払い済みにする"}</p>
     <div class="filter-bar" style="margin:0 0 8px"><label for="rcPaidUser" style="font-size:13px">対象</label>
-      <select id="rcPaidUser">${people.map((p) => option(p.userId, `${p.userName}（${p.count}件・${yen(p.total)}）`, "")).join("")}</select>
+      <select id="rcPaidUser">${people.map((p, i) => option(String(i), `${p.userName}（${p.ids.length}件・${yen(p.total)}${undo ? `・${p.dates.map(dLabel).join("と")}` : ""}）`, "0")).join("")}</select>
       ${undo ? "" : `<label for="rcPaidDate" style="font-size:13px">支払った日</label><input class="form-control" id="rcPaidDate" type="date" min="${esc(month)}-01" style="width:auto">`}</div>
     ${undo ? `<label class="form-label" for="rcPaidReason">取り消す理由（記録に残ります）</label><textarea class="form-control" id="rcPaidReason" rows="2" maxlength="500"></textarea>` : ""}
     <div style="margin-top:8px"><button class="btn ${undo ? "btn-danger" : "btn-primary"}" id="rcPaidBtn" type="button">${undo ? "支払いの記録を取り消す" : "支払い済みにする"}</button>
@@ -242,13 +242,13 @@ function openPaidForm(kind, month) {
 }
 function submitPaid(btn) {
   const { kind, month, people } = paidForm;
-  const p = people.find((x) => x.userId === $("rcPaidUser").value);
-  const base = { month, userId: p.userId, count: p.count, total: p.total };
-  const who = `${monthLabel(month)}に請求した ${p.userId ? `${p.userName}さんの分` : "全員の分"}（${p.count}件・合計 ${yen(p.total)}）`;
+  const p = people[Number($("rcPaidUser").value)];
+  const base = { month, claimIds: p.ids, total: p.total };
+  const who = `${monthLabel(month)}に請求した ${p.userId ? `${p.userName}さんの分` : "全員の分"}（${p.ids.length}件・合計 ${yen(p.total)}）`;
   if (kind === "undo") {
     const reason = $("rcPaidReason").value.trim();
     if (!reason) { toast("取り消す理由を入れてください"); return; }
-    if (!confirm(`${who}を、支払い待ちに戻します。よろしいですか？`)) return;
+    if (!confirm(`${who}の、${p.dates.map(dLabel).join("と")} に支払い済みにした記録を取り消し、支払い待ちに戻します。よろしいですか？`)) return;
     runClaim(btn, () => unpaidFn({ ...base, reason }), "支払いの記録を取り消しました");
     return;
   }
@@ -256,7 +256,7 @@ function submitPaid(btn) {
   if (!paidDate) { toast("支払った日を入れてください"); return; }
   const warn = p.problems ? `【注意】「確かめる件」が ${p.problems}件 入っています。\n\n` : "";
   if (!confirm(`${warn}${who}を、${dLabel(paidDate)} に支払い済みにします。\n\n振込が終わっていることを確かめましたか？ご本人の画面にも「支払い済み」と出ます。`)) return;
-  runClaim(btn, () => paidFn({ ...base, paidDate }), `${p.count}件を支払い済みにしました`);
+  runClaim(btn, () => paidFn({ ...base, paidDate }), `${p.ids.length}件を支払い済みにしました`);
 }
 const pickedKeys = () => [...document.querySelectorAll("[data-rc-pick]:checked")].map((x) => x.dataset.rcPick);
 function updatePicked() {

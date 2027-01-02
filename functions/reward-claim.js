@@ -2,8 +2,8 @@
 //   getRewardClaims()                        … 案件 × 人の一覧（未請求・請求済み・まだ請求できない）。管理者は全員分、それ以外は自分の分だけ
 //   markRewardClaimed({ items, month })      … 請求済みにする。スタッフは自分の分だけ・管理者は全員分。金額はサーバーが数え直した額（画面の額は使わない）
 //   cancelRewardClaim({ claimId, reason })   … 管理者だけ。請求の記録を取り消す（理由つきで rewardClaimHistory に残す）
-//   markRewardPaid({ month, userId, paidDate, count, total }) … 管理者だけ（2027-01-02）。その月に請求した分のうち、まだの件を支払い済みにする。userId が空なら全員
-//   undoRewardPaid({ month, userId, count, total, reason })   … 管理者だけ。支払い済みを取り消す（理由つきで rewardClaimHistory に残す）
+//   markRewardPaid({ month, paidDate, claimIds, total }) … 管理者だけ（2027-01-02）。その月に請求した分のうち、画面で選んだ件（claimIds）を支払い済みにする
+//   undoRewardPaid({ month, claimIds, total, reason })   … 管理者だけ。支払い済みを取り消す（理由つきで rewardClaimHistory に残す）
 // 支払いの記録は、月を締めたあとでも付けられる（振込は締めのあとになるため）。支払い済みの件は、支払いの記録を取り消すまで請求を取り消せない。
 // 請求済みの記録は動かせない（ロック）: 金額・月を変える関数は無く、消せるのは管理者だけ。請求した月を締めたら、その月の記録は足せない・取り消せない。
 // 置き場 rewardClaims・rewardClaimHistory はクライアントから読み書きできない（firestore.rules）。文書IDは 案件__人__枠＝同じものは二重に作れない。
@@ -109,16 +109,17 @@ module.exports = function makeRewardClaim(deps) {
     return { ok: true };
   });
 
-  // 支払いの記録の対象（請求した月 × 人。人が空なら全員）。画面に出ていた件数・金額と違えば、1件も書かずに止める（見ていない件まで支払い済みにしない）
+  // 支払いの記録の対象は、画面に出ていた請求の記録そのもの（ID）。1件でも無くなっている・状態が違う・金額が違えば、1件も書かずに止める。
+  // 件数と金額だけで比べると、同じ額の別の件に入れ替わったときに、見ていない件まで支払い済みになる
   async function paidTargets(tx, d, paid) {
-    const userId = idOf(d.userId);
+    const ids = Array.isArray(d.claimIds) ? [...new Set(d.claimIds.filter((x) => typeof x === "string" && x))] : [];
+    if (!ids.length) throw new HttpsError("invalid-argument", "対象の件がありません。画面を読み込み直してください");
+    if (ids.length > PAID_MAX) throw new HttpsError("invalid-argument", `一度に記録できるのは ${PAID_MAX} 件までです。人ごとに分けてください`);
     const snap = await tx.get(claims.where("month", "==", d.month));
-    const docs = snap.docs.filter((x) => (!userId || idOf(x.data().userId) === userId) && !!x.data().paidDate === paid);
-    if (!docs.length) throw new HttpsError("failed-precondition", paid ? "支払い済みの件がありません。画面を読み込み直してください" : "支払い待ちの件がありません。画面を読み込み直してください");
-    if (docs.length > PAID_MAX) throw new HttpsError("failed-precondition", `一度に記録できるのは ${PAID_MAX} 件までです。人ごとに分けてください`);
+    const docs = snap.docs.filter((x) => ids.includes(x.id) && !!x.data().paidDate === paid);
     const total = docs.reduce((s, x) => s + (Number(x.data().amount) || 0), 0);
-    if (docs.length !== d.count || total !== d.total) throw new HttpsError("aborted", "画面を開いたあとで、件数か金額が変わっています。画面を読み込み直して、もう一度確かめてください");
-    return { docs, total, userId };
+    if (docs.length !== ids.length || total !== d.total) throw new HttpsError("aborted", "画面を開いたあとで、対象の件か金額が変わっています。画面を読み込み直して、もう一度確かめてください");
+    return { docs, total };
   }
 
   const markRewardPaid = onCall(opts, async (request) => {
@@ -146,8 +147,8 @@ module.exports = function makeRewardClaim(deps) {
     const r = await db.runTransaction(async (tx) => {
       const t = await paidTargets(tx, d, true);
       tx.create(db.collection("rewardClaimHistory").doc(), {
-        kind: "paid-undo", month: d.month, userId: t.userId, count: t.docs.length, total: t.total, reason,
-        previous: t.docs.map((x) => { const c = x.data(); return { claimId: x.id, paidDate: c.paidDate, paidAt: c.paidAt || null, paidBy: c.paidBy || "", amount: c.amount }; }),
+        kind: "paid-undo", month: d.month, count: t.docs.length, total: t.total, reason,
+        previous: t.docs.map((x) => { const c = x.data(); return { claimId: x.id, userId: c.userId || "", paidDate: c.paidDate, paidAt: c.paidAt || null, paidBy: c.paidBy || "", amount: c.amount }; }),
         canceledAt: FV.serverTimestamp(), canceledBy: me.email, canceledByName: me.name,
       });
       for (const x of t.docs) tx.update(x.ref, { paidDate: FV.delete(), paidAt: FV.delete(), paidBy: FV.delete(), paidByName: FV.delete() });

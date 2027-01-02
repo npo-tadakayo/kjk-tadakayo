@@ -2325,7 +2325,7 @@ async function runRewardsRole(browser, role) {
     await page.click("#rcPaidBtn");
     await waitText(page, "#rcMonths", ["支払い済み", "2026/12/25"]);
     const d = calls("markRewardPaid")[0].data;
-    assert(d.month === "2026-11" && d.userId === "" && d.count === 1 && d.total > 0 && d.paidDate === "2026-12-25", JSON.stringify(d));
+    assert(d.month === "2026-11" && d.claimIds.join() === "rw203c" && d.total > 0 && d.paidDate === "2026-12-25", JSON.stringify(d));
     await page.selectOption("#rcState", "paid");
     assert((await page.locator("[data-rc-paid-date]").count()) === 1 && (await page.locator("[data-rc-cancel]").count()) === 0, "案件ごとの表示");
     await page.click('[data-rc-paid="undo"]');

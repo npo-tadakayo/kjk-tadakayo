@@ -81,8 +81,10 @@ t("支払い済み: 月の件数・金額・日付、対象の人、絞り込み
   const p = buildClaimRows({ ...base, claims: [C(5, "a@x", 15000, "2026-11", { paidDate: "2026-12-25" }), C(1, "a@x", 15000, "2026-11"), C(7, "b@x", 15000, "2026-11"), C(3, "a@x", 15000)] });
   const m = claimMonths(p).find((x) => x.month === "2026-11");
   assert.deepEqual([m.count, m.paidCount, m.paidTotal, m.paidDates], [3, 1, 15000, ["2026-12-25"]]); assert.equal(claimMonths(p)[0].paidCount, 0);
-  assert.deepEqual(paidPeople(p, "2026-11", false).map((x) => [x.userId, x.count, x.total, x.problems]), [["", 2, 30000, 0], ["a@x", 1, 15000, 0], ["b@x", 1, 15000, 0]]);
+  assert.deepEqual(paidPeople(p, "2026-11", false).map((x) => [x.userId, x.ids.length, x.total, x.problems]), [["", 2, 30000, 0], ["a@x", 1, 15000, 0], ["b@x", 1, 15000, 0]]);
   assert.deepEqual(paidPeople(p, "2026-11", true).map((x) => x.userId), ["", "a@x"]); assert.deepEqual(paidPeople(p, "2026-12", true), []);
+  const q = buildClaimRows({ ...base, claims: [C(5, "a@x", 15000, "2026-11", { _id: "i5", paidDate: "2026-12-25" }), C(1, "a@x", 15000, "2026-11", { _id: "i1", paidDate: "2027-01-10" }), C(7, "b@x", 15000, "2026-11", { _id: "i7", paidDate: "2027-01-10" })] }).map((r) => ({ ...r, claims: r.claims.map((c) => ({ ...c, id: c._id })) }));
+  assert.deepEqual(paidPeople(q, "2026-11", true).map((x) => [x.userId, x.date, x.ids.slice().sort().join()]), [["", "", "i1,i5,i7"], ["", "2026-12-25", "i5"], ["", "2027-01-10", "i1,i7"], ["a@x", "", "i1,i5"], ["a@x", "2026-12-25", "i5"], ["a@x", "2027-01-10", "i1"], ["b@x", "", "i7"]]); // 支払った日ごとに取り消せる
   assert.equal(paidPeople(p, "2026-12", false)[0].problems, 1); // 記録か請求書なし
   assert.deepEqual(V.filterClaims(p, { state: "paid" }).map((r) => r.caseNumber), [5]); assert.equal(V.filterClaims(p, { state: "unpaid" }).length, 3);
   const adm = V.monthsHtml(p, ["2026-11"], { admin: true }), own = V.monthsHtml(p, [], {});

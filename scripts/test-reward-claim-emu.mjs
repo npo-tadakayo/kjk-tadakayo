@@ -110,25 +110,26 @@ section("支払い済み");
 r = await mark(OTHER, [key("c2", OTHER)]); check("準備: ほか職員の12月分", r.ok, JSON.stringify(r));
 const claimDoc = (c, u) => get(db.collection("rewardClaims").doc(key(c, u)));
 const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-const paid = (who, x = {}) => call("markRewardPaid", who, { month: "2026-12", userId: "", paidDate: today, count: 3, total: 45000, ...x });
+const paid = (who, x = {}) => call("markRewardPaid", who, { month: "2026-12", paidDate: today, claimIds: [key("c2", OTHER), key("c4", STAFF), key("c5", STAFF)], total: 45000, ...x });
 const paidN = async () => (await db.collection("rewardClaims").get()).docs.filter((d) => d.data().paidDate).length;
 for (const w of [STAFF, VIEWER, TRAINEE, NOUSER]) { r = await paid(w); check(`${w} は支払い済みにできない`, !r.ok && r.code === "permission-denied" && (await paidN()) === 0, JSON.stringify(r)); }
 for (const bad of [{ month: "2026-13" }, { paidDate: "" }, { paidDate: "2026-02-31" }, { paidDate: "2999-01-01" }, { paidDate: "2026-11-30" }, { paidDate: 20261225 }]) { r = await paid(ADMIN, bad); check(`形の検査 ${JSON.stringify(bad)}`, !r.ok && ["invalid-argument", "failed-precondition"].includes(r.code) && (await paidN()) === 0, JSON.stringify(r)); }
-for (const bad of [{ count: 2 }, { total: 30000 }, { count: undefined }]) { r = await paid(ADMIN, bad); check(`画面の件数・金額と違えば1件も書かない ${JSON.stringify(bad)}`, !r.ok && r.code === "aborted" && (await paidN()) === 0, JSON.stringify(r)); }
-r = await paid(ADMIN, { userId: OTHER, count: 1, total: 15000 }); check("1人だけ支払い済みにできる", r.ok && (await paidN()) === 1 && (await claimDoc("c2", OTHER)).paidDate === today, JSON.stringify(r));
+for (const bad of [{ total: 30000 }, { claimIds: [key("c2", OTHER), key("c4", STAFF), key("zz", STAFF)] }, { claimIds: [key("c2", OTHER), key("c4", STAFF), key("c1", STAFF)] }]) { r = await paid(ADMIN, bad); check(`画面の件・金額と違えば（無い件・別の月の件）1件も書かない ${JSON.stringify(bad)}`, !r.ok && r.code === "aborted" && (await paidN()) === 0, JSON.stringify(r)); }
+r = await paid(ADMIN, { claimIds: [key("c2", OTHER)], total: 15000 }); check("1人だけ支払い済みにできる", r.ok && (await paidN()) === 1 && (await claimDoc("c2", OTHER)).paidDate === today, JSON.stringify(r));
 l = await list(STAFF); check("本人の画面に、ほかの人の支払いは届かない", l.rows.every((x) => x.claims.every((c) => !c.paidDate)) && !JSON.stringify(l).includes(OTHER));
-r = await paid(ADMIN, { count: 2, total: 30000 }); check("残りの全員を支払い済みにできる（金額・請求した月は変わらない）", r.ok && r.r.count === 2 && (await paidN()) === 3 && (await claimDoc("c4", STAFF)).amount === 15000 && (await claimDoc("c4", STAFF)).month === "2026-12", JSON.stringify(r));
+r = await paid(ADMIN); check("もう支払い済みの件が混ざっていれば、1件も書かない", !r.ok && r.code === "aborted" && (await paidN()) === 1);
+r = await paid(ADMIN, { claimIds: [key("c4", STAFF), key("c5", STAFF)], total: 30000 }); check("残りの全員を支払い済みにできる（金額・請求した月は変わらない）", r.ok && r.r.count === 2 && (await paidN()) === 3 && (await claimDoc("c4", STAFF)).amount === 15000 && (await claimDoc("c4", STAFF)).month === "2026-12", JSON.stringify(r));
 check("ほかの月（11月）には付かない", !(await claimDoc("c1", STAFF)).paidDate);
 l = await list(STAFF); check("本人の画面に、自分の支払った日が届く", l.by[key("c4", STAFF)].claims[0].paidDate === today);
-r = await paid(ADMIN, { count: 0, total: 0 }); check("支払い待ちが無ければ止める", !r.ok && r.code === "failed-precondition");
+for (const claimIds of [[], undefined, [1]]) { r = await paid(ADMIN, { claimIds, total: 0 }); check("対象の件が無ければ止める", !r.ok && r.code === "invalid-argument"); }
 r = await call("cancelRewardClaim", ADMIN, { claimId: key("c4", STAFF), reason: "x" }); check("支払い済みの請求は取り消せない", !r.ok && /支払い済み/.test(r.msg) && !!(await claimDoc("c4", STAFF)), JSON.stringify(r));
-const undo = (who, x = {}) => call("undoRewardPaid", who, { month: "2026-12", userId: STAFF, count: 2, total: 30000, reason: "日付の間違い", ...x });
+const undo = (who, x = {}) => call("undoRewardPaid", who, { month: "2026-12", claimIds: [key("c4", STAFF), key("c5", STAFF)], total: 30000, reason: "日付の間違い", ...x });
 r = await undo(STAFF); check("スタッフは支払いを取り消せない", !r.ok && r.code === "permission-denied");
 r = await undo(ADMIN, { reason: " " }); check("支払いの取り消しは理由が要る", !r.ok && r.code === "invalid-argument");
 r = await undo(ADMIN); h = (await db.collection("rewardClaimHistory").where("kind", "==", "paid-undo").get()).docs.map((d) => d.data());
 check("取り消すと支払い待ちに戻り、前の日付と理由が残る", r.ok && (await paidN()) === 1 && !("paidDate" in (await claimDoc("c4", STAFF))) && h.length === 1 && h[0].previous.length === 2 && h[0].previous[0].paidDate === today && h[0].reason === "日付の間違い", JSON.stringify(r));
 await call("closeRewardMonth", ADMIN, { month: "2026-11" });
-r = await paid(ADMIN, { month: "2026-11", count: 1, total: 15000 }); check("締めた月にも、支払い済みは付けられる", r.ok && (await claimDoc("c1", STAFF)).paidDate === today, JSON.stringify(r));
+r = await paid(ADMIN, { month: "2026-11", claimIds: [key("c1", STAFF)], total: 15000 }); check("締めた月にも、支払い済みは付けられる", r.ok && (await claimDoc("c1", STAFF)).paidDate === today, JSON.stringify(r));
 check("メール・Chat は外へ出ていない", outbound === 0);
 
 console.log(results.join("\n"));

@@ -319,15 +319,24 @@ export function claimMonths(rows) {
   return [...m.values()].map(({ _p, _d, ...x }) => ({ ...x, people: _p.size, paidDates: [..._d].sort() })).sort((a, b) => (a.month < b.month ? 1 : -1));
 }
 
-/** 支払いの記録の対象。請求した月の、人ごとの件数・金額（paid=false: 支払い待ち／true: 支払い済み）。最初の行は全員（userId は空） */
+/** 支払いの記録の対象の選択肢。請求した月の、人ごとの請求の記録の ID・金額（paid=false: 支払い待ち／true: 支払い済み）。最初の行は全員（userId は空）。
+ *  支払った日が2つ以上あるときは、日ごとの行も足す（片方の日だけ取り消せるように） */
 export function paidPeople(rows, month, paid) {
-  const m = new Map(), all = { userId: "", userName: "全員", count: 0, total: 0, problems: 0 };
+  const m = new Map();
   for (const r of rows || []) for (const c of r.claims) {
     if (c.month !== month || !!c.paidDate !== !!paid) continue;
-    if (!m.has(r.userId)) m.set(r.userId, { userId: r.userId, userName: r.userName, count: 0, total: 0, problems: 0 });
-    for (const x of [all, m.get(r.userId)]) { x.count++; x.total += Number(c.amount) || 0; if (CLAIM_PROBLEM.includes(r.state)) x.problems++; }
+    for (const [userId, userName, date] of [["", "全員", ""], ["", "全員", c.paidDate], [r.userId, r.userName, ""], [r.userId, r.userName, c.paidDate]].filter((x, i) => i % 2 === 0 || x[2])) {
+      const k = `${userId}|${date}`;
+      if (!m.has(k)) m.set(k, { userId, userName, date, ids: [], dates: [], total: 0, problems: 0 });
+      const x = m.get(k);
+      x.ids.push(c.id); x.total += Number(c.amount) || 0; if (CLAIM_PROBLEM.includes(r.state)) x.problems++;
+      if (c.paidDate && !x.dates.includes(c.paidDate)) x.dates.push(c.paidDate);
+    }
   }
-  return all.count ? [all, ...[...m.values()].sort((a, b) => (a.userName < b.userName ? -1 : a.userName > b.userName ? 1 : 0))] : [];
+  const out = [...m.values()].filter((x) => !x.date || m.get(`${x.userId}|`).dates.length > 1);
+  for (const x of out) x.dates.sort();
+  const key = (x) => [x.userId ? 1 : 0, x.userName, x.userId, x.date].join("\u0000");
+  return out.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 }
 
 /** 請求の一覧の CSV 用の行 */
