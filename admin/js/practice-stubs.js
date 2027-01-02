@@ -2058,6 +2058,16 @@ export const PRACTICE_STUBS = {
     showPracticeNotice("練習モードのため、請求の記録は取り消していません");
     return { ok: true, practice: true };
   },
+  async markRewardPaid() {
+    await practiceAdmin();
+    showPracticeNotice("練習モードのため、支払い済みにはしていません");
+    return { ok: true, practice: true };
+  },
+  async undoRewardPaid() {
+    await practiceAdmin();
+    showPracticeNotice("練習モードのため、支払いの記録は取り消していません");
+    return { ok: true, practice: true };
+  },
   // 振り分けた人を変える（2026-12-21）。練習モードの画面は名前だけ出してボタンを出さないので、ふだんは呼ばれない。
   // 呼ばれても練習DB の案件は変えず、止める（振り分けた人は Functions だけが書く項目＝練習で再現しない）
   async setCaseTriage() {

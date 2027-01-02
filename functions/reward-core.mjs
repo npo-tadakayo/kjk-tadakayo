@@ -311,19 +311,40 @@ export function claimPeople(rows) {
 export function claimMonths(rows) {
   const m = new Map();
   for (const r of rows || []) for (const c of r.claims) {
-    if (!m.has(c.month)) m.set(c.month, { month: c.month, count: 0, total: 0, support: 0, triage: 0, _p: new Set() });
+    if (!m.has(c.month)) m.set(c.month, { month: c.month, count: 0, total: 0, support: 0, triage: 0, paidCount: 0, paidTotal: 0, _d: new Set(), _p: new Set() });
     const x = m.get(c.month);
     x.count++; x[r.slot]++; x.total += Number(c.amount) || 0; x._p.add(r.userId);
+    if (c.paidDate) { x.paidCount++; x.paidTotal += Number(c.amount) || 0; x._d.add(c.paidDate); } // 支払い済み（2027-01-02）
   }
-  return [...m.values()].map(({ _p, ...x }) => ({ ...x, people: _p.size })).sort((a, b) => (a.month < b.month ? 1 : -1));
+  return [...m.values()].map(({ _p, _d, ...x }) => ({ ...x, people: _p.size, paidDates: [..._d].sort() })).sort((a, b) => (a.month < b.month ? 1 : -1));
+}
+
+/** 支払いの記録の対象の選択肢。請求した月の、人ごとの請求の記録の ID・金額（paid=false: 支払い待ち／true: 支払い済み）。最初の行は全員（userId は空）。
+ *  支払った日が2つ以上あるときは、日ごとの行も足す（片方の日だけ取り消せるように） */
+export function paidPeople(rows, month, paid) {
+  const m = new Map();
+  for (const r of rows || []) for (const c of r.claims) {
+    if (c.month !== month || !!c.paidDate !== !!paid) continue;
+    for (const [userId, userName, date] of [["", "全員", ""], ["", "全員", c.paidDate], [r.userId, r.userName, ""], [r.userId, r.userName, c.paidDate]].filter((x, i) => i % 2 === 0 || x[2])) {
+      const k = `${userId}|${date}`;
+      if (!m.has(k)) m.set(k, { userId, userName, date, ids: [], dates: [], total: 0, problems: 0 });
+      const x = m.get(k);
+      x.ids.push(c.id); x.total += Number(c.amount) || 0; if (CLAIM_PROBLEM.includes(r.state)) x.problems++;
+      if (c.paidDate && !x.dates.includes(c.paidDate)) x.dates.push(c.paidDate);
+    }
+  }
+  const out = [...m.values()].filter((x) => !x.date || m.get(`${x.userId}|`).dates.length > 1);
+  for (const x of out) x.dates.sort();
+  const key = (x) => [x.userId ? 1 : 0, x.userName, x.userId, x.date].join("\u0000");
+  return out.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 }
 
 /** 請求の一覧の CSV 用の行 */
 export function claimCsvRows(rows) {
-  const out = [["氏名", "区分", "案件番号", "事業所", "サービス種別", "役", "実施日", "請求書の日", "完了した月", "報酬の額", "請求した額", "請求した月", "状態"]];
+  const out = [["氏名", "区分", "案件番号", "事業所", "サービス種別", "役", "実施日", "請求書の日", "完了した月", "報酬の額", "請求した額", "請求した月", "支払った日", "状態"]];
   for (const r of rows || []) {
     out.push([r.userName, CLAIM_SLOT_LABEL[r.slot], r.caseNumber, r.officeName, r.serviceType, r.roles.map((x) => ROLE_LABEL[x]).join("・"), r.recordDate, r.invoiceDate,
-      r.month || "", r.due, r.claimed, r.claims.map((c) => c.month).join("・"), CLAIM_STATE_LABEL[r.state] + (r.conflict ? "（別の人が請求済み）" : "")]);
+      r.month || "", r.due, r.claimed, r.claims.map((c) => c.month).join("・"), r.claims.map((c) => c.paidDate || "").filter(Boolean).join("・"), CLAIM_STATE_LABEL[r.state] + (r.conflict ? "（別の人が請求済み）" : "")]);
   }
   return out;
 }

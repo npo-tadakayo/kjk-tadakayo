@@ -11,8 +11,8 @@ import { getFunctions, httpsCallable } from "/js/fn.js";
 import { gateRole, applyViewerMode } from "/js/role.js";
 import { jstDateTimeStr } from "/js/jst-date.js";
 import { yen } from "/js/money-format.js";
-import { ROLE_LABEL, reportCsvRows, claimPeople, claimCsvRows, claimMonths, CLAIM_SLOT_LABEL } from "/js/reward-core.js";
-import { filterClaims, monthsHtml, peopleHtml as claimPeopleHtml, rowsHtml as claimRowsHtml } from "/js/reward-claims-view.js";
+import { ROLE_LABEL, reportCsvRows, claimPeople, claimCsvRows, claimMonths, paidPeople, CLAIM_SLOT_LABEL } from "/js/reward-core.js";
+import { filterClaims, dLabel, monthsHtml, peopleHtml as claimPeopleHtml, rowsHtml as claimRowsHtml } from "/js/reward-claims-view.js";
 import { monthChoices, jstMonthOf, isMonth, monthLabel, csvText, csvFileName, parseRates, sortOjt, DIFF_LABEL, ALMOST_LABEL } from "/js/reward-view.js";
 
 const app = initializeApp(firebaseConfig);
@@ -25,6 +25,8 @@ const reopenFn = httpsCallable(functions, "reopenRewardMonth");
 const getClaimsFn = httpsCallable(functions, "getRewardClaims");
 const markFn = httpsCallable(functions, "markRewardClaimed");
 const cancelFn = httpsCallable(functions, "cancelRewardClaim");
+const paidFn = httpsCallable(functions, "markRewardPaid");
+const unpaidFn = httpsCallable(functions, "undoRewardPaid");
 
 export const ALMOST_SHOW = 100; // 「あと一歩」の一覧に出す最大の件数（残りは件数だけ）
 
@@ -199,11 +201,12 @@ function renderClaims() {
   const rows = filterClaims(claims.rows, cf);
   const openMonths = monthChoices(Date.now(), 12).filter((m) => !claims.closedMonths.includes(m.value));
   $("claimCsvBtn").style.display = admin ? "" : "none";
-  el.innerHTML = `<h3 style="font-size:14px;margin:8px 16px 0">月ごとの請求数</h3>${monthsHtml(claims.rows, claims.closedMonths)}
+  el.innerHTML = `<h3 style="font-size:14px;margin:8px 16px 0">月ごとの請求数</h3>${monthsHtml(claims.rows, claims.closedMonths, { admin })}
+    ${admin ? `<div id="rcPaidForm" style="display:none;margin:12px 16px"></div>` : ""}
     ${admin ? `<h3 style="font-size:14px;margin:16px 16px 0">担当者ごと</h3>` : ""}${claimPeopleHtml(inSlot)}
     <h3 style="font-size:14px;margin:16px 16px 0" id="rcListTitle">案件ごと</h3>
     <div class="filter-bar" data-viewer-ok style="margin:8px 16px">
-      <select id="rcState" aria-label="状態で絞る">${[["", "すべての状態"], ["unclaimed", "未請求"], ["claimed", "請求済み"], ["waiting", "まだ請求できない"], ["problem", "確かめる件"]].map(([v, l]) => option(v, l, cf.state)).join("")}</select>
+      <select id="rcState" aria-label="状態で絞る">${[["", "すべての状態"], ["unclaimed", "未請求"], ["claimed", "請求済み"], ["unpaid", "請求済み・支払い待ち"], ["paid", "支払い済み"], ["waiting", "まだ請求できない"], ["problem", "確かめる件"]].map(([v, l]) => option(v, l, cf.state)).join("")}</select>
       ${admin ? `<select id="rcUser" aria-label="担当者で絞る">${option("", "すべての担当者", cf.userId)}${claimPeople(inSlot).map((p) => option(p.userId, p.userName, cf.userId)).join("")}</select>` : ""}
       <select id="rcMonth" aria-label="請求した月で絞る">${option("", "請求した月：すべて", cf.month)}${claimMonths(inSlot).map((m) => option(m.month, `${monthLabel(m.month)}に請求`, cf.month)).join("")}</select>
       <select id="rcSlot" aria-label="区分">${Object.entries(CLAIM_SLOT_LABEL).map(([v, l]) => option(v, l, cf.slot)).join("")}</select>
@@ -218,6 +221,42 @@ function renderClaims() {
       <label class="form-label" for="rcReason" id="rcReasonLabel">請求の記録を取り消す理由（記録に残ります）</label>
       <textarea class="form-control" id="rcReason" rows="2" maxlength="500"></textarea>
       <button class="btn btn-danger" id="rcCancelBtn" type="button" style="margin-top:8px">請求の記録を取り消す</button></div>`;
+}
+// 支払いの記録（2027-01-02・管理者だけ）。月ごとの表のボタンで開く。人は「全員」か1人
+let paidForm = null; // { kind: "mark" | "undo", month, people }
+function openPaidForm(kind, month) {
+  const people = paidPeople(claims.rows, month, kind === "undo");
+  if (!people.length) return;
+  paidForm = { kind, month, people };
+  const undo = kind === "undo";
+  const el = $("rcPaidForm");
+  el.style.display = "";
+  el.innerHTML = `<p style="font-weight:700;margin:0 0 8px" id="rcPaidTitle">${esc(monthLabel(month))}に請求した分${undo ? "の、支払いの記録を取り消す" : "を、支払い済みにする"}</p>
+    <div class="filter-bar" style="margin:0 0 8px"><label for="rcPaidUser" style="font-size:13px">対象</label>
+      <select id="rcPaidUser">${people.map((p, i) => option(String(i), `${p.userName}（${p.ids.length}件・${yen(p.total)}${undo ? `・${p.dates.map(dLabel).join("と")}` : ""}）`, "0")).join("")}</select>
+      ${undo ? "" : `<label for="rcPaidDate" style="font-size:13px">支払った日</label><input class="form-control" id="rcPaidDate" type="date" min="${esc(month)}-01" style="width:auto">`}</div>
+    ${undo ? `<label class="form-label" for="rcPaidReason">取り消す理由（記録に残ります）</label><textarea class="form-control" id="rcPaidReason" rows="2" maxlength="500"></textarea>` : ""}
+    <div style="margin-top:8px"><button class="btn ${undo ? "btn-danger" : "btn-primary"}" id="rcPaidBtn" type="button">${undo ? "支払いの記録を取り消す" : "支払い済みにする"}</button>
+      <button class="btn btn-secondary" id="rcPaidClose" type="button">やめる</button></div>`;
+  $("rcPaidUser").focus();
+}
+function submitPaid(btn) {
+  const { kind, month, people } = paidForm;
+  const p = people[Number($("rcPaidUser").value)];
+  const base = { month, claimIds: p.ids, total: p.total };
+  const who = `${monthLabel(month)}に請求した ${p.userId ? `${p.userName}さんの分` : "全員の分"}（${p.ids.length}件・合計 ${yen(p.total)}）`;
+  if (kind === "undo") {
+    const reason = $("rcPaidReason").value.trim();
+    if (!reason) { toast("取り消す理由を入れてください"); return; }
+    if (!confirm(`${who}の、${p.dates.map(dLabel).join("と")} に支払い済みにした記録を取り消し、支払い待ちに戻します。よろしいですか？`)) return;
+    runClaim(btn, () => unpaidFn({ ...base, reason }), "支払いの記録を取り消しました");
+    return;
+  }
+  const paidDate = $("rcPaidDate").value;
+  if (!paidDate) { toast("支払った日を入れてください"); return; }
+  const warn = p.problems ? `【注意】「確かめる件」が ${p.problems}件 入っています。\n\n` : "";
+  if (!confirm(`${warn}${who}を、${dLabel(paidDate)} に支払い済みにします。\n\n振込が終わっていることを確かめましたか？ご本人の画面にも「支払い済み」と出ます。`)) return;
+  runClaim(btn, () => paidFn({ ...base, paidDate }), `${p.ids.length}件を支払い済みにしました`);
 }
 const pickedKeys = () => [...document.querySelectorAll("[data-rc-pick]:checked")].map((x) => x.dataset.rcPick);
 function updatePicked() {
@@ -338,6 +377,12 @@ function bindActions() {
       const warn = dup.length ? `【注意】次の件は、別の人がもう請求しています。二重払いにならないか確かめてください。\n${dup.join("\n")}\n\n` : "";
       if (!confirm(`${warn}${items.length}件・合計 ${yen(sum)} を、${monthLabel(m)}に請求済みにします。\n\n請求済みにすると、ロックされます（取り消せるのは管理者だけです）。業務報告シートには入れましたか？`)) return;
       runClaim(t, () => markFn({ items, month: m }), `${items.length}件を請求済みにしました`);
+    } else if (t.dataset.rcPaid) {
+      openPaidForm(t.dataset.rcPaid, t.dataset.month);
+    } else if (t.id === "rcPaidClose") {
+      $("rcPaidForm").style.display = "none"; $("rcPaidForm").innerHTML = ""; paidForm = null;
+    } else if (t.id === "rcPaidBtn") {
+      submitPaid(t);
     } else if (t.dataset.rcCancel) {
       const row = claims.rows.find((r) => r.claims.some((c) => c.id === t.dataset.rcCancel));
       $("rcCancelForm").style.display = ""; $("rcCancelBtn").dataset.claimId = t.dataset.rcCancel;

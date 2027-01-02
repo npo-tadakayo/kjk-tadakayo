@@ -234,6 +234,7 @@ ICT導入支援事業（割合型）と介護情報基盤助成金（定額型�
 
 | 日付 | 内容 |
 |---|---|
+| 2027-01-02 | 報酬の支払い済みの記録（`markRewardPaid`・`undoRewardPaid`）。§C31 |
 | 2027-01-01 | 報酬の請求の記録とロック（`rewardClaims`・`functions/reward-claim.js`）、月の締めに請求数を固定。§C31 |
 | 2026-12-21 | 案件一覧の列の並び（案件番号・事業所名・ステータス・担当営業・振り分け・担当者・…）と「振り分け」列（並べ替え `triagedByName`・CSV）、案件の画面の「振り分けた人」、Callable `setCaseTriage`（`functions/triage-edit.js`）と `cases.triageChanged*`。詳細は §C30 の 12/21 追記 |
 | 2026-12-14 | 伴走実績・報酬 第3段・第4段: 画面「伴走実績・報酬」（`admin/rewards.html`）と Callable `getRewardReport`・`closeRewardMonth`・`reopenRewardMonth`、月の締め `rewardClosings`、単価 `appConfig/settings.rewardRates`。詳細は §C30 |
@@ -1551,6 +1552,7 @@ sequenceDiagram
 **請求の記録（2027-01-01・ブランチ `feat/reward-claims`）**: 担当者が法人に請求した（業務報告シートに入れた）かどうかを、案件×人×枠で持つ。枠 `slot` は `support`（実施者・トレーナー・練習生）と `triage`（振り分け）。
 - `rewardClaims/{案件ID}__{メール}__{slot}` ＝ `{ caseId, caseNumber, officeName, serviceType, userId, userName, slot, roles, amount, doneMonth, month(請求した月), source, claimedAt, claimedBy, claimedByName }`。取り消しは `rewardClaimHistory/{auto}` に元の記録と理由を残して消す。どちらもクライアントからは読み書き不可
 - Callable（`functions/reward-claim.js`）: `getRewardClaims`（管理者は全員分・ほかは自分だけ）／`markRewardClaimed({ items, month })`（自分の分だけ・管理者は全員分・閲覧のみ不可・金額はサーバーで計算・100件まで・1件でも請求できないものがあれば全部やめる）／`cancelRewardClaim({ claimId, reason })`（管理者だけ）
+- **支払い済み（2027-01-02・ブランチ `feat/reward-paid`）**: 請求の記録に `paidDate`（YYYY-MM-DD）・`paidAt`・`paidBy`・`paidByName` を足す。Callable `markRewardPaid({ month, paidDate, claimIds, total })`・`undoRewardPaid({ month, claimIds, total, reason })`（どちらも管理者だけ）。対象は画面に出ていた請求の記録の ID（件数と金額だけの照合だと、同じ額の別の件に入れ替わったときに気づけない）。1件でも無い・状態が違う・金額が違えば `aborted` で1件も書かない。締めた月にも付けられる。取り消しは `rewardClaimHistory` に `kind: "paid-undo"` で残す。支払い済みの請求は `cancelRewardClaim` できない。ルールの変更なし。出す順番: Functions 4本（`getRewardClaims`・`cancelRewardClaim`・新しい2つ）→ Hosting
 - 締めた月には足せない・取り消せない。`closeRewardMonth` は同じトランザクションで、その月の請求の件数・金額・人ごとを `rewardClosings/{月}.claims` に固定する
 - 状態の判定は `reward-core.js` の `buildClaimRows`（画面の部品は `reward-claims-view.js`）。過去の請求は `scripts/import-reward-claims.mjs`（既定は書かない・`--apply` で取り込み）
 - 出す順番: Functions 5本（上の3つ＋`closeRewardMonth`・`reopenRewardMonth`）→ `firestore.rules` → Hosting → 過去分の取り込み
